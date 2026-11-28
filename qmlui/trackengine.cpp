@@ -24330,8 +24330,102 @@ const char *r645KindName(int k)
 }
 }
 
+/* =====================================================================
+ * TRACK_APP_STUCKFADER_R648 (Tobias 11-28: "der er fortsat nogle gange noget hvidt/lyst lys paa movingheads der
+ * ikke slipper, det samme sker paa minis. Det kan hverken skrues ned eller fjernes foer man genstarter hele track
+ * appen" - Light Rider has been off for many nights, so no other DMX).
+ *
+ * The light no fader reaches and only a restart clears is a QLC+ fader with no function behind it: a scene that
+ * stops hands its faders to the universe to fade out, and they live until every channel is at 0. One that is
+ * PAUSED never steps - R534 holds a programme on its step while the beat is empty (Chaser::setPause), and when
+ * the programme was let go and stopped in the same turn (the music back on the drop's first beat: unpause asked,
+ * stop asked, the chaser's postRun saw "not paused" and never handed the pause back to its steps) the lit step's
+ * faders fade out paused: its colour, its white, its dimmer stand on the heads for ever, under no function and
+ * no fader of ours. Fixed at the source in Scene and Chaser (TRACK_APP_SCENEPAUSE_R648 /
+ * TRACK_APP_CHASERPAUSE_R648); this is the guard for any other way a fader is left behind:
+ *  - a fader of a function that is not running, or one fading out, that is PAUSED: let go after 30 s (a held
+ *    programme's own fade waits for the beat, never that long);
+ *  - one fading out and not paused: after 90 s (the longest programme fade in PSMAIN is 48 beats, ~23 s);
+ *  - one of a function that is not running and not fading out (never dismissed): after 30 s.
+ * Faders with no function (the simple desk, a VC slider, the grand master) are never touched.
+ *   sig:stuck-fader:<function id>:<name>:<out|idle>:<paused|run>:<channels>:<max value>:<seconds>
+ * Every 2 s, show ON or OFF (the light stood through SHOW OFF too).
+ * ===================================================================== */
+
+#define R648_PAUSED_MS 30000
+#define R648_FADING_MS 90000
+#define R648_IDLE_MS 30000
+
+void TrackEngine::r648FaderWatch()
+{
+    if (m_doc == nullptr)
+        return;
+    const qint64 now = m_clock.elapsed();
+    QSet<quintptr> seen;
+    QStringList healed;
+    QList<Universe *> ua = m_doc->inputOutputMap()->claimUniverses();
+    for (Universe *u : ua)
+    {
+        if (u == nullptr)
+            continue;
+        const QList<QSharedPointer<GenericFader> > faders = u->faders();
+        for (const QSharedPointer<GenericFader> &f : faders)
+        {
+            if (f.isNull() || f->deleteRequested())
+                continue;
+            const quint32 fid = f->parentFunctionID();
+            if (fid == Function::invalidId())
+                continue;                      // the simple desk, a VC slider: not a function's
+            Function *fn = m_doc->function(fid);
+            const bool running = fn != nullptr && fn->isRunning();
+            const bool out = f->isFadingOut();
+            if (running && out == false)
+                continue;                      // a running function's own fader
+            const quintptr key = quintptr(f.data());
+            seen.insert(key);
+            if (m_r648Since.contains(key) == false)
+            {
+                m_r648Since.insert(key, now);
+                continue;
+            }
+            const bool paused = f->isPaused();
+            const qint64 limit = paused ? R648_PAUSED_MS : (out ? R648_FADING_MS : R648_IDLE_MS);
+            const qint64 age = now - m_r648Since.value(key);
+            if (age < limit)
+                continue;
+            int top = 0;
+            const QHash<quint32, FadeChannel> chans = f->channels();
+            for (auto it = chans.constBegin(); it != chans.constEnd(); ++it)
+                top = qMax(top, int(it.value().current() & 0xFF));
+            QString name = fn != nullptr ? fn->name() : QStringLiteral("?");
+            name.replace(QLatin1Char(':'), QLatin1Char('.')).replace(QLatin1Char(','), QLatin1Char(';'))
+                .replace(QLatin1Char('\n'), QLatin1Char(' '));
+            healed << QStringLiteral("%1:%2:%3:%4:%5:%6:%7").arg(fid).arg(name)
+                          .arg(out ? QStringLiteral("out") : QStringLiteral("idle"))
+                          .arg(paused ? QStringLiteral("paused") : QStringLiteral("run"))
+                          .arg(chans.count()).arg(top).arg(age / 1000);
+            // let it go as the universe lets a finished fade go: not fading out, delete requested
+            f->setPaused(false);
+            f->setFadeOut(false, 0);
+            f->requestDelete();
+            m_r648Since.remove(key);
+            seen.remove(key);
+        }
+    }
+    m_doc->inputOutputMap()->releaseUniverses(false);
+    for (const quintptr key : m_r648Since.keys())
+        if (seen.contains(key) == false)
+            m_r648Since.remove(key);
+    for (const QString &h : healed)
+    {
+        m_r648Healed++;
+        logSignal(QStringLiteral("sig:stuck-fader:") + h);
+    }
+}
+
 void TrackEngine::r645WashWatch()
 {
+    r648FaderWatch();                    // TRACK_APP_STUCKFADER_R648: show ON or OFF
     if (m_doc == nullptr || m_showOnNow == false)
     {
         // the show is off: what was open is closed quietly, a new show starts clean

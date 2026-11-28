@@ -717,8 +717,9 @@ void Chaser::postRun(MasterTimer* timer, QList<Universe *> universes)
         QMutexLocker runnerLocker(&m_runnerMutex);
         Q_ASSERT(m_runner != NULL);
 
-        if (isPaused())
-            m_runner->setPause(false, universes);
+        // TRACK_APP_CHASERPAUSE_R648: always - an unpause asked but not yet written left the steps paused
+        m_startupAction.m_action = ChaserNoAction;
+        m_runner->setPause(false, universes);
 
         m_runner->postRun(timer, universes);
 

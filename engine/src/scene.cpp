@@ -835,7 +835,10 @@ void Scene::handleFadersEnd(MasterTimer *timer)
         foreach (QSharedPointer<GenericFader> fader, m_fadersMap)
         {
             if (!fader.isNull())
+            {
+                fader->setPaused(false);   // TRACK_APP_SCENEPAUSE_R648
                 fader->setFadeOut(true, fadeout);
+            }
         }
     }
 

@@ -1242,6 +1242,11 @@ public:
     QMap<QString, QString> m_r645Dmx;
     QMap<QString, qint64> m_r645DmxAt;
     QMap<QString, int> m_r645DmxClean;
+    // TRACK_APP_STUCKFADER_R648: QLC+ faders left behind by a function that stopped (fading out for ever, or
+    // paused): seen since (wall clock), let go after a while - the light no fader could touch until a restart
+    void r648FaderWatch();
+    QHash<quintptr, qint64> m_r648Since;
+    int m_r648Healed = 0;
     QHash<QString, int> m_r587Cap;
     int m_r587Hits = 0;
     qint64 m_r587LogMs = -100000;
