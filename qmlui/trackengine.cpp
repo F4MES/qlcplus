@@ -794,7 +794,16 @@ void TrackEngine::slotPulseTimer()
             && m_liveMove.value(key).subSteps <= 1)
         {
             const int q = int(qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999) * 4.0);
-            if (q > 0 && (m_grooveSlots & (1 << q)) != 0 && m_grooveSeen.value(key, 0) < q)
+            // TRACK_APP_BARSIXTEENTHS_R649: the laser bars under 100 % - the "and" always, the sixteenths only in the
+            // drop's first four bars
+            const TrackGroup &r649g = m_groups.value(key);
+            const bool r649Sixteenth = q == 1 || q == 3;
+            const bool r649Held = r649g.lasers && r649g.patternDevice == false && r649Sixteenth
+                                  && m_faderNow < 1.0 - 1e-9
+                                  && (m_lookState != QStringLiteral("drop") || m_dropFrom < 0 || m_lastBeat - m_dropFrom >= 16);
+            if (r649Held && q > 0 && m_grooveSeen.value(key, 0) < q)
+                m_grooveSeen.insert(key, q);  // the quarter is passed, no hit
+            else if (q > 0 && (m_grooveSlots & (1 << q)) != 0 && m_grooveSeen.value(key, 0) < q)
             {
                 m_grooveSeen.insert(key, q);
                 const int nib = onsetHigh(m_lastBeat, q);
@@ -5075,9 +5084,16 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             {
                 // 1: the strobe lamps, in the room's colour, up on every kick and falling away over the beat -
                 // half deep at 90 %, 85 % at the top; no kick, no pulse (they stand on the floor of it)
-                const qreal top = qBound(0.0, (m_faderReal - 0.90) / 0.10, 1.0);
-                const qreal depth = (0.50 + 0.35 * top) * m_r597Wave;
-                return (1.0 - depth) + depth * std::exp(-sinceKick / (m_beatMs * 0.30));
+                // TRACK_APP_STROBEKICK_R649: full on the kick, down to ~1 % before the next (the wave lowers the peak);
+                // a track without the raw kick curve (no kick can be measured) keeps R597's shallow pump
+                if (r501KickAt(m_lastBeat, false) < 0)
+                {
+                    const qreal top = qBound(0.0, (m_faderReal - 0.90) / 0.10, 1.0);
+                    const qreal depth = (0.50 + 0.35 * top) * m_r597Wave;
+                    return (1.0 - depth) + depth * std::exp(-sinceKick / (m_beatMs * 0.30));
+                }
+                const qreal peak = 0.40 + 0.60 * m_r597Wave;
+                return 0.01 + (peak - 0.01) * std::exp(-sinceKick / (m_beatMs * 0.22));
             }
             // 3: the answer - the wash has the kick (below), the strobe lamps come on the clap or the off-beat hat
             const qint64 at = m_r597AnsQ >= 0 ? m_r597BeatAt + qint64(m_r597AnsQ * m_beatMs / 4.0) : -1;
