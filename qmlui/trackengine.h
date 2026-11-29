@@ -1247,6 +1247,23 @@ public:
     void r648FaderWatch();
     QHash<quintptr, qint64> m_r648Since;
     int m_r648Healed = 0;
+    // TRACK_APP_BREAKLIFE_R651: the break's hits from 85 % - quarter bits per beat, strength and the big ones
+    // (key beat * 4 + quarter); live this beat, the strobes on this beat, the heads' 4-bar round; the last hit fired
+    void r651Section(int secStart, int secEnd);
+    void r651Fire(qint64 now);
+    QHash<int, int> m_r651Map;
+    QHash<int, qreal> m_r651Str;
+    QSet<int> m_r651BigQ;
+    bool m_r651Live = false;
+    bool m_r651StrobeOn = false;
+    bool m_r651BreakHigh = false;
+    int m_r651For = -1;
+    qint64 m_r651HitAt = -1;
+    qreal m_r651HitStr = 0.0;
+    bool m_r651HitBig = false;
+    int m_r651FiredBeat = -1;
+    int m_r651Fired = 0;
+    QHash<QString, qint64> m_r651BarSeen;
     QHash<QString, int> m_r587Cap;
     int m_r587Hits = 0;
     qint64 m_r587LogMs = -100000;

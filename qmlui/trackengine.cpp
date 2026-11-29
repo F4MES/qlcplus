@@ -755,10 +755,28 @@ void TrackEngine::slotPulseTimer()
     // the level the beat set, so the light pumps with the kick
     bool any = false;
     qint64 now = m_clock.elapsed();
+    // TRACK_APP_BREAKLIFE_R651: the break's hit of this frame (the heads' pump and the bars read it)
+    if (m_r651Live)
+    {
+        any = true;
+        r651Fire(now);
+    }
     foreach (const QString &key, m_cast)
     {
         if (r536Owns(key))
             continue;                    // R536_TIMER_SKIP: the stabs' frame (below) writes the strobes
+        // TRACK_APP_BREAKLIFE_R651: the laser bars blink full on the break's hits from the middle strength up
+        if (m_r651Live && m_r651HitAt >= 0 && m_r651BarSeen.value(key, -1) != m_r651HitAt
+            && m_groups.value(key).lasers && m_groups.value(key).patternDevice == false
+            && m_pulseDepth.value(key, 0.0) > 0.0 && m_liveMove.value(key).subSteps <= 1)
+        {
+            m_r651BarSeen.insert(key, m_r651HitAt);
+            if (m_r651HitStr >= 0.55 || m_r651HitBig)
+            {
+                m_pulseStart.insert(key, m_r651HitAt);
+                m_pulseStrength.insert(key, 1.0);
+            }
+        }
         // a held flash is full: nothing steps or pulses under it
         if (m_flashHeld.contains(key))
         {
@@ -4665,6 +4683,125 @@ void TrackEngine::r536Section(int secStart, int secEnd)
                   + (more > 0 ? QStringLiteral(":more%1").arg(more) : QString()));   // TRACK_APP_STABRIFF_R646
 }
 
+/* =====================================================================
+ * TRACK_APP_BREAKLIFE_R651 (Tobias 11-29: "det ser fucking sejt ud naar strobe-lamperne rammer kicks i breaks. Taenker vi
+ * godt kan optimere den del i breaks, saa de bliver bedre ift. lyde i breaks. Det samme med movingheads og lasere ...
+ * ved de hoeje energier maa der gerne vaere lidt mere liv i breaks" -> all four: strobes on every clear sound, the
+ * heads pump on the break, the laser bars more along, a shared accent on the biggest hits).
+ *
+ * From 85 % on the slider, in a break that is not a stab break (R536 has those), the break's HITS are read once,
+ * where it starts: a quarter whose lows + mids + highs (the onset nibbles, 0-15 each) reach R651_HIT and stand out of
+ * the same quarter in the 4 beats either side (1.5 x their mean + 3) - a clap, a snare, a percussion shot, a lone
+ * kick; never a steady hat or a running kick (they are their own mean). At most two a beat, at least half a beat
+ * apart (no sixteenths: no strobing). Not on a sung beat (R617's test) - "stille men vokal" gets nothing. Not the
+ * break's first 2 beats (the drop's tail). R651_BIG and up is a BIG hit.
+ *  - the strobes (BREAK STABS' switch, as the kicks): a hit flashes one strobe head, a big one all of them, at its
+ *    strength, in the break's colour, under MASTER x the trim - the R618 kicks as before;
+ *  - the wash heads (the base) pump on the hits: full on a hit, down to 65 % (85 %) - 40 % (100 %) of their light
+ *    over the beat, back up slowly after two beats without one;
+ *  - the laser bars, where the break has them, blink full on every hit from the middle strength up (their pump
+ *    falls to ~1 %, R629); the break draws its one extra group (the bars or the animation laser) more often from 85 %
+ *    (47 % -> 85 % of breaks at 100 %);
+ *  - the heads' break figure is a 4-bar round from 85 % (it was 30-60 s), so it turns on the break's 4-bar lines;
+ *  - a big hit is all of them at once: every strobe head, the wash full, the bars full.
+ *   sig:break-hits:<hits>:<big>@<section start>
+ * ===================================================================== */
+
+#define R651_FADER 0.85
+#define R651_HIT   14
+#define R651_BIG   24
+
+void TrackEngine::r651Section(int secStart, int secEnd)
+{
+    m_r651Map.clear();
+    m_r651Str.clear();
+    m_r651BigQ.clear();
+    const int n = int(m_audLevel.count());
+    if (n == 0 || m_onsetLow.count() != n || m_onsetMid.count() != n || m_onsetHigh.count() != n)
+        return;
+    const int a = qBound(1, secStart, n);
+    const int e = qBound(a + 1, secEnd > secStart ? secEnd : a + 64, n + 1);
+    auto score = [&](int b, int q) {
+        return qMax(0, onsetLow(b, q)) + qMax(0, onsetMid(b, q)) + qMax(0, onsetHigh(b, q));
+    };
+    auto sung = [&](int b) {
+        return m_audMid.count() == n && m_audHigh.count() == n && m_audKick.count() == n
+               && m_audMid.at(b - 1) >= 0.55 * 255.0 && m_audKick.at(b - 1) < 51 && m_audHigh.at(b - 1) < 128
+               && m_audLevel.at(b - 1) >= 0.15 * 255.0;
+    };
+    int hits = 0, big = 0;
+    for (int b = a + 2; b < e; b++)
+    {
+        if (sung(b))
+            continue;
+        QList<QPair<int, int> > found;   // (score, quarter)
+        for (int q = 0; q < 4; q++)
+        {
+            const int s = score(b, q);
+            if (s < R651_HIT)
+                continue;
+            int sum = 0, cnt = 0;
+            for (int p = qMax(a, b - 4); p <= qMin(e - 1, b + 4); p++)
+                if (p != b)
+                {
+                    sum += score(p, q);
+                    cnt++;
+                }
+            const qreal mean = cnt > 0 ? qreal(sum) / qreal(cnt) : 0.0;
+            if (qreal(s) >= 1.5 * mean + 3.0)
+                found << qMakePair(s, q);
+        }
+        std::sort(found.begin(), found.end(), [](const QPair<int, int> &x, const QPair<int, int> &y) { return x.first > y.first; });
+        int bits = 0;
+        for (const QPair<int, int> &f : found)
+        {
+            bool near = false;
+            for (int k = 0; k < 4; k++)
+                if ((bits & (1 << k)) != 0 && qAbs(k - f.second) < 2)
+                    near = true;
+            if (near || qPopulationCount(quint32(bits)) >= 2)
+                continue;
+            bits |= 1 << f.second;
+            m_r651Str.insert(b * 4 + f.second, qBound(0.0, qreal(f.first) / 30.0, 1.0));
+            if (f.first >= R651_BIG)
+            {
+                m_r651BigQ.insert(b * 4 + f.second);
+                big++;
+            }
+            hits++;
+        }
+        if (bits != 0)
+            m_r651Map.insert(b, bits);
+    }
+    if (hits > 0 && m_testTrack == false)
+        logSignal(QStringLiteral("sig:break-hits:%1:%2@%3").arg(hits).arg(big).arg(secStart));
+}
+
+void TrackEngine::r651Fire(qint64 now)
+{
+    // this frame's hit, if a quarter with one has just begun (none late)
+    if (m_r651Live == false || m_beatMs <= 0.0)
+        return;
+    if (m_r651FiredBeat != m_lastBeat)
+    {
+        m_r651FiredBeat = m_lastBeat;
+        m_r651Fired = 0;
+    }
+    const int bits = m_r651Map.value(m_lastBeat, 0);
+    const int q = int(qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999) * 4.0);
+    for (int k = 0; k <= q; k++)
+    {
+        if ((bits & (1 << k)) == 0 || (m_r651Fired & (1 << k)) != 0)
+            continue;
+        m_r651Fired |= 1 << k;
+        if (k < q)
+            continue;
+        m_r651HitAt = now;
+        m_r651HitStr = m_r651Str.value(m_lastBeat * 4 + k, 0.5);
+        m_r651HitBig = m_r651BigQ.contains(m_lastBeat * 4 + k);
+    }
+}
+
 qreal TrackEngine::r536PartOut(const QString &group, int index) const
 {
     const bool kickAll = m_r536Head == -2;   // TRACK_APP_BREAKKICK_R618: a lone kick lights every head
@@ -4693,7 +4830,9 @@ bool TrackEngine::r536StabFrame(qint64 now)
     }
     const int stabMask = m_r618StabsOk ? m_r536Map.value(m_lastBeat, 0) : 0;   // TRACK_APP_BREAKKICK_R618
     const int kickMask = m_r618On ? m_r618Kick.value(m_lastBeat, 0) : 0;
-    const int mask = stabMask | kickMask;
+    // TRACK_APP_BREAKLIFE_R651: the break's other hits (not on a kick's quarter, which the kick takes)
+    const int hitMask = m_r651StrobeOn ? (m_r651Map.value(m_lastBeat, 0) & ~kickMask & ~stabMask) : 0;
+    const int mask = stabMask | kickMask | hitMask;
     const int q = int(qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999) * 4.0);
     for (int k = 0; k <= q; k++)
     {
@@ -4710,6 +4849,21 @@ bool TrackEngine::r536StabFrame(qint64 now)
             m_r536Start = now;
             m_r536Strength = 1.0;
             crumb(QStringLiteral("r618 kick hit %1.%2").arg(m_lastBeat).arg(k));
+            continue;
+        }
+        if ((hitMask & (1 << k)) != 0)
+        {
+            // TRACK_APP_BREAKLIFE_R651: a big hit lights every strobe head, a smaller one the next head, at its strength
+            const qreal st = m_r651Str.value(m_lastBeat * 4 + k, 0.5);
+            if (m_r651BigQ.contains(m_lastBeat * 4 + k))
+                m_r536Head = -2;
+            else
+            {
+                int head = (m_r536Head < 0 ? 0 : m_r536Head + 1) % n;
+                m_r536Head = head;
+            }
+            m_r536Start = now;
+            m_r536Strength = st;
             continue;
         }
         const quint32 h = (qHash(m_trackTitle) ^ (quint32(m_lastBeat * 4 + k) * 2654435761u)) * 2246822519u;
@@ -5065,6 +5219,8 @@ bool TrackEngine::r597Live(const QString &group) const
     const TrackGroup &g = m_groups.value(group);
     if (g.strobes)
         return m_r597Shown && group == m_r536Key;
+    if (m_r651Live && g.heads && g.lasers == false && g.patternDevice == false && g.strobes == false)
+        return true;                     // TRACK_APP_BREAKLIFE_R651: every wash-head group in the break, base or not
     return g.heads && group == m_compositionBase && (m_r597Drop || m_r597Melody);
 }
 
@@ -5075,6 +5231,21 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
         return 1.0;
     const TrackGroup &g = m_groups.value(group);
     const qreal sinceKick = m_r597KickAt >= 0 ? qreal(now - m_r597KickAt) : 1.0e9;
+    // TRACK_APP_BREAKLIFE_R651: the wash heads in a break from 85 % - full on a hit, down to 65-40 % over the beat
+    // (a big hit: the floor deeper), slowly back up after two beats with none; before the first hit as they were
+    if (m_r651Live && g.heads && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0)
+    {
+        const qreal top = qBound(0.0, (m_faderReal - R651_FADER) / (1.0 - R651_FADER), 1.0);
+        qreal floor = 0.65 - 0.25 * top;
+        if (m_r651HitBig)
+            floor -= 0.15;
+        const qreal since = qreal(now - m_r651HitAt);
+        const qreal fall = floor + (1.0 - floor) * std::exp(-since / (m_beatMs * 0.35));
+        if (since <= 2.0 * m_beatMs)
+            return fall;
+        const qreal back = qBound(0.0, (since - 2.0 * m_beatMs) / (2.0 * m_beatMs), 1.0);
+        return fall + (1.0 - fall) * back;
+    }
     if (m_r597Drop)
     {
         if (g.strobes && m_r597ProgOn && m_r597Shown && group == m_r536Key && m_padFlash.contains(group) == false
@@ -13597,7 +13768,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // (runde 291: one break in five at the bottom of the slider, one in
         // two at the top - it was one in three at every fader)
         if (brk)
-            return rng->bounded(1000) < int((0.20 + 0.30 * qBound(0.0, fader, 1.0)) * 1000.0) ? 1 : 0;
+        {
+            // TRACK_APP_BREAKLIFE_R651: from 85 % more often - 47 % at 85 % to 85 % of breaks at the stop
+            qreal p = 0.20 + 0.30 * qBound(0.0, fader, 1.0);
+            if (fader >= R651_FADER)
+                p = qMax(p, 0.45 + 0.40 * qBound(0.0, (fader - R651_FADER) / (1.0 - R651_FADER), 1.0));
+            return rng->bounded(1000) < int(p * 1000.0) ? 1 : 0;
+        }
         // The top of the ENERGY fader has to mean something: at full it is
         // three groups on a drop and two in a groove, not two and one.
         // four groups on a drop at the stop, three in a groove: the fader's
@@ -14291,6 +14468,29 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
     m_r536Key = r536StrobeKey();
+    // TRACK_APP_BREAKLIFE_R651: the break's hits, read where it starts
+    if (sectionChanged || secStart != m_r651For)
+    {
+        m_r651For = secStart;
+        if (isBreak)
+            r651Section(secStart, secEnd);
+        else
+        {
+            m_r651Map.clear();
+            m_r651Str.clear();
+            m_r651BigQ.clear();
+        }
+    }
+    m_r651BreakHigh = isBreak && m_faderReal >= R651_FADER - 1e-9 && hold == false && isCalm == false && still == false;
+    {
+        const bool was = m_r651Live;
+        m_r651Live = m_r651BreakHigh && m_r651Map.isEmpty() == false && m_r536Active == false
+                     && m_mixing == false && m_blackout == false;
+        if (was != m_r651Live && isBreak && m_testTrack == false)
+            logSignal(QStringLiteral("sig:break-life:%1:%2").arg(m_r651Live ? QStringLiteral("on") : QStringLiteral("off"))
+                      .arg(m_r536Active ? QStringLiteral("stabs") : (m_mixing ? QStringLiteral("mix")
+                           : (m_r651BreakHigh ? QStringLiteral("-") : QStringLiteral("low")))));
+    }
     r597Beat(beat, bar, beatInBar, isDrop, isBuild, dropBar, hold || isCalm || still);   // TRACK_APP_MUSIC_R597
     r587StrobeCaps(true);                // TRACK_APP_STROBECAP_R587: every beat, written again (a new show file too)
     r645WashWatchArm();                  // TRACK_APP_WASHWATCH_R645: the wash watch's timer (once)
@@ -14360,7 +14560,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // TRACK_APP_BREAKKICKS_R619: the kicks take the strobes on a kick's beat alone - never in the build-up's 4 beats
     // before a drop while the strobes are part of it
     const bool r619Kick = r618Want && m_r618Kick.contains(beat) && !(preDrop && castSet.contains(m_r536Key));
-    if (r536Want || r619Kick)            // TRACK_APP_BREAKKICK_R618: or its kicks (R619: on the kick's beat)
+    // TRACK_APP_BREAKLIFE_R651: the break's hits take the strobes on a hit's beat - BREAK STABS' switch and guards
+    const bool r651Hit = m_r651Live && breakStabs() && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key)
+                         && m_groupOff.contains(m_r536Key) == false && m_r651Map.contains(beat)
+                         && !(preDrop && castSet.contains(m_r536Key));
+    m_r651StrobeOn = r651Hit;
+    if (r536Want || r619Kick || r651Hit)   // TRACK_APP_BREAKKICK_R618: or its kicks (R619: on the kick's beat); R651 hits
         castSet.insert(m_r536Key);       // R536_CAST: dark between the stabs (r536PartOut)
     // R533_LIGHT: without the base something else must light the room - the Minis in a break, the bars /
     // the animation laser / the strobes in a drop; none of them in the cast (a group off for the night,
@@ -17116,7 +17321,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
 
     // R536_LIVE: the strobes are the stabs' while they stand in this beat's cast (his set, a pad, the roof ...
     // may have taken them)
-    m_r536Live = (r536Want || r619Kick) && castSet.contains(m_r536Key);   // TRACK_APP_BREAKKICK_R618/R619: or a kick's beat
+    m_r536Live = (r536Want || r619Kick || m_r651StrobeOn) && castSet.contains(m_r536Key);   // TRACK_APP_BREAKLIFE_R651   // TRACK_APP_BREAKKICK_R618/R619: or a kick's beat
     m_r618StabsOk = r536Want;            // TRACK_APP_BREAKKICK_R618: at 75-80 % a fuller break's strobes are the kicks' alone
     m_r618On = r619Kick && !(preDrop && darkGroups.contains(m_r536Key));   // TRACK_APP_BREAKKICKS_R619: the blink stays dark
     // R534_RELEASE: a programme held on its step is let go when its group leaves the cast (or HOLD/CALM)
@@ -20875,6 +21080,9 @@ TrackSweep TrackEngine::drawSweep(int tier, bool build, qreal prog, qreal energy
             }
         }
     }
+    // TRACK_APP_BREAKLIFE_R651: from 85 % the heads' break figure goes round in 4 bars, turning on the break's lines
+    if (laser == false && build == false && tier == 0 && m_r651BreakHigh && sw.shape >= 0 && sw.beats > 16)
+        sw.beats = 16;
     r504MirrorDraw(sw, heads, laser);   // R504_MIRROR_DRAWN: the room mirror where the figure has one
     return sw;
 }
