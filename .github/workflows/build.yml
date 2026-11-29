@@ -188,7 +188,9 @@ jobs:
           modules: 'qt3d qtimageformats qtmultimedia qtserialport qtwebsockets'
 
       - name: Install python-lxml for fixtures-tool # with the now-registered aqt python
-        run: pip install lxml
+        # a wheel when one exists (11-29: pip began building lxml from source and failed on the missing libxml2 headers);
+        # else the headers and a source build
+        run: pip install --prefer-binary lxml || (sudo apt-get install -y -qq libxml2-dev libxslt1-dev && pip install lxml)
 
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2.23
