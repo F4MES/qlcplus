@@ -4755,11 +4755,11 @@ void TrackEngine::r651Section(int secStart, int secEnd)
         int bits = 0;
         for (const QPair<int, int> &f : found)
         {
-            bool near = false;
+            bool tooClose = false;       // TRACK_APP_NEARFIX_R652 ("near" is a Windows macro)
             for (int k = 0; k < 4; k++)
                 if ((bits & (1 << k)) != 0 && qAbs(k - f.second) < 2)
-                    near = true;
-            if (near || qPopulationCount(quint32(bits)) >= 2)
+                    tooClose = true;
+            if (tooClose || qPopulationCount(quint32(bits)) >= 2)
                 continue;
             bits |= 1 << f.second;
             m_r651Str.insert(b * 4 + f.second, qBound(0.0, qreal(f.first) / 30.0, 1.0));
