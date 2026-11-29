@@ -6506,6 +6506,9 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
                  + int(qRound(w2 * qreal(ENGINE_STROBE_BUDGET_HIGH - ENGINE_STROBE_BUDGET_LOW)));   // w2: runde 346
     // R480_STROBE_TOP_3: the window holds 16 -> 30 beats at 100 %, 1-3 more at 85-95 %, 3-6 at 95-99 %
     budget += int(qRound(14.0 * top));
+    // TRACK_APP_DROPBUDGET_R650: from 90 % the window holds more - x1 at 90 %, x2 at 100 %
+    if (m_faderNow > 0.90)
+        budget = int(qRound(qreal(budget) * (1.0 + qBound(0.0, (m_faderNow - 0.90) / 0.10, 1.0))));
     auto affordable = [this, budget](int beats) { return m_strobeSpent + beats <= budget; };
 
     if (m_hitStrobeNow)
