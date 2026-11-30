@@ -6665,6 +6665,9 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
             m_strobeWindow -= m_strobeSeen - beat;
     }
     m_strobeSeen = beat;
+    // TRACK_APP_DROPHITS_R653: a held burst is dropped when its beat has passed, the track went back or the drop is over
+    if (m_r653At >= 0 && (beat > m_r653At || beat < m_r653At - 3 || isDrop == false))
+        m_r653At = -1;
 
     // the budget window: 64 beats, restarted when it runs out or the track
     // scrubs backwards past its start
@@ -6681,6 +6684,7 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
     if (m_faderNow > 0.90)
         budget = int(qRound(qreal(budget) * (1.0 + qBound(0.0, (m_faderNow - 0.90) / 0.10, 1.0))));
     auto affordable = [this, budget](int beats) { return m_strobeSpent + beats <= budget; };
+    bool r653Started = false;            // TRACK_APP_DROPHITS_R653: a burst started on one of the drop's hits this beat
 
     if (m_hitStrobeNow)
         m_strobeUntil = -1;              // R445_DROP_HIT: his landing takes over a burst that runs
@@ -6692,6 +6696,7 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
     {
         int want = -1, beats = 2;
         bool landing = false;            // runde 357
+        bool r653OnHit = false;          // TRACK_APP_DROPHITS_R653: this burst starts on one of the drop's hits
         // Which rate is mostly a DRAW, not a function of the energy: every one
         // of them is inside the usable band, so what the energy buys is how
         // often the strobe comes and how long it stays, not how fast it runs.
@@ -6773,6 +6778,21 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
             // R480_STROBE_TOP_6: a beat or two longer near the stop - inside the window's budget
             if (top > 0.0)
                 beats += qMin(int(rng->bounded(1 + int(qRound(2.0 * top)))), qMax(0, budget - m_strobeSpent - beats));
+            // TRACK_APP_DROPHITS_R653: from 90 % it starts on the bar's hit - held where that is later in the bar
+            if (m_faderNow >= 0.90 - 1e-9)
+            {
+                const int at = r653HitIn(beat, 4);
+                if (at > beat)
+                {
+                    m_r653At = at;
+                    m_r653Beats = beats;
+                    m_r653Rate = want;
+                    m_r653Heads = false;
+                    want = -1;
+                }
+                else if (at == beat)
+                    r653OnHit = true;
+            }
         }
         else if (isDrop == false && isBuild == false && w > 0.0
                  && (bar % qMax(2, 10 - int(qRound(8.0 * w)))) == 0
@@ -6797,12 +6817,41 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
         // the higher the slider. Outside the strobe budget: it is the heads'
         // accent, not the strobes'.
         const qreal hh = qBound(0.0, (m_faderNow - 0.60) / 0.40, 1.0);
-        if (want < 0 && isDrop && bar >= 0 && beatInBar == 0
+        if (want < 0 && isDrop && bar >= 0 && beatInBar == 0 && m_r653At < 0   // R653: not beside a held burst
             && m_faderNow >= 0.60 && roll(0.20 + 0.45 * hh))
         {
             want = qBound(0, int(qRound(hh * qreal(rateCount - 1))) - int(rng->bounded(2)), rateCount - 1);
             beats = 1;
             headsOnly = true;
+            // TRACK_APP_DROPHITS_R653: from 90 % the heads' accent too waits for the bar's hit
+            if (m_faderNow >= 0.90 - 1e-9)
+            {
+                const int at = r653HitIn(beat, 4);
+                if (at > beat)
+                {
+                    m_r653At = at;
+                    m_r653Beats = 1;
+                    m_r653Rate = want;
+                    m_r653Heads = true;
+                    want = -1;
+                    headsOnly = false;
+                }
+                else if (at == beat)
+                    r653OnHit = true;
+            }
+        }
+        // TRACK_APP_DROPHITS_R653: the held burst, on its hit - the budget asked again (the heads' accent has none)
+        if (m_r653At == beat)
+        {
+            if (want < 0 && isDrop && bar >= 0 && m_faderNow >= ENGINE_HWSTROBE_ON
+                && (m_r653Heads || (dropPhase && affordable(m_r653Beats))))
+            {
+                want = m_r653Rate;
+                beats = m_r653Beats;
+                headsOnly = m_r653Heads;
+                r653OnHit = true;
+            }
+            m_r653At = -1;
         }
         if (want >= 0 && m_hitStrobeNow == false && dropFormCalm())
             want = -1;                   // R488_DX_CALM_BURST: omvendt / kun-laser are strobe-free (the heads' accents too)
@@ -6826,6 +6875,7 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
             m_strobeRate = want;
             m_strobeUntil = beat + beats - 1;
             m_strobeHeadsOnly = headsOnly;
+            r653Started = r653OnHit;     // TRACK_APP_DROPHITS_R653
             // runde 357: a new burst that is not the landing ends the landing's
             // freedom; the landing sets it
             m_landBurstUntil = landing ? m_strobeUntil : -1;
@@ -6956,6 +7006,8 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
     }
     if (lit && m_strobeHeadsOnly == false && hitBurstNow(beat) == false)   // TRACK_APP_HITFREE_R644: his hit is free
         m_strobeSpent++;
+    if (lit && r653Started)
+        m_r653FiredBeat = beat;          // TRACK_APP_DROPHITS_R653: the log's "burst-hit" - only one that lit something
     // R498_R_STROBE_BUDGET (runde 498, R): a room rush takes the strobe bank as ONE burst of this
     // window's budget - not when it is spent, the beat is quiet, or a burst above holds the bank
     // (a build's riser does not: the build rush takes the bank over it for its 1-2 beats)
@@ -14468,6 +14520,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
     m_r536Key = r536StrobeKey();
+    // TRACK_APP_DROPHITS_R653: the drop's hits, read where its section starts
+    if (sectionChanged || secStart != m_r653For)
+    {
+        m_r653For = secStart;
+        if (isDrop)
+            r653Section(secStart, secEnd);
+        else
+            m_r653Hit.clear();
+    }
     // TRACK_APP_BREAKLIFE_R651: the break's hits, read where it starts
     if (sectionChanged || secStart != m_r651For)
     {
@@ -18634,11 +18695,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
 
-    if ((anyPulse || (m_landSixteenths && blink16Now()) || m_pluckSlots != 0 || m_r536Live) && m_pulseTimer.isActive() == false)   // R536_TIMER_START   // runde 359 (R362: or the mini landing), R461_BREAK_PLUCK
+    if ((anyPulse || (m_landSixteenths && blink16Now()) || m_pluckSlots != 0 || m_r536Live || m_r651Live) && m_pulseTimer.isActive() == false)   // R536_TIMER_START   // runde 359 (R362: or the mini landing), R461_BREAK_PLUCK
     {
         m_pulseTimer.start();
     }
-    else if (anyPulse == false && m_pulseTimer.isActive() && !(m_landSixteenths && blink16Now()) && m_pluckSlots == 0 && m_r536Live == false)   // R536_TIMER_KEEP   // R363: not under the sixteenths (R461: nor the plucks)
+    else if (anyPulse == false && m_pulseTimer.isActive() && !(m_landSixteenths && blink16Now()) && m_pluckSlots == 0 && m_r536Live == false
+             && m_r651Live == false)     // TRACK_APP_FIXROUND_R654: the break's hits need the frames too   // R536_TIMER_KEEP   // R363: not under the sixteenths (R461: nor the plucks)
     {
         // the last factor the timer wrote may have been the shut half of a
         // gate: level everything again or that zero stays until the next beat
@@ -19234,6 +19296,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_kickGone >= 4 && isBreak == false) ev << "kick-gone";
         if (m_r536Live && m_r618StabsOk && m_r536Map.contains(beat))   // R536_EV: this beat's break stabs (bits 0-3)
             ev << QString("stab%1").arg(m_r536Map.value(beat));
+        if (m_r653FiredBeat == beat)     // TRACK_APP_DROPHITS_R653: a burst that starts on one of the drop's hits
+            ev << QStringLiteral("burst-hit");
         if (m_r536Live && m_r618On && m_r618Kick.contains(beat))      // TRACK_APP_BREAKKICK_R618: a lone kick's hit
             ev << QString("kickhit%1").arg(m_r618Kick.value(beat));
         if (m_r535Prof.isEmpty() == false)       // R535_EV: the bar's music profile (log only)
@@ -24590,6 +24654,7 @@ void TrackEngine::r648FaderWatch()
     const qint64 now = m_clock.elapsed();
     QSet<quintptr> seen;
     QStringList healed;
+    static QHash<quintptr, QWeakPointer<GenericFader> > who;   // TRACK_APP_FIXROUND_R654: the fader seen at an address
     QList<Universe *> ua = m_doc->inputOutputMap()->claimUniverses();
     for (Universe *u : ua)
     {
@@ -24608,14 +24673,32 @@ void TrackEngine::r648FaderWatch()
             const bool out = f->isFadingOut();
             if (running && out == false)
                 continue;                      // a running function's own fader
+            if (fn != nullptr && fn->flashing() && out == false)
+                continue;                      // TRACK_APP_FIXROUND_R654: a flashed scene's own fader, as long as it is flashed
             const quintptr key = quintptr(f.data());
             seen.insert(key);
-            if (m_r648Since.contains(key) == false)
+            if (m_r648Since.contains(key) == false || who.value(key).toStrongRef() != f)
             {
                 m_r648Since.insert(key, now);
+                who.insert(key, f.toWeakRef());
                 continue;
             }
             const bool paused = f->isPaused();
+            if (paused && out)
+            {
+                // TRACK_APP_FIXROUND_R654: a step of a programme held on an empty beat waits with it
+                bool held = false;
+                for (auto hi = m_r534Held.constBegin(); hi != m_r534Held.constEnd() && held == false; ++hi)
+                {
+                    Function *hf = m_doc->function(hi.value());
+                    held = hf != nullptr && hf->isRunning() && hf->isPaused() && hf->components().contains(fid);
+                }
+                if (held)
+                {
+                    m_r648Since.insert(key, now);
+                    continue;
+                }
+            }
             const qint64 limit = paused ? R648_PAUSED_MS : (out ? R648_FADING_MS : R648_IDLE_MS);
             const qint64 age = now - m_r648Since.value(key);
             if (age < limit)
@@ -24636,13 +24719,17 @@ void TrackEngine::r648FaderWatch()
             f->setFadeOut(false, 0);
             f->requestDelete();
             m_r648Since.remove(key);
+            who.remove(key);
             seen.remove(key);
         }
     }
     m_doc->inputOutputMap()->releaseUniverses(false);
     for (const quintptr key : m_r648Since.keys())
         if (seen.contains(key) == false)
+        {
             m_r648Since.remove(key);
+            who.remove(key);
+        }
     for (const QString &h : healed)
     {
         m_r648Healed++;
@@ -26056,6 +26143,11 @@ void TrackEngine::stopAll()
     m_strobeRate = 0;
     m_pulseDepth.clear();
     m_breathe.clear();
+    m_r536Live = false;                  // TRACK_APP_FIXROUND_R654: nothing of the last beat's stabs, hits or held burst
+    m_r584Live = false;
+    m_r651Live = m_r651StrobeOn = m_r651BreakHigh = false;
+    m_r651HitAt = -1;
+    m_r653At = -1;
     m_pulseTimer.stop();
     stopEcho();
     m_andBass = false;           // R463_PLUCK_RESET
@@ -30098,6 +30190,86 @@ qreal TrackEngine::r575Land16Gate(qint64 now) const
     return r501OnsetAt(m_curBeat, q16) == 0 ? 0.0 : 1.0;
 }
 
+/* =====================================================================
+ * TRACK_APP_DROPHITS_R653 (Tobias 11-30: "Lav 3" - the drop's extra strobe bursts land on the drop's big hits from
+ * 90 %, not on the bar line by the dice alone).
+ *
+ * The drop's HITS are read once, where its section starts (not its landing bar):
+ *  - the kick BACK after a hole: a kick on a beat with none the beat before, where the kick ran before the hole (6 of
+ *    the 8 beats before it) - a broken or half-time kick pattern is no hole. A hole of two beats or more is stronger;
+ *  - a STAB on the beat: its mids + highs (the onset nibbles on the beat, 0-15 each) reach 16 and stand out of the 4
+ *    beats either side (1.4 x their mean + 3) - an orchestra hit, a "hey", a crash; the clap on 2 and 4 is its own
+ *    mean and never counts.
+ * From 90 % on the slider (a DROP HIT's lift counts):
+ *  - the "and again" burst the bar line draws starts on the bar's strongest hit where the bar has one after its
+ *    first beat - held until that beat, same rate, same length, same budget (affordable() again when it fires);
+ *  - the heads' own one-beat accent likewise;
+ *  - the roll leans to the bars that hold a hit (at least x1.6); the other bars draw as before.
+ * Under 90 %, a drop without hits, a track without the onsets: exactly as before.
+ *   sig:drop-hits:<hits>@<section start>      "burst-hit" in the event column on the beat a burst starts on a hit
+ * ===================================================================== */
+
+void TrackEngine::r653Section(int secStart, int secEnd)
+{
+    m_r653Hit.clear();
+    const int n = int(m_onsetMid.count());
+    if (n == 0 || m_onsetHigh.count() != n)
+        return;
+    const int a = qBound(1, secStart + 4, n);
+    const int e = qBound(a, secEnd > secStart ? secEnd : secStart + 128, n + 1);
+    auto mh = [&](int b) { return qMax(0, onsetMid(b, 0)) + qMax(0, onsetHigh(b, 0)); };
+    for (int b = a; b < e; b++)
+    {
+        int strength = 0;
+        if (r501KickAt(b, false) == 1 && r501KickAt(b - 1, false) == 0)
+        {
+            int h = b - 1;               // the hole's first beat
+            while (h - 1 >= 1 && b - h < 8 && r501KickAt(h - 1, false) == 0)
+                h--;
+            int ran = 0;
+            for (int p = h - 8; p < h; p++)
+                if (r501KickAt(p, false) == 1)
+                    ran++;
+            if (ran >= 6)
+                strength = b - h >= 2 ? 3 : 2;
+        }
+        const int s = mh(b);
+        if (s >= 16)
+        {
+            int sum = 0, cnt = 0;
+            for (int p = qMax(1, b - 4); p <= qMin(n, b + 4); p++)
+                if (p != b)
+                {
+                    sum += mh(p);
+                    cnt++;
+                }
+            const qreal mean = cnt > 0 ? qreal(sum) / qreal(cnt) : 0.0;
+            if (qreal(s) >= 1.4 * mean + 3.0)
+                strength = qMax(strength, s >= 22 ? 2 : 1);
+        }
+        if (strength > 0)
+            m_r653Hit.insert(b, strength);
+    }
+    if (m_r653Hit.isEmpty() == false && m_testTrack == false)
+        logSignal(QStringLiteral("sig:drop-hits:%1@%2").arg(m_r653Hit.count()).arg(secStart));
+}
+
+int TrackEngine::r653HitIn(int beat, int span) const
+{
+    // the strongest of the drop's hits on beat .. beat + span - 1 (the earliest of equals); -1 with none
+    int best = -1, top = 0;
+    for (int b = beat; b < beat + span; b++)
+    {
+        const int v = m_r653Hit.value(b, 0);
+        if (v > top)
+        {
+            top = v;
+            best = b;
+        }
+    }
+    return best;
+}
+
 qreal TrackEngine::r575StrobeW(int beat, int dropBar) const
 {
     // TRACK_APP_MUSIC_R575 (review proposal 5): the "and again" roll leans to where the track hits - an 8-bar
@@ -30105,6 +30277,13 @@ qreal TrackEngine::r575StrobeW(int beat, int dropBar) const
     // kick back after two beats or more without it three times (affordable() still caps the budget)
     if (r501KickAt(beat, false) == 1 && r501KickAt(beat - 1, false) == 0 && r501KickAt(beat - 2, false) == 0)
         return 3.0;
+    // TRACK_APP_DROPHITS_R653: from 90 %, in a drop that has hits, the bar that holds one draws more (at least 1.6);
+    // the others as before (leaning away from them cost a sixth of the drop's strobe in the harness)
+    if (m_faderNow >= 0.90 - 1e-9 && m_r653Hit.isEmpty() == false)
+    {
+        const qreal lean = dropBar % 8 == 0 ? 2.0 : (dropBar % 4 == 0 ? 1.4 : 0.6);
+        return r653HitIn(beat, 4) >= 0 ? qMax(lean, 1.6) : lean;
+    }
     return dropBar % 8 == 0 ? 2.0 : (dropBar % 4 == 0 ? 1.4 : 0.6);
 }
 

@@ -860,6 +860,17 @@ void ChaserRunner::setPause(bool enable, QList<Universe *> universes)
         foreach (Universe *universe, universes)
             universe->setFaderPause(m_lastFunctionID, enable);
     }
+    // TRACK_APP_FIXROUND_R654: an un-pause reaches the faders of every step, not the last one's alone
+    if (enable == false)
+    {
+        QList<quint32> fids;
+        foreach (const ChaserStep &cs, m_chaser->steps())
+            if (cs.fid != m_lastFunctionID && fids.contains(cs.fid) == false)
+                fids.append(cs.fid);
+        foreach (quint32 fid, fids)
+            foreach (Universe *universe, universes)
+                universe->setFaderPause(fid, false);
+    }
 }
 
 FunctionParent ChaserRunner::functionParent() const
@@ -901,6 +912,12 @@ bool ChaserRunner::write(MasterTimer *timer, QList<Universe *> universes)
         break;
         case ChaserPauseRequest:
             setPause(m_pendingAction.m_fadeMode ? true : false, universes);
+            // TRACK_APP_FIXROUND_R654: paused now - no step changes in the write() that takes the pause
+            if (m_pendingAction.m_fadeMode)
+            {
+                m_pendingAction.m_action = ChaserNoAction;
+                return true;
+            }
         break;
         default:
         break;

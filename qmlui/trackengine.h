@@ -1264,6 +1264,17 @@ public:
     int m_r651FiredBeat = -1;
     int m_r651Fired = 0;
     QHash<QString, qint64> m_r651BarSeen;
+    // TRACK_APP_DROPHITS_R653: the drop's hits (beat -> strength 1-3), read per section; a burst the bar line drew,
+    // held for the bar's hit (its beat, length, rate, the heads' own); the beat a burst started on a hit (the log)
+    void r653Section(int secStart, int secEnd);
+    int r653HitIn(int beat, int span) const;
+    QHash<int, int> m_r653Hit;
+    int m_r653For = -1;
+    int m_r653At = -1;
+    int m_r653Beats = 0;
+    int m_r653Rate = -1;
+    bool m_r653Heads = false;
+    int m_r653FiredBeat = -1;
     QHash<QString, int> m_r587Cap;
     int m_r587Hits = 0;
     qint64 m_r587LogMs = -100000;
