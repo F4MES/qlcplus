@@ -16550,6 +16550,17 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 if (sq[q] / n >= 4.0 && sq[q] >= 1.25 * sq[0])
                     m_grooveSlots |= 1 << q;
             }
+            // TRACK_APP_OFFBEAT_R656 (Tobias 11-30: "optimere og forbedre hvordan lyset foelger musikken i de hoeje
+            // energier"). Measured on 14 real tracks of the night of 11-22 (rekordbox waveforms through the bridge's
+            // own analysis, 1618 groove and drop beats): a strong hat or clap sits on the "and" of 687 of them, and
+            // the rule above heard it on 231 - it wants the "and" a quarter harder than the beat itself, and on most
+            // tracks the kick's own click makes the beat as bright (Liberian Girl 10 of 102, Monalisa 14 of 108, Hey
+            // Hey 0 of 34). From 75 % the "and" also counts where it is an eighth of its own: 6+ on average over the
+            // eight beats and half again over the sixteenths either side of it - 535 of the 687, and still nothing
+            // on the tracks without one. What hits on it is as before: the effects that pulse (the laser bars' "and",
+            // R649), on the beats whose own "and" plays (4+), never the base, never the strobe lamps.
+            if (fader >= 0.75 && sq[2] / n >= 6.0 && sq[2] >= 1.5 * qMax(sq[1], sq[3]))
+                m_grooveSlots |= 1 << 2;
         }
         qreal on24 = 0.0, on13 = 0.0;
         int n24 = 0, n13 = 0;
@@ -19778,7 +19789,12 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
             // (runde 290: drawn by chance along the slider, so the pace a room
             // gets on average climbs with every per cent - it was 2 beats flat
             // from 55 to 84 % in a groove. Whole beats still.)
-            mv.stepBeats = (tier == 1 && build == false) ? (chance(qBound(0.0, (wild - 0.20) / 0.70, 1.0)) ? 1 : 2)
+            // TRACK_APP_STROBEWALK_R656 (Tobias 11-30: "Strobelamperne maa gerne chase 1 step pr beat i grooves ...
+            // det er faktisk fedest naar de goer det"; the rule is at most 2 steps a beat): in a groove a lamp a beat
+            // is the favourite - 35 % of the draws the moment they come on (55 %), 6 in 10 at 65 %, 8 in 10 at 75 %,
+            // every time from 82 % (it was nought under 64 %, half at 80 %, all from 96 %); two beats a lamp is what
+            // is left. Never under a beat in a groove, as before
+            mv.stepBeats = (tier == 1 && build == false) ? (chance(qBound(0.0, 0.35 + 0.65 * wild / 0.60, 1.0)) ? 1 : 2)
                          : tier == 0 ? (chance(qBound(0.0, (wild - 0.30) / 0.60, 1.0)) ? 2 : 4)
                          : (chance(qBound(0.0, wild / 0.50, 1.0))
                             ? (chance(qBound(0.0, (wild - 0.40) / 0.50, 1.0)) ? 1 : 2) : 4);
@@ -19873,7 +19889,9 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
         {
             const qreal open = tier == 2 ? qBound(0.0, (wild - 0.25) / 0.55, 1.0)
                                          : qBound(0.0, (wild - 0.45) / 0.55, 1.0);
-            if (open > 0.0 && chance(0.25 + 0.45 * open))
+            // TRACK_APP_STROBEWALK_R656: in a groove the other pictures (odd/even, sparkle) are drawn half as often
+            // as in a drop - they took 4 of 10 of the strobe lamps' groove beats at 80 %+ (night of 11-22)
+            if (open > 0.0 && chance(tier == 1 ? 0.12 + 0.18 * open : 0.25 + 0.45 * open))
                 mv.pattern = pick({ ENGINE_PAT_ODDEVEN, ENGINE_PAT_SPARKLE, ENGINE_PAT_CHASE,
                                     ENGINE_PAT_PINGPONG, ENGINE_PAT_ODDEVEN });
             if ((mv.pattern == ENGINE_PAT_CHASE || mv.pattern == ENGINE_PAT_PINGPONG)
