@@ -1275,6 +1275,16 @@ public:
     int m_r653Rate = -1;
     bool m_r653Heads = false;
     int m_r653FiredBeat = -1;
+    // TRACK_APP_DEEPPUMP_R655: the moving heads' pump the whole way down beside another lamp type - when one was
+    // last lit beside them, each head group's share for this beat (and when tick() wrote it), the section it was
+    // logged for
+    void r655Company(const QSet<QString> &castSet, const QSet<QString> &darkGroups);
+    qreal r655Want(const QString &key, bool off) const;
+    qreal r655Now(const QString &group, qint64 now, qreal since) const;
+    qint64 m_r655SeenMs = -1;
+    QHash<QString, qreal> m_r655K;
+    QHash<QString, qint64> m_r655At;
+    QHash<QString, int> m_r655Logged;
     QHash<QString, int> m_r587Cap;
     int m_r587Hits = 0;
     qint64 m_r587LogMs = -100000;

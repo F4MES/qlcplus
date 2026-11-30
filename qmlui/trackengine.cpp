@@ -5224,6 +5224,68 @@ bool TrackEngine::r597Live(const QString &group) const
     return g.heads && group == m_compositionBase && (m_r597Drop || m_r597Melody);
 }
 
+/* =====================================================================
+ * TRACK_APP_DEEPPUMP_R655 (Tobias 11-30: "Naar de ikke staar alene (hvis du kan regne det, ellers bare i drops og i
+ * groove), maa de gerne gaa helt ned paa 1% ligesom resten. Men foerst fra 50% energi (eller hvor det passer ift. at
+ * det skal vaere ca. kl. 23:45 og frem i foelge energi AUTO)").
+ *
+ * The moving heads' pump (the kick pulse of their move, and the drop's own kick pump, R597) fell to 30-50 % of the
+ * beat's peak: the base's floors held it up, from the days the wash was the room's only light. Beside another lamp
+ * type it goes the whole way now, 100 % -> about 1 %, as the laser bars (R629) and the strobe lamps do.
+ *  - NOT ALONE: a laser bar group, the strobe lamps or an animation laser stands in this beat's cast, not dark, not
+ *    switched OFF, its fader up (seen within the last 4 beats - one dark beat of theirs changes nothing). The Minis
+ *    are no company (R430: "smaa og ubetydelige") and keep their own pump.
+ *  - WHERE: grooves and drops. A break (R651's own pump), a build (its own ramp), the pre-drop and CALM as before.
+ *  - FROM: his slider. His ENERGY by clock stood at 40 % at 23:45 and 55 % at 00:00 (the night of 11-21), so the
+ *    pump deepens over 40-50 % - nothing under 40 %, the whole way from 50 %.
+ *  - A HOLE: two beats after the last hit the heads come back up to the floor they had before this round over a beat
+ *    and a half - the kick gone leaves "his dip", not a dark room; R506's hold and runde 268's ease are untouched.
+ * Under it the base's two floors (0.40-0.30 outside a drop, ENGINE_OWN_FLOOR under a chase that owns the dimmers)
+ * give way by the same share. Alone, under 40 %, a head group that does not pump: exactly as before.
+ *   sig:deep-pump:<group>:<share %>@<beat>      where a head group's pump goes deep (once a section)
+ * ===================================================================== */
+
+#define R655_DEPTH 0.99
+#define R655_FROM  0.40
+#define R655_FULL  0.50
+
+void TrackEngine::r655Company(const QSet<QString> &castSet, const QSet<QString> &darkGroups)
+{
+    // is another lamp type lit beside the moving heads on this beat?
+    foreach (const QString &key, castSet)
+    {
+        const TrackGroup &g = m_groups.value(key);
+        if ((g.lasers || g.strobes || g.patternDevice) && darkGroups.contains(key) == false
+            && m_groupOff.contains(key) == false && m_groupTrim.value(key, 1.0) > 0.05)
+        {
+            m_r655SeenMs = m_clock.elapsed();
+            return;
+        }
+    }
+}
+
+qreal TrackEngine::r655Want(const QString &key, bool off) const
+{
+    // this beat's share of the deep pump for one group: 0 = as before, 1 = the whole way
+    const TrackGroup &g = m_groups.value(key);
+    if (off || m_beatMs <= 0.0 || g.heads == false || g.lasers || g.strobes || g.patternDevice || g.hasDimmer == false)
+        return 0.0;
+    if (m_r655SeenMs < 0 || m_clock.elapsed() - m_r655SeenMs > qint64(4.0 * m_beatMs))
+        return 0.0;
+    return qBound(0.0, (m_faderReal - R655_FROM) / (R655_FULL - R655_FROM), 1.0);
+}
+
+qreal TrackEngine::r655Now(const QString &group, qint64 now, qreal since) const
+{
+    // the share right now: the beat's (not one that tick() left two beats ago), less the hole's way back up
+    if (m_beatMs <= 0.0)
+        return 0.0;
+    const qreal k = m_r655K.value(group, 0.0);
+    if (k <= 0.0 || now - m_r655At.value(group, -1000000) > qint64(2.0 * m_beatMs) + 250)
+        return 0.0;
+    return k * (1.0 - qBound(0.0, (since - 2.1 * m_beatMs) / (1.5 * m_beatMs), 1.0));
+}
+
 qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
 {
     // TRACK_APP_MUSIC_R597: this frame's factor for one group - 1.0 where no layer is the group's
@@ -5276,8 +5338,11 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
         // not on top of a move that already blinks it hard on the beat. The kick gone: it stays down (his dip)
         if (g.heads && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5)
         {
-            const qreal depth = (0.25 + 0.20 * qBound(0.0, (m_faderReal - 0.50) / 0.50, 1.0)) * m_r597Wave;
-            return (1.0 - depth) + depth * std::exp(-sinceKick / (m_beatMs * 0.40));
+            qreal depth = (0.25 + 0.20 * qBound(0.0, (m_faderReal - 0.50) / 0.50, 1.0)) * m_r597Wave;
+            // TRACK_APP_DEEPPUMP_R655: beside another lamp type the whole way down, and a quicker fall
+            const qreal r655 = r655Now(group, now, sinceKick);
+            depth += (R655_DEPTH - depth) * r655;
+            return (1.0 - depth) + depth * std::exp(-sinceKick / (m_beatMs * (0.40 - 0.15 * r655)));
         }
         return 1.0;
     }
@@ -17373,6 +17438,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             && cg.patternDevice == false && (cg.hasDimmer || cg.rgb))
             m_baseCover.insert(key);
     }
+    r655Company(castSet, darkGroups);    // TRACK_APP_DEEPPUMP_R655: is another lamp type lit beside the heads?
     r507SafeHandover(castSet);           // R507_SAFE_HANDOVER_CALL: the outgoing laser type cut before anything lights
     bool anyPulse = !m_sequenceGroups.isEmpty() || m_r597Drop || m_r597Melody;   // TRACK_APP_MUSIC_R597
     bool moveHit = false;
@@ -18412,6 +18478,20 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                           || (mv.pulseOn == 2 && (beatInBar == 1 || beatInBar == 3))
                           || (mv.pulseOn == 3 && beatInBar == 0);
             qreal depth = darkGroups.contains(key) ? 0.0 : mv.pulse;
+            // TRACK_APP_DEEPPUMP_R655: the moving heads beside another lamp type, in a groove or a drop from 40 % -
+            // pulseFactor() and the drop's kick pump take it the whole way down
+            {
+                const qreal r655K = r655Want(key, isBreak || isCalm || isBuild || preDrop
+                                                  || darkGroups.contains(key));
+                if (r655K > 0.0 && m_r655Logged.value(key, -1) != secStart && m_testTrack == false
+                    && (depth > 0.0 || (m_r597Drop && key == m_compositionBase)))
+                {
+                    m_r655Logged.insert(key, secStart);
+                    logSignal(QStringLiteral("sig:deep-pump:%1:%2@%3").arg(key).arg(int(qRound(r655K * 100.0))).arg(beat));
+                }
+                m_r655K.insert(key, r655K);
+                m_r655At.insert(key, m_clock.elapsed());
+            }
             // TRACK_APP_MUSIC_R597 (6): the drop in waves - the wash's own kick pulse three quarters as deep in
             // the drop's bars 9-16 (25-32 ...), full again from the next 8-bar line
             if (m_r597Drop && m_r597Wave < 1.0 && g.heads && g.patternDevice == false && depth > 0.0)
@@ -20650,6 +20730,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
     // the pulse: full on the beat, down to (1 - depth) a quarter beat later
     // and flat from there - a kick, not a sine
     qreal depth = m_pulseDepth.value(group, 0.0);
+    qreal r655Deep = 0.0;                // TRACK_APP_DEEPPUMP_R655: this frame's share of the deep pump
     if (depth > 0.0)
     {
         const TrackGroup &pg = m_groups.value(group);
@@ -20696,6 +20777,15 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             qreal tau = r647Fast ? qMax(20.0, 0.22 * qreal(r647Gap))
                       : pg.strobes ? qMax(20.0, m_beatMs * 0.09)
                                    : qMax(40.0, m_beatMs * 0.25);
+            // TRACK_APP_DEEPPUMP_R655: the moving heads beside another lamp type - the fall goes to about 1 %,
+            // and every hit comes up (a soft kick is not a half room when the floor is nought)
+            if (pg.heads && pg.lasers == false && pg.strobes == false && depth < R655_DEPTH)
+            {
+                r655Deep = r655Now(group, now, t);
+                depth += (R655_DEPTH - depth) * r655Deep;
+                if (r655Deep > 0.5)
+                    strength = qMax(strength, 0.90);
+            }
             qreal pulsed = (1.0 - depth) + depth * strength * std::exp(-t / tau);
             // R506_HOLD_RISE: a beat with no hit under music as loud holds the light up - it opens
             // to full over half a beat from where the last hit left it (no step, no new blink)
@@ -20705,6 +20795,9 @@ qreal TrackEngine::pulseFactor(const QString &group) const
         }
     }
 
+    // TRACK_APP_DEEPPUMP_R655: ... and where the drop's own kick pump (R597) is the one that runs
+    if (m_r597Drop && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5)
+        r655Deep = qMax(r655Deep, r655Now(group, now, m_r597KickAt >= 0 ? qreal(now - m_r597KickAt) : 1.0e9));
     // the breath: a slow sine over a few bars, 70..100 %, for the lit base
     // in a break - alive, not static, and never pumping
     int bars = m_breathe.value(group, 0);
@@ -20728,7 +20821,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
     // the foundation's floor - not in a drop, see patternMask()
     // (runde 291: 0.40 -> 0.30 over 50-100 % on the slider, as patternMask)
     if (ambientBase(group) && m_compositionTier != 2 && m_floorRound == false)
-        factor = qMax(0.40 - 0.10 * qBound(0.0, (m_faderNow - 0.50) / 0.50, 1.0), factor);
+        factor = qMax((0.40 - 0.10 * qBound(0.0, (m_faderNow - 0.50) / 0.50, 1.0)) * (1.0 - r655Deep), factor);   // TRACK_APP_DEEPPUMP_R655
     // A chase that OWNS the base's dimmers (runde 231, canOwnDimmers) keeps
     // every head at minLit or more - that is the promise it owns them on. The
     // pulse and the breath multiply onto it, so without this the base's
@@ -20742,7 +20835,8 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                                                                  Function::invalidId()));
         const qreal ml = qMax(own.minLit, own.peakLit);
         if (ml > 0.0)
-            factor = qMax(factor, qMin(1.0, ENGINE_OWN_FLOOR / ml));
+            factor = qMax(factor, qMin(1.0, ENGINE_OWN_FLOOR / ml)
+                                      * (ml >= ENGINE_OWN_FLOOR ? 1.0 - r655Deep : 1.0));   // TRACK_APP_DEEPPUMP_R655
     }
     return qMin(1.0, factor * r597Lift(group, now));   // TRACK_APP_MUSIC_R597 (11)
 }
