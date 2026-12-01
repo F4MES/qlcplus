@@ -1280,7 +1280,7 @@ public:
     // logged for
     void r655Company(const QSet<QString> &castSet, const QSet<QString> &darkGroups);
     qreal r655Want(const QString &key, bool off) const;
-    qreal r655Now(const QString &group, qint64 now, qreal since) const;
+    qreal r655Now(const QString &group, qint64 now, qreal since, int gap = 0) const;   // TRACK_APP_FIXROUND_R659: the hits' spacing in beats, 0 = the group's own move
     qint64 m_r655SeenMs = -1;
     QHash<QString, qreal> m_r655K;
     QHash<QString, qint64> m_r655At;

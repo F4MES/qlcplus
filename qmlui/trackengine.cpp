@@ -5276,7 +5276,7 @@ qreal TrackEngine::r655Want(const QString &key, bool off) const
     return qBound(0.0, (m_faderReal - R655_FROM) / (R655_FULL - R655_FROM), 1.0);
 }
 
-qreal TrackEngine::r655Now(const QString &group, qint64 now, qreal since) const
+qreal TrackEngine::r655Now(const QString &group, qint64 now, qreal since, int gap) const
 {
     // the share right now: the beat's (not one that tick() left two beats ago), less the hole's way back up
     if (m_beatMs <= 0.0)
@@ -5285,7 +5285,10 @@ qreal TrackEngine::r655Now(const QString &group, qint64 now, qreal since) const
     // TRACK_APP_FIXROUND_R658: the hole opens a beat and a tenth after the pulse's own spacing (a pulse on every
     // other beat: 3.1 beats), and the share lives half a beat past the hole's way back - beats that stop arriving
     // let the heads finish the way up, not jump
-    const qreal r658Hole = (qreal(m_r658Gap.value(group, 1)) + 1.1) * m_beatMs;
+    // TRACK_APP_FIXROUND_R659: ... of the pump that asks - the drop's kick pump (R597) hits on every kick whatever
+    // the move's own pulse does (gap 1); it asked with the move's and the hole opened a beat late under a move that
+    // pulses on every other beat
+    const qreal r658Hole = (qreal(gap > 0 ? gap : m_r658Gap.value(group, 1)) + 1.1) * m_beatMs;
     if (k <= 0.0 || now - m_r655At.value(group, -1000000) > qint64(r658Hole + 2.0 * m_beatMs) + 250)
         return 0.0;
     return k * (1.0 - qBound(0.0, (since - r658Hole) / (1.5 * m_beatMs), 1.0));
@@ -5347,9 +5350,13 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
         // not on top of a move that already blinks it hard on the beat. The kick gone: it stays down (his dip)
         if (g.heads && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5)
         {
+            // TRACK_APP_FIXROUND_R659: a track with no kick curve has no kick to pump on - the wash stood at this
+            // pump's floor (55-75 %) through the whole drop ("stays down" is for a kick that left)
+            if (r501KickAt(m_lastBeat, false) < 0)
+                return 1.0;
             qreal depth = (0.25 + 0.20 * qBound(0.0, (m_faderReal - 0.50) / 0.50, 1.0)) * m_r597Wave;
             // TRACK_APP_DEEPPUMP_R655: beside another lamp type the whole way down, and a quicker fall
-            const qreal r655 = r655Now(group, now, sinceKick);
+            const qreal r655 = r655Now(group, now, sinceKick, 1);
             depth += (R655_DEPTH - depth) * r655;
             // TRACK_APP_FIXROUND_R658: the drop in waves (6) stays under the deep pump - the hit is lower in its bars
             const qreal r658Peak = 1.0 - r655 * (1.0 - (0.40 + 0.60 * m_r597Wave));
@@ -18554,14 +18561,14 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // TRACK_APP_FIXROUND_R658: not under LAST TRACK, not a pulse that comes once a bar, not the kick wave's
                 // group (R507 draws the wave from the move's own depth), not while the melody lift runs (R597, 11)
                 const bool r658Off = isBreak || isCalm || isBuild || preDrop || darkGroups.contains(key)
-                                  || m_lastStage != 0 || mv.pulseOn == 3
+                                  || m_lastStage != 0   // TRACK_APP_FIXROUND_R659: a once-a-bar pulse - see m_r658Gap
                                   || (m_r507WaveOn && key == m_r507WaveKey)
                                   || (m_r597Melody && key == m_compositionBase);
                 const qreal r655K = r655Want(key, r658Off);
                 const qint64 r658Ms = m_clock.elapsed();
                 if (r655K > 0.0 && m_r655Logged.value(key, -1) != secStart && m_testTrack == false
                     && djLoopOn() == false && r658Ms - m_r658LogMs.value(key, -1000000) > 20000
-                    && (depth > 0.0 || (m_r597Drop && key == m_compositionBase)))
+                    && ((depth > 0.0 && mv.pulseOn != 3) || (m_r597Drop && key == m_compositionBase)))
                 {
                     m_r655Logged.insert(key, secStart);
                     m_r658LogMs.insert(key, r658Ms);
@@ -18569,7 +18576,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 }
                 m_r655K.insert(key, r655K);
                 m_r655At.insert(key, r658Ms);
-                m_r658Gap.insert(key, (mv.pulseOn == 1 || mv.pulseOn == 2) ? 2 : 1);
+                m_r658Gap.insert(key, mv.pulseOn == 3 ? 4 : (mv.pulseOn == 1 || mv.pulseOn == 2) ? 2 : 1);   // R659: 4 = never deepened
             }
             // TRACK_APP_MUSIC_R597 (6): the drop in waves - the wash's own kick pulse three quarters as deep in
             // the drop's bars 9-16 (25-32 ...), full again from the next 8-bar line
@@ -18676,7 +18683,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // before.
                 // TRACK_APP_FIXROUND_R658: ... and so does the deep pump beside another lamp type (R655) - here, on
                 // the beat's own hit, not in pulseFactor(), where it also raised the soft re-hits between the beats
-                if (depth > 0.60 || m_r655K.value(key, 0.0) > 0.5)
+                if (depth > 0.60 || (m_r655K.value(key, 0.0) > 0.5 && mv.pulseOn != 3))   // R659: not a once-a-bar pulse
                     strength = qMax(strength, 0.90);
             }
             // A fixture whose dimmer is a switch is driven by a square gate,
@@ -20876,8 +20883,14 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             // blink, and a move on beats 1 and 3 hid the kick on 2 and 4. The hole is counted from the beat's own
             // hit (a soft re-hit between the beats moves m_pulseStart, and is not a kick). The hit's strength is
             // tick()'s. The drop in waves (R597, 6): the hit is lower in the wave's bars
-            const bool r658Wash = m_r597Drop && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5;
-            if (pg.heads && pg.lasers == false && pg.strobes == false && depth < R655_DEPTH && r658Wash == false)
+            // TRACK_APP_FIXROUND_R659: ... only where that pump has a kick to pump on (the track has a kick curve):
+            // on a track with onsets but none it never hits, and the heads had no deep pump at all. And a pulse
+            // that comes once a bar is never deepened itself (R658 took the whole group out for it - and the drop's
+            // kick pump with it, so those drops pumped to 55-75 % beside the bars and the next one to 1 %)
+            const bool r658Wash = m_r597Drop && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5
+                                  && r501KickAt(m_lastBeat, false) >= 0;
+            if (pg.heads && pg.lasers == false && pg.strobes == false && depth < R655_DEPTH && r658Wash == false
+                && m_r658Gap.value(group, 1) < 4)
             {
                 const qint64 r658Hit = m_r658HitAt.value(group, -1);
                 r655Deep = r655Now(group, now, r658Hit >= 0 ? qreal(now - r658Hit) : t);
@@ -20896,7 +20909,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
 
     // TRACK_APP_DEEPPUMP_R655: ... and where the drop's own kick pump (R597) is the one that runs
     if (m_r597Drop && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5)
-        r655Deep = qMax(r655Deep, r655Now(group, now, m_r597KickAt >= 0 ? qreal(now - m_r597KickAt) : 1.0e9));
+        r655Deep = qMax(r655Deep, r655Now(group, now, m_r597KickAt >= 0 ? qreal(now - m_r597KickAt) : 1.0e9, 1));   // R659: its own spacing
     // the breath: a slow sine over a few bars, 70..100 %, for the lit base
     // in a break - alive, not static, and never pumping
     int bars = m_breathe.value(group, 0);
