@@ -767,6 +767,7 @@ void TrackEngine::slotPulseTimer()
             continue;                    // R536_TIMER_SKIP: the stabs' frame (below) writes the strobes
         // TRACK_APP_BREAKLIFE_R651: the laser bars blink full on the break's hits from the middle strength up
         if (m_r651Live && m_r651HitAt >= 0 && m_r651BarSeen.value(key, -1) != m_r651HitAt
+            && now - m_r651HitAt <= 100                                           // TRACK_APP_FIXROUND_R658
             && m_groups.value(key).lasers && m_groups.value(key).patternDevice == false
             && m_pulseDepth.value(key, 0.0) > 0.0 && m_liveMove.value(key).subSteps <= 1)
         {
@@ -5281,9 +5282,13 @@ qreal TrackEngine::r655Now(const QString &group, qint64 now, qreal since) const
     if (m_beatMs <= 0.0)
         return 0.0;
     const qreal k = m_r655K.value(group, 0.0);
-    if (k <= 0.0 || now - m_r655At.value(group, -1000000) > qint64(2.0 * m_beatMs) + 250)
+    // TRACK_APP_FIXROUND_R658: the hole opens a beat and a tenth after the pulse's own spacing (a pulse on every
+    // other beat: 3.1 beats), and the share lives half a beat past the hole's way back - beats that stop arriving
+    // let the heads finish the way up, not jump
+    const qreal r658Hole = (qreal(m_r658Gap.value(group, 1)) + 1.1) * m_beatMs;
+    if (k <= 0.0 || now - m_r655At.value(group, -1000000) > qint64(r658Hole + 2.0 * m_beatMs) + 250)
         return 0.0;
-    return k * (1.0 - qBound(0.0, (since - 2.1 * m_beatMs) / (1.5 * m_beatMs), 1.0));
+    return k * (1.0 - qBound(0.0, (since - r658Hole) / (1.5 * m_beatMs), 1.0));
 }
 
 qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
@@ -5293,6 +5298,10 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
         return 1.0;
     const TrackGroup &g = m_groups.value(group);
     const qreal sinceKick = m_r597KickAt >= 0 ? qreal(now - m_r597KickAt) : 1.0e9;
+    // TRACK_APP_FIXROUND_R658: his FLASH / pad is full - it was written at the pump's value of that moment (the
+    // break pump's 40-65 %, the drop pump's 55-100 %, a few per cent under R655) and stayed there while held
+    if (m_flashHeld.contains(group) || m_padFlash.contains(group))
+        return 1.0;
     // TRACK_APP_BREAKLIFE_R651: the wash heads in a break from 85 % - full on a hit, down to 65-40 % over the beat
     // (a big hit: the floor deeper), slowly back up after two beats with none; before the first hit as they were
     if (m_r651Live && g.heads && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0)
@@ -5342,7 +5351,9 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             // TRACK_APP_DEEPPUMP_R655: beside another lamp type the whole way down, and a quicker fall
             const qreal r655 = r655Now(group, now, sinceKick);
             depth += (R655_DEPTH - depth) * r655;
-            return (1.0 - depth) + depth * std::exp(-sinceKick / (m_beatMs * (0.40 - 0.15 * r655)));
+            // TRACK_APP_FIXROUND_R658: the drop in waves (6) stays under the deep pump - the hit is lower in its bars
+            const qreal r658Peak = 1.0 - r655 * (1.0 - (0.40 + 0.60 * m_r597Wave));
+            return (1.0 - depth) + depth * r658Peak * std::exp(-sinceKick / (m_beatMs * (0.40 - 0.15 * r655)));
         }
         return 1.0;
     }
@@ -6750,6 +6761,7 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
         budget = int(qRound(qreal(budget) * (1.0 + qBound(0.0, (m_faderNow - 0.90) / 0.10, 1.0))));
     auto affordable = [this, budget](int beats) { return m_strobeSpent + beats <= budget; };
     bool r653Started = false;            // TRACK_APP_DROPHITS_R653: a burst started on one of the drop's hits this beat
+    m_r653FiredBeat = -1;                // TRACK_APP_FIXROUND_R658
 
     if (m_hitStrobeNow)
         m_strobeUntil = -1;              // R445_DROP_HIT: his landing takes over a burst that runs
@@ -12421,6 +12433,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_echoBeat = beat;
         if (m_curveTurnBeat > beat)        // runde 193: the kick-turn spacing too
             m_curveTurnBeat = beat;
+        if (m_r657TurnBeat > beat)         // TRACK_APP_FIXROUND_R658: nor the look's turn and its last draw
+            m_r657TurnBeat = -1;
+        if (m_r575RedrawBeat > beat)
+            m_r575RedrawBeat = beat;
         // (a clamp, not a new aim - named apart from the two stamps
         // verify_flicker counts)
         foreach (const QString &group, m_aimSince.keys())
@@ -13273,6 +13289,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // TRACK_APP_TURNS_R657: the colour turns where the music turns - a turn's bar line once the colour is half its
     // hold old (the engine's own turn's floor), and the clock waits for a turn that is two bars or less ahead
     if (haveCurves && m_colourSince >= 0 && beatInBar == 0 && sectionSoon == false && isBuild == false
+        && djLoopOn() == false && (m_loopPasses > 0 && beat <= m_loopFrom) == false   // TRACK_APP_FIXROUND_R658
         && r575PhraseTurn(beat) >= 0)
     {
         const int r657Ahead = r657TurnAhead(beat, secStart, secEnd, 8);
@@ -14625,6 +14642,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     {
         const bool was = m_r651Live;
         m_r651Live = m_r651BreakHigh && m_r651Map.isEmpty() == false && m_r536Active == false
+                     && m_lastStage == 0     // TRACK_APP_FIXROUND_R658
                      && m_mixing == false && m_blackout == false;
         if (was != m_r651Live && isBreak && m_testTrack == false)
             logSignal(QStringLiteral("sig:break-life:%1:%2").arg(m_r651Live ? QStringLiteral("on") : QStringLiteral("off"))
@@ -14650,7 +14668,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                  && landBurstNow() == false && dropBar >= 2 && hold == false && isCalm == false && still == false
                  && m_mixing == false && m_blackout == false && m_flash == false && m_r536Key.isEmpty() == false
                  && m_groupOff.contains(m_r536Key) == false;
-    const bool r536Want = m_r536Active && isBreak && breakStabs()
+    const bool r536Want = m_lastStage == 0 && m_r536Active && isBreak && breakStabs()   // TRACK_APP_FIXROUND_R658
                        && m_faderReal >= (m_r536Silent ? R536_SILENT_FADER : R536_FADER) - 1e-9   // TRACK_APP_STABSILENT_R616
                        && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key) && m_groupOff.contains(m_r536Key) == false
                        && hold == false && isCalm == false && still == false && (m_mixing == false || r646MixQuietIn())   // R646
@@ -14699,11 +14717,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
 
     // TRACK_APP_BREAKKICKS_R619: the kicks take the strobes on a kick's beat alone - never in the build-up's 4 beats
     // before a drop while the strobes are part of it
-    const bool r619Kick = r618Want && m_r618Kick.contains(beat) && !(preDrop && castSet.contains(m_r536Key));
+    const bool r619Kick = m_lastStage == 0 && r618Want && m_r618Kick.contains(beat)       // TRACK_APP_FIXROUND_R658
+                          && !(preDrop && castSet.contains(m_r536Key));
     // TRACK_APP_BREAKLIFE_R651: the break's hits take the strobes on a hit's beat - BREAK STABS' switch and guards
     const bool r651Hit = m_r651Live && breakStabs() && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key)
                          && m_groupOff.contains(m_r536Key) == false && m_r651Map.contains(beat)
-                         && !(preDrop && castSet.contains(m_r536Key));
+                         && !(preDrop && castSet.contains(m_r536Key))
+                         && !(m_forceOn && (beat >= m_forceFrom || state == m_forceSection));   // TRACK_APP_FIXROUND_R658
     m_r651StrobeOn = r651Hit;
     if (r536Want || r619Kick || r651Hit)   // TRACK_APP_BREAKKICK_R618: or its kicks (R619: on the kick's beat); R651 hits
         castSet.insert(m_r536Key);       // R536_CAST: dark between the stabs (r536PartOut)
@@ -15667,7 +15687,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r657TurnBeat = -1;
     if (hold == false && isBuild == false && isCalm == false && m_mixing == false && forceNext == false
         && beatInBar == 0 && bar > 0 && sectionChanged == false && compositionChanged == false && faderJump == false
-        && settleNow == false && m_moves.isEmpty() == false && r575PhraseTurn(beat) >= 0)
+        && settleNow == false && m_moves.isEmpty() == false && r575PhraseTurn(beat) >= 0
+        && (m_loopPasses > 0 && beat <= m_loopFrom) == false)   // TRACK_APP_FIXROUND_R658
     {
         const int r657Ahead = r657TurnAhead(beat, secStart, secEnd, 8);
         if (r657Ahead == 0)
@@ -15677,7 +15698,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (redraw)
                 m_r657TurnBeat = beat;
         }
-        else if (redraw && (r657Ahead > 0 || (m_r657TurnBeat >= 0 && beat - m_r657TurnBeat <= 8)))
+        else if (redraw && (r657Ahead > 0 || (m_r657TurnBeat >= 0 && beat >= m_r657TurnBeat
+                                               && beat - m_r657TurnBeat <= 8
+                                               && m_r575RedrawBeat == m_r657TurnBeat)))   // TRACK_APP_FIXROUND_R658
             redraw = false;              // the turn a bar or two away takes it (or took it)
         else if (redraw && bar % 8 == 0 && musicTurnNow == false && r575PhraseTurn(beat) == 0
                  && rng->bounded(3) == 0)
@@ -18528,16 +18551,25 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // TRACK_APP_DEEPPUMP_R655: the moving heads beside another lamp type, in a groove or a drop from 40 % -
             // pulseFactor() and the drop's kick pump take it the whole way down
             {
-                const qreal r655K = r655Want(key, isBreak || isCalm || isBuild || preDrop
-                                                  || darkGroups.contains(key));
+                // TRACK_APP_FIXROUND_R658: not under LAST TRACK, not a pulse that comes once a bar, not the kick wave's
+                // group (R507 draws the wave from the move's own depth), not while the melody lift runs (R597, 11)
+                const bool r658Off = isBreak || isCalm || isBuild || preDrop || darkGroups.contains(key)
+                                  || m_lastStage != 0 || mv.pulseOn == 3
+                                  || (m_r507WaveOn && key == m_r507WaveKey)
+                                  || (m_r597Melody && key == m_compositionBase);
+                const qreal r655K = r655Want(key, r658Off);
+                const qint64 r658Ms = m_clock.elapsed();
                 if (r655K > 0.0 && m_r655Logged.value(key, -1) != secStart && m_testTrack == false
+                    && djLoopOn() == false && r658Ms - m_r658LogMs.value(key, -1000000) > 20000
                     && (depth > 0.0 || (m_r597Drop && key == m_compositionBase)))
                 {
                     m_r655Logged.insert(key, secStart);
+                    m_r658LogMs.insert(key, r658Ms);
                     logSignal(QStringLiteral("sig:deep-pump:%1:%2@%3").arg(key).arg(int(qRound(r655K * 100.0))).arg(beat));
                 }
                 m_r655K.insert(key, r655K);
-                m_r655At.insert(key, m_clock.elapsed());
+                m_r655At.insert(key, r658Ms);
+                m_r658Gap.insert(key, (mv.pulseOn == 1 || mv.pulseOn == 2) ? 2 : 1);
             }
             // TRACK_APP_MUSIC_R597 (6): the drop in waves - the wash's own kick pulse three quarters as deep in
             // the drop's bars 9-16 (25-32 ...), full again from the next 8-bar line
@@ -18642,7 +18674,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // say is how far the light FALLS, and that is the floor's job
                 // now; on a soft-pulsing group it still scales the hit as
                 // before.
-                if (depth > 0.60)
+                // TRACK_APP_FIXROUND_R658: ... and so does the deep pump beside another lamp type (R655) - here, on
+                // the beat's own hit, not in pulseFactor(), where it also raised the soft re-hits between the beats
+                if (depth > 0.60 || m_r655K.value(key, 0.0) > 0.5)
                     strength = qMax(strength, 0.90);
             }
             // A fixture whose dimmer is a switch is driven by a square gate,
@@ -18710,6 +18744,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_pulseStart.insert(key, m_clock.elapsed());
                 m_pulseStrength.insert(key, strength);
                 m_subStepSeen.insert(key, 0);
+                m_r658HitAt.insert(key, m_clock.elapsed());    // TRACK_APP_FIXROUND_R658
             }
             if (depth > 0.0 || mv.breatheBars > 0 || mv.subSteps > 1
                 || (m_fullAuto && g.lasers && !g.patternDevice && mv.pattern == ENGINE_PAT_CHASE))
@@ -19441,7 +19476,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_vocalNow) ev << "vocal";
         if (m_grooveSlots != 0) ev << QString("groove%1").arg(m_grooveSlots);
         if (m_backbeat) ev << "backbeat";
-        if (m_r657TurnBeat == beat) ev << "turn-look";                 // TRACK_APP_TURNS_R657
+        if (m_r657TurnBeat == beat && m_r575RedrawBeat == beat) ev << "turn-look";   // TRACK_APP_TURNS_R657 (R658: drawn)
         if (m_r657ColourBeat == beat && changeColour) ev << "turn-colour";
         if (m_r597Shown) ev << (m_r597Prog == 1 ? "drop-kick" : "drop-answer");   // TRACK_APP_MUSIC_R597
         if (riserFollow) ev << QString("riser%1").arg(int(qRound(100.0 * buildProg)));
@@ -19829,9 +19864,10 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
             // from 55 to 84 % in a groove. Whole beats still.)
             // TRACK_APP_STROBEWALK_R656 (Tobias 11-30: "Strobelamperne maa gerne chase 1 step pr beat i grooves ...
             // det er faktisk fedest naar de goer det"; the rule is at most 2 steps a beat): in a groove a lamp a beat
-            // is the favourite - 35 % of the draws the moment they come on (55 %), 6 in 10 at 65 %, 8 in 10 at 75 %,
-            // every time from 82 % (it was nought under 64 %, half at 80 %, all from 96 %); two beats a lamp is what
-            // is left. Never under a beat in a groove, as before
+            // is the favourite - 3 in 4 of the draws at 55 %, 9 in 10 at 65 %, every time from 72 % (it was 22 % at
+            // 55 %, 43 % at 65 %, 63 % at 75 %, all from 93 %; `wild` runs from ENGINE_STROBE_ON, 0.30 - R658: the
+            // numbers here were first worked out from 0.55); two beats a lamp is what is left, and all there is under
+            // 50 % (strobePaceFloor). Never under a beat in a groove, as before
             mv.stepBeats = (tier == 1 && build == false) ? (chance(qBound(0.0, 0.35 + 0.65 * wild / 0.60, 1.0)) ? 1 : 2)
                          : tier == 0 ? (chance(qBound(0.0, (wild - 0.30) / 0.60, 1.0)) ? 2 : 4)
                          : (chance(qBound(0.0, wild / 0.50, 1.0))
@@ -20835,12 +20871,19 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                                    : qMax(40.0, m_beatMs * 0.25);
             // TRACK_APP_DEEPPUMP_R655: the moving heads beside another lamp type - the fall goes to about 1 %,
             // and every hit comes up (a soft kick is not a half room when the floor is nought)
-            if (pg.heads && pg.lasers == false && pg.strobes == false && depth < R655_DEPTH)
+            // TRACK_APP_FIXROUND_R658: where the drop's own kick pump runs for this group (R597: the base, its
+            // move's pulse under 0.5) THAT is the deep one and this pulse keeps its depth - the two at 0.99 were a
+            // blink, and a move on beats 1 and 3 hid the kick on 2 and 4. The hole is counted from the beat's own
+            // hit (a soft re-hit between the beats moves m_pulseStart, and is not a kick). The hit's strength is
+            // tick()'s. The drop in waves (R597, 6): the hit is lower in the wave's bars
+            const bool r658Wash = m_r597Drop && group == m_compositionBase && m_pulseDepth.value(group, 0.0) < 0.5;
+            if (pg.heads && pg.lasers == false && pg.strobes == false && depth < R655_DEPTH && r658Wash == false)
             {
-                r655Deep = r655Now(group, now, t);
+                const qint64 r658Hit = m_r658HitAt.value(group, -1);
+                r655Deep = r655Now(group, now, r658Hit >= 0 ? qreal(now - r658Hit) : t);
                 depth += (R655_DEPTH - depth) * r655Deep;
-                if (r655Deep > 0.5)
-                    strength = qMax(strength, 0.90);
+                if (r655Deep > 0.0 && m_r597Drop && m_r597Wave < 1.0)
+                    strength *= 1.0 - r655Deep * (1.0 - (0.40 + 0.60 * m_r597Wave));
             }
             qreal pulsed = (1.0 - depth) + depth * strength * std::exp(-t / tau);
             // R506_HOLD_RISE: a beat with no hit under music as loud holds the light up - it opens

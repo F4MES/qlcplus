@@ -1292,6 +1292,11 @@ public:
     int r657TurnAhead(int beat, int secStart, int secEnd, int beats) const;
     int m_r657TurnBeat = -1;
     int m_r657ColourBeat = -1;
+    // TRACK_APP_FIXROUND_R658: the beat's own hit per group (the hole is counted from it), the pulse's spacing in
+    // beats (1, or 2 for a pulse on every other beat), when sig:deep-pump was last written
+    QHash<QString, qint64> m_r658HitAt;
+    QHash<QString, int> m_r658Gap;
+    QHash<QString, qint64> m_r658LogMs;
     QHash<QString, int> m_r587Cap;
     int m_r587Hits = 0;
     qint64 m_r587LogMs = -100000;

@@ -302,6 +302,7 @@ void Universe::requestFaderPriority(QSharedPointer<GenericFader> fader, Universe
 
 QList<QSharedPointer<GenericFader> > Universe::faders()
 {
+    QMutexLocker fadersLocker(&m_fadersMutex);   // TRACK_APP_FIXROUND_R658: read from the GUI thread (r648FaderWatch)
     return m_faders;
 }
 
