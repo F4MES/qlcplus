@@ -13270,6 +13270,20 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // loop's - its first beat. A four-bar loop in a drop changes colour where
     // the loop starts over (beats PLAYED, as m_colourSince counts them), not
     // on a phrase line the loop may never reach.
+    // TRACK_APP_TURNS_R657: the colour turns where the music turns - a turn's bar line once the colour is half its
+    // hold old (the engine's own turn's floor), and the clock waits for a turn that is two bars or less ahead
+    if (haveCurves && m_colourSince >= 0 && beatInBar == 0 && sectionSoon == false && isBuild == false
+        && r575PhraseTurn(beat) >= 0)
+    {
+        const int r657Ahead = r657TurnAhead(beat, secStart, secEnd, 8);
+        if (r657Ahead == 0 && turnUp == false && beat - m_colourSince >= holdBeats / 2)
+        {
+            turnUp = true;
+            m_r657ColourBeat = beat;
+        }
+        else if (r657Ahead > 0 && holdUp)
+            holdUp = false;
+    }
     if (djLoopOn() && isDrop && m_mixing == false)
     {
         holdUp = m_colourSince >= 0 && beat == m_loopTo && sectionSoon == false
@@ -15648,6 +15662,27 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                    // ... and a 4-bar line where the music clearly changes, not straight after a redraw
                    || (bar > 0 && bar % 8 == 4 && beatInBar == 0 && isBuild == false && r575PhraseTurn(beat) >= 2
                        && beat - m_r575RedrawBeat >= 16 && rng->bounded(100) < 70));
+    // TRACK_APP_TURNS_R657: inside a section the look turns where the MUSIC turns, on whatever bar line that is
+    if (sectionChanged)
+        m_r657TurnBeat = -1;
+    if (hold == false && isBuild == false && isCalm == false && m_mixing == false && forceNext == false
+        && beatInBar == 0 && bar > 0 && sectionChanged == false && compositionChanged == false && faderJump == false
+        && settleNow == false && m_moves.isEmpty() == false && r575PhraseTurn(beat) >= 0)
+    {
+        const int r657Ahead = r657TurnAhead(beat, secStart, secEnd, 8);
+        if (r657Ahead == 0)
+        {
+            if (redraw == false && beat - m_r575RedrawBeat >= 16 && rng->bounded(100) < 85)
+                redraw = true;           // the music turns on this bar line
+            if (redraw)
+                m_r657TurnBeat = beat;
+        }
+        else if (redraw && (r657Ahead > 0 || (m_r657TurnBeat >= 0 && beat - m_r657TurnBeat <= 8)))
+            redraw = false;              // the turn a bar or two away takes it (or took it)
+        else if (redraw && bar % 8 == 0 && musicTurnNow == false && r575PhraseTurn(beat) == 0
+                 && rng->bounded(3) == 0)
+            redraw = false;              // nothing turns on this line: 2 in 10, not 3
+    }
     // R479_LOOP_ZOOM (night review 10-17): inside a DJ loop the beat numbers
     // come round again, and the 8-bar dice above was thrown on every pass
     // over its bar line. 00:54:15-31, a one-beat loop on bar 16 of a drop
@@ -15683,7 +15718,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         redraw = true;
         m_softRedrawBeat = -1;
     }
-    if (redraw && softContext && changeColour && !isBuild && !hold && !isCalm && !m_mixing)
+    if (redraw && softContext && changeColour && !isBuild && !hold && !isCalm && !m_mixing
+        && m_r657TurnBeat != beat)       // TRACK_APP_TURNS_R657
     {
         redraw = false;
         m_softRedrawBeat = beat + 4;
@@ -19405,6 +19441,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_vocalNow) ev << "vocal";
         if (m_grooveSlots != 0) ev << QString("groove%1").arg(m_grooveSlots);
         if (m_backbeat) ev << "backbeat";
+        if (m_r657TurnBeat == beat) ev << "turn-look";                 // TRACK_APP_TURNS_R657
+        if (m_r657ColourBeat == beat && changeColour) ev << "turn-colour";
         if (m_r597Shown) ev << (m_r597Prog == 1 ? "drop-kick" : "drop-answer");   // TRACK_APP_MUSIC_R597
         if (riserFollow) ev << QString("riser%1").arg(int(qRound(100.0 * buildProg)));
         if (m_deckSpeed < 0.85) ev << "brake";
@@ -30261,6 +30299,79 @@ bool TrackEngine::hitLights(const QString &key) const
         return false;
     const TrackGroup &g = m_groups.value(key);
     return g.lasers == false && g.patternDevice == false && g.generatable();
+}
+
+/* =====================================================================
+ * TRACK_APP_TURNS_R657 (Tobias 11-30: "goere det mere musikalsk hvordan programmerne skifter i track appen, altsaa
+ * hvordan der kommer et nyt look. Jeg taenker det skal passe bedre til musikken i stedet for bare at skifte
+ * specifikt pr 16,32 beat eller hvordan det nu goer. Det samme med farveskift.")
+ *
+ * Inside a section a new look could only come on the section's 8-bar lines (R575: 9 in 10 where the music turns
+ * there, 3 in 10 where it does not) and, for a clear turn, on its 4-bar lines. Measured on 14 real tracks of the
+ * night of 11-22 (the bridge's own curves): of the 61 clear turns inside sections - the 8 beats from a bar line
+ * against the 8 before it, R575's own measure at 0.25 - 23 sit on an 8-bar line, 4 on a 4-bar line and 34 on some
+ * other bar (a bar before the line, bar 2, 3, 6, 19 ...): more than half of the times the music turns, the light
+ * could not turn with it, and turned on the count a bar or two later instead.
+ *
+ * A TURN here is the bar line where that step is biggest among the bar lines three bars either side (the windows
+ * overlap, so one change in the music shows on its neighbours too), 0.25 or more, not in the section's first or
+ * last two bars (the section change is its own). The track's curves are known ahead, so the engine can see a turn
+ * coming.
+ *  - LOOK: a turn's bar line draws the new look (85 in 100, 16 beats since the last draw at least), whatever its
+ *    place on the 8-bar grid. A draw the 8-bar dice wants within two bars BEFORE a turn waits for it, and the line
+ *    within two bars AFTER a turn that drew does not draw again - moved, not added. An 8-bar line where nothing
+ *    turns draws 2 in 10 (it was 3). Builds, HOLD, CALM, a mix, a DJ loop, R585's "same material, same light" and
+ *    the stagger against a colour change are untouched.
+ *  - COLOUR: a turn changes the colour once it is half its hold old (the floor the engine's own musical turn has
+ *    had since runde 188), and the clock (1.5 hold, on a phrase line) waits when a turn is two bars or less ahead.
+ *  - On a turn the look and the colour may change on the same bar line: C20261020's stagger (the look a bar after
+ *    the colour) is for the clock's changes, a turn is one event in the music.
+ * A track without the curves: exactly as before.
+ *   "turn-look" / "turn-colour" in the event column on the beat a turn drew the look / changed the colour
+ * ===================================================================== */
+
+qreal TrackEngine::r657TurnD(int beat) const
+{
+    // the size of the music's step at this bar line: R575's measure (r575PhraseTurn), -1 where it cannot be read
+    const int n = int(m_audKick.count());
+    if (n == 0 || n != int(m_audLevel.count()) || int(m_audHigh.count()) != n || beat < 9 || beat + 7 > n)
+        return -1.0;
+    const bool mids = int(m_audMid.count()) == n;
+    qreal k0 = 0, k1 = 0, h0 = 0, h1 = 0, m0 = 0, m1 = 0;
+    for (int i = 0; i < 8; i++)
+    {
+        k0 += m_audKick.at(beat - 9 + i); k1 += m_audKick.at(beat - 1 + i);
+        h0 += m_audHigh.at(beat - 9 + i); h1 += m_audHigh.at(beat - 1 + i);
+        if (mids)
+        {
+            m0 += m_audMid.at(beat - 9 + i); m1 += m_audMid.at(beat - 1 + i);
+        }
+    }
+    return qMax(qAbs(h1 - h0), qMax(qAbs(m1 - m0), 0.6 * qAbs(k1 - k0))) / (8.0 * 255.0);
+}
+
+bool TrackEngine::r657TurnPeak(int beat, int secStart, int secEnd) const
+{
+    if (beat - secStart < 8 || (secEnd > secStart && secEnd - beat < 8))
+        return false;
+    const qreal d = r657TurnD(beat);
+    if (d < 0.25)
+        return false;
+    for (int k = 1; k <= 3; k++)
+    {
+        if (r657TurnD(beat - 4 * k) >= d || r657TurnD(beat + 4 * k) > d)
+            return false;                // the same change, bigger on a neighbouring bar line
+    }
+    return true;
+}
+
+int TrackEngine::r657TurnAhead(int beat, int secStart, int secEnd, int beats) const
+{
+    // beats to the next turn on a bar line of this section, this one included (0); -1 with none within `beats`
+    for (int b = beat; b <= beat + beats; b += 4)
+        if (r657TurnPeak(b, secStart, secEnd))
+            return b - beat;
+    return -1;
 }
 
 int TrackEngine::r575PhraseTurn(int beat) const

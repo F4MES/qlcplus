@@ -1285,6 +1285,13 @@ public:
     QHash<QString, qreal> m_r655K;
     QHash<QString, qint64> m_r655At;
     QHash<QString, int> m_r655Logged;
+    // TRACK_APP_TURNS_R657: the look and the colour turn where the music turns - the step at a bar line, whether it
+    // is a turn's own line, the beats to the next one; the beat a turn drew the look / changed the colour (the log)
+    qreal r657TurnD(int beat) const;
+    bool r657TurnPeak(int beat, int secStart, int secEnd) const;
+    int r657TurnAhead(int beat, int secStart, int secEnd, int beats) const;
+    int m_r657TurnBeat = -1;
+    int m_r657ColourBeat = -1;
     QHash<QString, int> m_r587Cap;
     int m_r587Hits = 0;
     qint64 m_r587LogMs = -100000;
