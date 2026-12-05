@@ -2201,6 +2201,10 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("energyAuto"), QStringLiteral("ENERGY AUTO"), MidiButton);
     add(QStringLiteral("followMusic"), QStringLiteral("SECTION AUTO"), MidiButton);
     add(QStringLiteral("positionAuto"), QStringLiteral("POSITION AUTO"), MidiButton);
+    // TRACK_APP_MIDIPAGES_R661: the heads' positions (their tiles' objectNames)
+    add(QStringLiteral("position:start"), QStringLiteral("HEADS START POSITION"), MidiButton);
+    add(QStringLiteral("position:column"), QStringLiteral("HEADS CENTER COLUMN"), MidiButton);
+    add(QStringLiteral("position:down"), QStringLiteral("HEADS STRAIGHT DOWN"), MidiButton);
     if (trackAppObject() != nullptr)             // TRACK_APP_MIDI_R556: the BARS page's tiles (their objectNames)
     {
         add(QStringLiteral("barsAuto"), QStringLiteral("BARS AUTO"), MidiButton);
@@ -2209,6 +2213,11 @@ QVariantList TrackManager::midiTargets() const
         add(QStringLiteral("bars:home"), QStringLiteral("BARS HOME"), MidiButton);
         add(QStringLiteral("bars:under"), QStringLiteral("BARS HOME UNDER"), MidiButton);
         add(QStringLiteral("bars:down"), QStringLiteral("BARS DOWN"), MidiButton);
+        // TRACK_APP_MIDIPAGES_R661: the page button and the LASER page's tiles
+        add(QStringLiteral("posPage"), QStringLiteral("HEADS / BARS / LASER PAGE"), MidiButton);
+        add(QStringLiteral("aniAuto"), QStringLiteral("LASER AUTO"), MidiButton);
+        add(QStringLiteral("ani:on"), QStringLiteral("LASER ON"), MidiButton);
+        add(QStringLiteral("ani:next"), QStringLiteral("LASER NEXT"), MidiButton);
     }
     add(QStringLiteral("autoColour"), QStringLiteral("COLOUR AUTO"), MidiButton);
     add(QStringLiteral("hazeAuto"), QStringLiteral("HAZE AUTO"), MidiButton);
@@ -2695,6 +2704,16 @@ void TrackManager::midiTap(const QString &target)
         e->setRoomAuto(true);
     else if (target == QLatin1String("followMusic"))
         setOverrideState(QString());
+    else if (target.startsWith(QLatin1String("position:")))   // TRACK_APP_MIDIPAGES_R661: as the tile
+        e->setPositionMode(e->positionMode() == target.mid(9) ? QString() : target.mid(9));
+    else if (target == QLatin1String("posPage") && trackAppObject() != nullptr)
+        emit midiPage();
+    else if (target == QLatin1String("aniAuto") && trackAppObject() != nullptr)
+        e->aniAuto();
+    else if (target == QLatin1String("ani:on") && trackAppObject() != nullptr)
+        e->setAniOn(!e->aniOn());
+    else if (target == QLatin1String("ani:next") && trackAppObject() != nullptr)
+        e->aniStep(1);
     else if (target == QLatin1String("positionAuto"))
         e->setPositionMode(QString());
     else if (target == QLatin1String("barsAuto") && trackAppObject() != nullptr)   // TRACK_APP_MIDI_R556

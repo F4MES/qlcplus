@@ -47910,7 +47910,7 @@ int TrackEngine::r532DropCap(int s, qreal fader) const
 bool TrackEngine::r533Draw(int s, quint32 salt) const
 {
     const quint32 h = (qHash(m_trackTitle) ^ (quint32(s) * 2246822519u) ^ salt) * 2654435761u;
-    return ((h >> 7) % 3u) == 0u;
+    return ((h >> 7) % 10u) == 0u;       // TRACK_APP_BASEOUT_R661: one in ten (it was one in three)
 }
 
 bool TrackEngine::r533DropBaseOut(int s, qreal fader) const

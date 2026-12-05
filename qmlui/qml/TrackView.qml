@@ -5871,6 +5871,13 @@ Rectangle
         target: trackManager
         ignoreUnknownSignals: true
         function onMidiChanged() { midiScanLater.restart() }
+        // TRACK_APP_MIDIPAGES_R661: a learned page button - HEADS > BARS > LASER, as a tap on it
+        function onMidiPage()
+        {
+            if (trackViewRoot.trackApp)
+                trackViewRoot.posPage = trackViewRoot.posPage === "heads" ? "bars"
+                                        : (trackViewRoot.posPage === "bars" ? "laser" : "heads")
+        }
     }
     Connections
     {

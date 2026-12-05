@@ -337,6 +337,7 @@ public:
 signals:
     void testTrackChanged();             // R450_TT_SIG
     void midiChanged();                  // R486_MI_SIG
+    void midiPage();                     // TRACK_APP_MIDIPAGES_R661: the HEADS / BARS / LASER page, one step on
     void listenPortChanged();
     void connectedChanged();
     void aiChanged();                    // R526_AI_SIG
