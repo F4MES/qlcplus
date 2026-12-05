@@ -1280,7 +1280,13 @@ public:
     // logged for
     void r655Company(const QSet<QString> &castSet, const QSet<QString> &darkGroups);
     qreal r655Want(const QString &key, bool off) const;
-    qreal r655Now(const QString &group, qint64 now, qreal since, int gap = 0) const;   // TRACK_APP_FIXROUND_R659: the hits' spacing in beats, 0 = the group's own move
+    qreal r655Now(const QString &group, qint64 now, qreal since, int gap = 0) const;
+    // TRACK_APP_STROBEFREE_R660: each group's "shutter open" scene, the groups whose str: slot stopped (when the open
+    // scene was run, -1 = not yet), the service that runs and stops it; TRACK_APP_HEADSWIDE_R660: a chase's width
+    QHash<QString, quint32> m_r660Open;
+    QHash<QString, qint64> m_r660Owed;
+    void r660ShutterTick();
+    int r660Width(const QString &group, int width, int n) const;   // TRACK_APP_FIXROUND_R659: the hits' spacing in beats, 0 = the group's own move
     qint64 m_r655SeenMs = -1;
     QHash<QString, qreal> m_r655K;
     QHash<QString, qint64> m_r655At;

@@ -3708,6 +3708,7 @@ void TrackEngine::ensureStrobeScenes()
     {
         const TrackGroup &g = m_groups.value(key);
         QList<quint32> ids;
+        QList<SceneValue> r660Vals;      // TRACK_APP_STROBEFREE_R660: the shutter open, channel for channel
         for (int r = 0; r < rateCount; r++)
         {
             QList<SceneValue> values;
@@ -3762,6 +3763,23 @@ void TrackEngine::ensureStrobeScenes()
                     }
                     if (lo < 0 || hi <= lo)
                         continue;
+                    if (r == 0)
+                    {
+                        // TRACK_APP_STROBEFREE_R660: ShutterOpen where the definition says it; else 0 below a band
+                        // that only names "strobe slow to fast" (runde 219's value; every one of his scenes writes it).
+                        // Fast-to-slow is left alone - its 0 could be the fastest
+                        int openV = -1;
+                        foreach (QLCCapability *oc, qch->capabilities())
+                            if (oc != nullptr && oc->preset() == QLCCapability::ShutterOpen)
+                            {
+                                openV = int(oc->min());
+                                break;
+                            }
+                        if (openV < 0 && invert == false && lo > 0)
+                            openV = 0;
+                        if (openV >= 0)
+                            r660Vals.append(SceneValue(fid, i, uchar(openV)));
+                    }
                     qreal f = invert ? 1.0 - rates[r] : rates[r];
                     int v = lo + int(qRound(qreal(hi - lo) * f));
                     values.append(SceneValue(fid, i, uchar(qBound(0, v, 255))));
@@ -3801,6 +3819,37 @@ void TrackEngine::ensureStrobeScenes()
         }
         if (ids.isEmpty() == false)
             m_strobeScenes.insert(key, ids);
+        // TRACK_APP_STROBEFREE_R660: "TRACK Strobe: <group> open" - the shutter put back after a burst
+        m_r660Open.remove(key);
+        if (ids.isEmpty() == false && r660Vals.isEmpty() == false)
+        {
+            const QString openName = key + QStringLiteral(" open");
+            Scene *os = existing.contains(openName) ? qobject_cast<Scene *>(m_doc->function(existing.value(openName)))
+                                                    : nullptr;
+            if (os != nullptr)
+            {
+                os->setVisible(false);
+                foreach (SceneValue old, os->values())
+                    os->unsetValue(old.fxi, old.channel);
+                foreach (const SceneValue &sv, r660Vals)
+                    os->setValue(sv);
+            }
+            else
+            {
+                os = new Scene(m_doc);
+                os->setName(ENGINE_STROBE_PREFIX + openName);
+                os->setVisible(false);
+                foreach (const SceneValue &sv, r660Vals)
+                    os->setValue(sv);
+                if (m_doc->addFunction(os) == false)
+                {
+                    delete os;
+                    os = nullptr;
+                }
+            }
+            if (os != nullptr)
+                m_r660Open.insert(key, os->id());
+        }
     }
 }
 
@@ -5292,6 +5341,64 @@ qreal TrackEngine::r655Now(const QString &group, qint64 now, qreal since, int ga
     if (k <= 0.0 || now - m_r655At.value(group, -1000000) > qint64(r658Hole + 2.0 * m_beatMs) + 250)
         return 0.0;
     return k * (1.0 - qBound(0.0, (since - r658Hole) / (1.5 * m_beatMs), 1.0));
+}
+
+/* =====================================================================
+ * TRACK_APP_STROBEFREE_R660 (Tobias 12-05: "laser-bars satte sig fast i strobe ... og ikke giver slip"). A shutter is
+ * not an intensity channel: a str: scene that stops leaves it strobing. The group's "open" scene (ensureStrobeScenes) is
+ * run for ENGINE_R660_OPEN_MS after a str: slot stops, and stopped again - the value stays. Its own slot: "sto:".
+ *   sig:strobe-free:<group> when a laser group's shutter was put back
+ * ===================================================================== */
+
+#define ENGINE_R660_OPEN_MS 250
+
+void TrackEngine::r660ShutterTick()
+{
+    if (m_doc == nullptr || m_r660Owed.isEmpty())
+        return;
+    const qint64 now = m_clock.elapsed();
+    bool again = false;
+    const QStringList keys = m_r660Owed.keys();
+    for (const QString &key : keys)
+    {
+        const QString sto = QStringLiteral("sto:") + key;
+        const quint32 open = m_r660Open.value(key, Function::invalidId());
+        if (open == Function::invalidId() || m_doc->function(open) == nullptr
+            || m_active.contains(QStringLiteral("str:") + key))
+        {
+            m_r660Owed.remove(key);      // nothing to put back with, or it strobes again (run() stopped sto: then)
+            continue;
+        }
+        const qint64 started = m_r660Owed.value(key);
+        if (started < 0 || (m_active.contains(sto) == false && now - started < ENGINE_R660_OPEN_MS))
+        {
+            run(sto, open, 1.0, 0, true);
+            if (started < 0)
+                m_r660Owed.insert(key, now);
+            again = true;
+        }
+        else if (now - started >= ENGINE_R660_OPEN_MS)
+        {
+            stopSlot(sto, true);
+            m_r660Owed.remove(key);
+            if (m_testTrack == false && m_groups.value(key).lasers)   // the bars' (the lamps' and heads' are routine)
+                logSignal(QStringLiteral("sig:strobe-free:%1").arg(key));
+        }
+        else
+            again = true;
+    }
+    if (again || m_r660Owed.isEmpty() == false)
+        QTimer::singleShot(60, this, [this]() { r660ShutterTick(); });
+}
+
+int TrackEngine::r660Width(const QString &group, int width, int n) const
+{
+    // TRACK_APP_HEADSWIDE_R660 (Tobias 12-05: "fjernet den der hvor movingheads chaser en lampe af gangen"): a heads
+    // group of three or more never walks one lamp - three wide on six or more, two on fewer
+    const TrackGroup &g = m_groups.value(group);
+    if (g.heads == false || g.lasers || g.strobes || g.patternDevice || n < 3)
+        return width;
+    return qMax(width, n >= 6 ? 3 : 2);
 }
 
 qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
@@ -10578,6 +10685,16 @@ QList<TrackEngine::CandEntry> TrackEngine::buildCandidates(int role, const QStri
             continue;
         if (userAllowed(info, group) == false)
             continue;
+        // TRACK_APP_HEADSWIDE_R660: a programme that lights one lamp a step on average ("AUTO Wash ... Walk",
+        // "... Bounce", "... Outer In") is not drawn for a heads group
+        if (role == ENGINE_ROLE_MOTION && group.isEmpty() == false && info.fixtureCount >= 3
+            && info.litShare * qreal(info.fixtureCount) < 1.5)
+        {
+            QMap<QString, TrackGroup>::const_iterator hg = m_groups.constFind(group);
+            if (hg != m_groups.constEnd() && hg->heads && hg->lasers == false && hg->strobes == false
+                && hg->patternDevice == false)
+                continue;
+        }
         // the laser bars' MOTION never switches on the bar's own effects
         // (runde 303, ownEffectOf) - the operator's programmes only: ours
         // hold those channels at nought (gen_programs bar_lit / bar_tilt)
@@ -15270,6 +15387,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // lamps or the Minis (no laser on stage: no group wears it whole; the wash has it in its programmes)
             if (m_r592WhiteTop && m_groups.value(key).lasers == false && m_groups.value(key).patternDevice == false)
                 continue;
+            // TRACK_APP_BARSCOLOUR_R660: under 70 % the laser bars wear the room's colour - never the accent
+            if (fader < 0.70 && m_groups.value(key).lasers && m_groups.value(key).patternDevice == false)
+                continue;
             if (key != base)
                 cands << key;
         }
@@ -15918,6 +16038,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             fresh.pattern = ENGINE_PAT_CHASE;
             fresh.width = qMax(1, fresh.width);
         }
+        // TRACK_APP_HEADSWIDE_R660: the heads never walk one lamp (the log says the width they run)
+        if (fresh.pattern == ENGINE_PAT_CHASE || fresh.pattern == ENGINE_PAT_PINGPONG)
+            fresh.width = r660Width(key, fresh.width, int(m_groups.value(key).parts.count()));
         fresh.drawnE = energy;
         // THE 50/50 BOTH WAYS AT THE REDRAW INSIDE A SECTION (runde 273). The
         // bar-8 redraw (and the drop's settle) draws ownChaser again, but the
@@ -18347,6 +18470,18 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             mf = Function::invalidId();
             m_sectionMotion.remove(key);
         }
+        // TRACK_APP_BARSCOLOUR_R660: under 70 % a programme that paints the bars in another colour than the one
+        // they should wear is not used - the engine's own pattern runs in the colour (not a saved look, his tiles'
+        // spread or the colour layer, which hand the colours out themselves)
+        if (g.lasers && g.patternDevice == false && fader < 0.70 && mf != Function::invalidId()
+            && m_funcs.value(mf).setsColour && m_funcs.value(mf).colour.isEmpty() == false
+            && colourForGroup(key, m_funcs.value(mf).colour) != colourForGroup(key, colour)
+            && mf != formMf && mf != kickMf     // a drop form's own programme is its picture
+            && savedActive() == false && spread == false && layerOwns == false)
+        {
+            mf = Function::invalidId();
+            m_sectionMotion.remove(key);
+        }
         // R514_GRAD_HOOK (runde 514, GRAD - Tobias 10-29: "en glidende gradient over de 8 oejne, fra rummets
         // farve til accentfarven"): in a drawn share of the sections the bars wear a sliding gradient in their
         // col: slot - only where no programme draws them (their colour scene lights all 8 eyes): colour only,
@@ -20473,7 +20608,7 @@ QVector<qreal> TrackEngine::patternMask(const QString &group, const TrackMove &m
         {
             // runde 338: a block of `width` neighbours walks the row (wrapping),
             // so at the top of the fader the bars are a wide comet, not one bar
-            const int w = qBound(1, move.width, qMax(1, n - 1));
+            const int w = qBound(1, r660Width(group, move.width, n), qMax(1, n - 1));   // TRACK_APP_HEADSWIDE_R660
             const int lit = ((step % n) + n) % n;           // the head of the block (a scrub back can make step negative)
             for (int i = 0; i < n; i++)
             {
@@ -20485,7 +20620,7 @@ QVector<qreal> TrackEngine::patternMask(const QString &group, const TrackMove &m
         case ENGINE_PAT_PINGPONG:
         {
             // the block bounces between the two ends (runde 338: `width` wide)
-            const int w = qBound(1, move.width, qMax(1, n - 1));
+            const int w = qBound(1, r660Width(group, move.width, n), qMax(1, n - 1));   // TRACK_APP_HEADSWIDE_R660
             const int span = n - w + 1;                     // positions the block can stand on
             int period = qMax(1, 2 * span - 2);
             int idx = span > 1 ? ((step % period) + period) % period : 0;
@@ -25534,6 +25669,14 @@ void TrackEngine::run(const QString &slot, quint32 fid, qreal level, int divisio
     // that may not run now does not (nothing here while AUTO)
     if (r552RunGate(slot, fid, hard))
         return;
+    if (slot.startsWith(QStringLiteral("str:")))
+    {
+        // TRACK_APP_STROBEFREE_R660: the burst again - the open scene steps aside first (one LTP writer at a time)
+        const QString r660Group = slotGroup(slot);
+        m_r660Owed.remove(r660Group);
+        if (m_active.contains(QStringLiteral("sto:") + r660Group))
+            stopSlot(QStringLiteral("sto:") + r660Group, true);
+    }
     // R507_SAFE_RUN_PICTURE: an animation laser's col:/mot: scene (re)started writes its pattern and its
     // CH13/CH14 position - the group goes dark BEFORE the scene reaches the MasterTimer (r507SafeHold)
     if (slot.startsWith(QStringLiteral("col:")) || slot.startsWith(QStringLiteral("colx:"))
@@ -25818,6 +25961,13 @@ void TrackEngine::stopSlot(const QString &slot, bool hard)
             m_r598ColSeen.remove(cg);
         else if (r598ColourUnder(cg))
             m_r598ColSeen.insert(cg, m_clock.elapsed());
+    }
+    if (slot.startsWith(QStringLiteral("str:")) && m_r660Open.contains(slotGroup(slot)))
+    {
+        // TRACK_APP_STROBEFREE_R660: the shutter is not an intensity channel - it strobes on until it is put back
+        // (run from a timer: stopAll() is walking m_active)
+        m_r660Owed.insert(slotGroup(slot), -1);
+        QTimer::singleShot(0, this, [this]() { r660ShutterTick(); });
     }
     m_active.remove(slot);
     crumb(QStringLiteral("stop ") + slot + QLatin1Char(' ') + QString::number(fid) + (hard ? QStringLiteral(" hard") : QString()));   // R435_CRUMBS
@@ -32409,7 +32559,7 @@ QVector<qreal> TrackEngine::dropFormMask(const QString &group, const TrackMove &
             const int period = qMax(n + 1, perBar * (move.subSteps > 1 ? 1 : 2));
             const int cycle = step / period;
             const int pos = step % period;
-            const int w = qBound(1, move.width, qMax(1, n - 1));
+            const int w = qBound(1, r660Width(group, move.width, n), qMax(1, n - 1));   // TRACK_APP_HEADSWIDE_R660
             for (int i = 0; i < n; i++)
             {
                 const int at = (cycle % 2) == 0 ? i : n - 1 - i;
@@ -49297,7 +49447,7 @@ void TrackEngine::r514AniBeat(const QString &key, const QString &state, int beat
  *  crumbs: "r514 grad <section>: ticket won|lost (dice %)", "... waits at <beat> (<why>)".
  * ===================================================================== */
 
-#define R514_GRAD_MIN_FADER   0.60      // from 60 % ENERGY (ends 5 % under)
+#define R514_GRAD_MIN_FADER   0.70      // from 70 % ENERGY (ends 5 % under) - TRACK_APP_BARSCOLOUR_R660 (was 60 %)
 #define R514_GRAD_SHARE       0.30      // the sections whose bars wear the gradient
 #define R514_GRAD_DROP_SHARE  0.55      // ... more in drops
 #define R514_GRAD_BEAT_FADER  0.75      // from here one eye a beat; under it one eye a half bar
