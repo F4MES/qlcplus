@@ -15058,6 +15058,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         r552BarsCast(castSet);
         // TRACK_APP_ANI_R561: his ON / his pick - the animation lasers on stage (after his bars)
         r561AniCast(castSet, state, secStart, nextState);
+        // TRACK_APP_BASEALWAYS_R662 (Tobias 12-06: "goer saa de aldrig er ude"): the heads are on stage in every
+        // section the engine draws - not under his own picked set, a saved look, the group off, LAST TRACK
+        if (base.isEmpty() == false && castSet.contains(base) == false && m_groupOff.contains(base) == false
+            && eligible.contains(base) && m_lastStage == 0 && savedActive() == false
+            && (m_forceOn && hold == false && isCalm == false
+                && (beat >= m_forceFrom || state == m_forceSection)) == false)
+            castSet.insert(base);
         // the plan for the next section
         const int boundary = (nextState.isEmpty() || beatsToNext <= 0) ? -1 : beat + beatsToNext;
         if (boundary < 0)
@@ -47910,7 +47917,8 @@ int TrackEngine::r532DropCap(int s, qreal fader) const
 bool TrackEngine::r533Draw(int s, quint32 salt) const
 {
     const quint32 h = (qHash(m_trackTitle) ^ (quint32(s) * 2246822519u) ^ salt) * 2654435761u;
-    return ((h >> 7) % 10u) == 0u;       // TRACK_APP_BASEOUT_R661: one in ten (it was one in three)
+    Q_UNUSED(h);
+    return false;                        // TRACK_APP_BASEALWAYS_R662: never (R661: one in ten, R533: one in three)
 }
 
 bool TrackEngine::r533DropBaseOut(int s, qreal fader) const
