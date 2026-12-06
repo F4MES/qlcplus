@@ -6873,7 +6873,8 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
     // TRACK_APP_DROPBUDGET_R650: from 90 % the window holds more - x1 at 90 %, x2 at 100 %
     if (m_faderNow > 0.90)
         budget = int(qRound(qreal(budget) * (1.0 + qBound(0.0, (m_faderNow - 0.90) / 0.10, 1.0))));
-    auto affordable = [this, budget](int beats) { return m_strobeSpent + beats <= budget; };
+    // TRACK_APP_NODROPBUDGET_R663 (Tobias 12-06: "Slet drop budgettet"): no budget in a drop
+    auto affordable = [this, budget, isDrop](int beats) { return isDrop || m_strobeSpent + beats <= budget; };
     bool r653Started = false;            // TRACK_APP_DROPHITS_R653: a burst started on one of the drop's hits this beat
     m_r653FiredBeat = -1;                // TRACK_APP_FIXROUND_R658
 
@@ -6968,7 +6969,8 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
             beats = 1 + int(qRound(3.0 * w2));
             // R480_STROBE_TOP_6: a beat or two longer near the stop - inside the window's budget
             if (top > 0.0)
-                beats += qMin(int(rng->bounded(1 + int(qRound(2.0 * top)))), qMax(0, budget - m_strobeSpent - beats));
+                beats += qMin(int(rng->bounded(1 + int(qRound(2.0 * top)))),
+                              isDrop ? 2 : qMax(0, budget - m_strobeSpent - beats));   // TRACK_APP_NODROPBUDGET_R663
             // TRACK_APP_DROPHITS_R653: from 90 % it starts on the bar's hit - held where that is later in the bar
             if (m_faderNow >= 0.90 - 1e-9)
             {
