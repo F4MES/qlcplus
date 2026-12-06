@@ -52207,7 +52207,19 @@ void TrackEngine::casambiTick()
     m_casPeak = qMax(m_casPeak, m_lastStage);
     if (proc == nullptr || proc->state() == QProcess::NotRunning)
         return;
-    const qreal p = m_lastStage >= 3 ? 1.0 : qBound(0.0, lastWhiteNow(), 1.0);
+    qreal p = m_lastStage >= 3 ? 1.0 : qBound(0.0, lastWhiteNow(), 1.0);
+    // TRACK_APP_CASLATE_R664 (Tobias 12-06: "helt til sidst i last track nummeret"): the Casambi lamps come up over
+    // the track's last 32 beats only (or what is left of it when armed later), at 100 % on the music's end
+    if (m_lastStage < 3)
+    {
+        const int casEnd = lastTrackEndBeat();
+        const int casSpan = casEnd - m_lastArmBeat;
+        if (casEnd > 0 && casSpan > 0)
+        {
+            const qreal casLeft = (1.0 - p) * qreal(casSpan);              // beats to the music's end
+            p = qBound(0.0, 1.0 - casLeft / qreal(qMin(32, casSpan)), 1.0);
+        }
+    }
     const qint64 now = m_clock.elapsed();
     if (m_casSent < 0.0 || p - m_casSent >= 0.005 || (p >= 1.0 && m_casSent < 1.0) || now - m_casSentMs >= 5000)
     {
