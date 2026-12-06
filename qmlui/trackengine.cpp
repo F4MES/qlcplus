@@ -47918,7 +47918,7 @@ bool TrackEngine::r533Draw(int s, quint32 salt) const
 {
     const quint32 h = (qHash(m_trackTitle) ^ (quint32(s) * 2246822519u) ^ salt) * 2654435761u;
     Q_UNUSED(h);
-    return false;                        // TRACK_APP_BASEALWAYS_R662: never (R661: one in ten, R533: one in three)
+    return false;                        // TRACK_APP_BASEALWAYS_R662: never (TRACK_APP_BASEOUT_R661: one in ten, R533: one in three)
 }
 
 bool TrackEngine::r533DropBaseOut(int s, qreal fader) const
