@@ -1,0 +1,111 @@
+name: Apply patch (cloud)
+
+# TRACK_APP_APPLYPATCH (Tobias 12-11: "Ja byg b"). Claude in the cloud can't push to this repo (the
+# GitHub sync for his Claude organization fails), but it can open an issue through the GitHub
+# connector. An issue titled "[patch] ..." opened by the repo owner carries one round as a small
+# gzip+base64 diff; this job checks it against track-app, commits it there and starts build.yml (a
+# push made with GITHUB_TOKEN starts no workflow by itself), which releases track-app-latest as always.
+#
+# Issue body (fenced blocks):
+#   ```patch-meta          base: <sha of track-app it was made against>   mode: check | apply
+#   ```commit-message      the whole commit message (first line = subject with the R-number)
+#   ```diff-gz-b64         `git diff | gzip -9 | base64`
+# mode: check only tries the diff and answers; apply commits, pushes and builds.
+# The body is read from the event file, never pasted into a shell line.
+
+on:
+  issues:
+    types: [opened]
+
+concurrency:
+  group: apply-patch
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: ${{ github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, '[patch]') }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    steps:
+      - name: Checkout track-app
+        uses: actions/checkout@v6
+        with:
+          ref: track-app
+          fetch-depth: 1
+
+      - name: Read the patch from the issue
+        id: read
+        run: |
+          python3 - <<'EOF'
+          import base64, gzip, json, os, re, sys
+          ev = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))
+          body = (ev["issue"].get("body") or "").replace("\r\n", "\n")
+          def block(tag):
+              m = re.search(r"```" + re.escape(tag) + r"[ \t]*\n(.*?)\n```", body, re.S)
+              return m.group(1) if m else None
+          meta, msg, data = block("patch-meta"), block("commit-message"), block("diff-gz-b64")
+          if meta is None or data is None:
+              sys.exit("missing patch-meta or diff-gz-b64 block")
+          kv = dict(re.findall(r"^\s*(\w+)\s*:\s*(\S+)\s*$", meta, re.M))
+          base = kv.get("base", "")
+          mode = kv.get("mode", "check")
+          if mode not in ("check", "apply") or re.fullmatch(r"[0-9a-f]{7,40}", base) is None:
+              sys.exit("bad patch-meta: mode check|apply and a hex base are required")
+          if mode == "apply" and not (msg or "").strip():
+              sys.exit("mode apply needs a commit-message block")
+          raw = gzip.decompress(base64.b64decode(re.sub(r"\s+", "", data)))
+          open("/tmp/round.diff", "wb").write(raw)
+          open("/tmp/round.msg", "w", encoding="utf-8").write((msg or "").strip() + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"base={base}\nmode={mode}\n")
+          print(f"mode {mode}, base {base}, diff {len(raw)} bytes")
+          EOF
+
+      - name: Check it against track-app
+        env:
+          BASE: ${{ steps.read.outputs.base }}
+        run: |
+          set -e
+          HEAD=$(git rev-parse HEAD)
+          case "$HEAD" in
+            "$BASE"*) echo "track-app is at $HEAD, as the patch expects" ;;
+            *) echo "::error::track-app is at $HEAD, the patch was made against $BASE"; exit 1 ;;
+          esac
+          git apply --check --stat /tmp/round.diff
+          git apply --check /tmp/round.diff
+          md5sum /tmp/round.diff
+
+      - name: Commit, push and build
+        if: ${{ steps.read.outputs.mode == 'apply' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git apply --index /tmp/round.diff
+          git -c user.name="F4MES" -c user.email="F4MES@users.noreply.github.com" commit -q -F /tmp/round.msg
+          git push origin HEAD:track-app
+          git rev-parse HEAD > /tmp/round.sha
+          gh workflow run build.yml --ref track-app
+          echo "pushed $(cat /tmp/round.sha) and started build.yml"
+
+      - name: Answer on the issue
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number }}
+          MODE: ${{ steps.read.outputs.mode }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STATUS: ${{ job.status }}
+        run: |
+          if [ "$STATUS" != "success" ]; then
+            gh issue comment "$NUM" --body "FAILED ($MODE) - $RUN"
+          elif [ "$MODE" = "apply" ]; then
+            gh issue comment "$NUM" --body "APPLIED $(cat /tmp/round.sha) on track-app, build.yml started - $RUN"
+            gh issue close "$NUM"
+          else
+            gh issue comment "$NUM" --body "CHECK OK against $(git rev-parse HEAD) - $RUN"
+            gh issue close "$NUM"
+          fi
