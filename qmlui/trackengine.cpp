@@ -9,6 +9,9 @@
       http://www.apache.org/licenses/LICENSE-2.0.txt
 */
 
+// TRACK_APP_APPLYPATCH (2026-12-11): from R664 on, rounds reach track-app as a diff in a "[patch]" issue -
+// .github/workflows/apply-patch.yml commits it and starts the build (see .github/APPLY-PATCH.md)
+
 #include <QRegularExpression>
 #include <QRandomGenerator>
 #include <QSettings>
