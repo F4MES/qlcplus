@@ -16768,7 +16768,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // eight beats and half again over the sixteenths either side of it - 535 of the 687, and still nothing
             // on the tracks without one. What hits on it is as before: the effects that pulse (the laser bars' "and",
             // R649), on the beats whose own "and" plays (4+), never the base, never the strobe lamps.
-            if (fader >= 0.75 && sq[2] / n >= 6.0 && sq[2] >= 1.5 * qMax(sq[1], sq[3]))
+            // TRACK_APP_OFFBEATLOW_R666: from 55 % (it was 75 %; the night is played at 60-74 % on 56 % of its beats,
+            // and the bars answered the hat on the "and" on 27-30 % at 62-70 % against 58 % at 75 %)
+            if (fader >= 0.55 && sq[2] / n >= 6.0 && sq[2] >= 1.5 * qMax(sq[1], sq[3]))
                 m_grooveSlots |= 1 << 2;
         }
         qreal on24 = 0.0, on13 = 0.0;
@@ -17525,6 +17527,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r534Empty = 0;
     }
     m_r534Frozen = false;
+    m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666: drawn again below, for this beat's bars
     // TRACK_APP_BUILDBASS_R580 (Tobias 11-09: "Skal builds med bas eller kick maaske saettes til at foelge dem?" - "ja"):
     // a build whose kick or bass runs on (5 of the last 8 beats) - the pump and the blinks follow them; where they
     // drop out (the classic last bars: kick out, snare roll up) the build's own roll takes over as before
@@ -18787,6 +18790,11 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // TRACK_APP_BARSPUMP_R629: the laser bars pump the whole way, 100 % down to about 1 %
             if (g.lasers && g.patternDevice == false && depth > 0.0)
                 depth = R629_BARS_DEPTH;
+            // TRACK_APP_BARSBACK_R666 (Tobias 12-12: "faa laser-bars til at foelge musikken bedre"): ... and where the
+            // section has no steady kick to bring them back - a break, a build - they come back by themselves after
+            // a hit (pulseFactor): in the cast they were dark through 15-62 % of a break's beats and 31-76 % of a build's
+            if (g.lasers && g.patternDevice == false && depth > 0.0 && (isBreak || isBuild))
+                m_r666Back.insert(key, isBreak ? 0.5 : 1.5);
             // A KICKLESS STRETCH ON THE BASE (runde 268). No kick is no pulse
             // beat, so the base sat on (1 - depth) for the whole passage: 8 %
             // of its level at the top of a drop, where that floor is meant for
@@ -19974,6 +19982,20 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
             && (mv.pattern == ENGINE_PAT_CHASE || mv.pattern == ENGINE_PAT_PINGPONG))
             mv.pulse = qMin(mv.pulse, 0.25 + 0.65 * amok);
         mv.pulseOn = chance(busy * busy * (0.20 + 0.80 * amok)) ? 0 : (chance(busy) ? pick({ 1, 2 }) : 3);
+        // TRACK_APP_BARSKICK_R666 (Tobias 12-12: "faa laser-bars til at foelge musikken bedre"): the draw above is from
+        // the time the bars' pulse was a hard gate - every beat in 7-14 % of the draws at 65-85 %, so on stage they
+        // answered half the kicks and stood dark through a third of them. Since R629 / R647 the pulse is a pump
+        // (full on the hit, gone before the next), and a pump belongs on the kick: under 100 %, in a groove or a
+        // drop, every kick far more often the higher the slider (from 40 %), the once-a-bar pulse half as often at
+        // the top. Beats 1+3 / 2+4 and the downbeat stay in the draw; a break and the amok (100 %) are as they were
+        if (tier > 0 && amok < 1.0 && mv.pulseOn != 0)
+        {
+            const qreal r666X = qBound(0.0, (m_faderNow - 0.40) / 0.55, 1.0);
+            if (chance((tier == 2 ? 0.65 : 0.45) * r666X))
+                mv.pulseOn = 0;
+            else if (mv.pulseOn == 3 && chance(0.5 * r666X))
+                mv.pulseOn = pick({ 1, 2 });
+        }
         mv.colourBars = chance(0.5 * busy) ? pick({ 2, 4, 4 }) : 0;
         mv.flashBar = tier == 2 && chance(0.5 * busy * amok);
         return mv;
@@ -21072,6 +21094,14 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             // to full over half a beat from where the last hit left it (no step, no new blink)
             if (m_r506HoldStart.contains(group) && pg.strobes == false && m_beatMs > 0.0)
                 pulsed += (1.0 - pulsed) * qBound(0.0, qreal(now - m_r506HoldStart.value(group)) / (m_beatMs * 0.5), 1.0);
+            // TRACK_APP_BARSBACK_R666: the laser bars in a break / a build open again after the hit - half a beat
+            // after it in a break (over 3/4 of a beat: the beams duck on the hit and stand lit otherwise), a beat and
+            // a half in a build (over a beat: a hit on every beat or two flashes as before); no hit yet: lit
+            if (pg.lasers && pg.patternDevice == false && m_beatMs > 0.0 && m_r666Back.contains(group))
+            {
+                const qreal r666Wait = m_r666Back.value(group);
+                pulsed += (1.0 - pulsed) * qBound(0.0, (t - r666Wait * m_beatMs) / ((r666Wait < 1.0 ? 0.75 : 1.0) * m_beatMs), 1.0);
+            }
             factor *= pulsed;
         }
     }
@@ -26536,6 +26566,7 @@ void TrackEngine::stopAll()
     m_r536Live = false;                  // TRACK_APP_FIXROUND_R654: nothing of the last beat's stabs, hits or held burst
     m_r584Live = false;
     m_r651Live = m_r651StrobeOn = m_r651BreakHigh = false;
+    m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666
     m_r651HitAt = -1;
     m_r653At = -1;
     m_pulseTimer.stop();

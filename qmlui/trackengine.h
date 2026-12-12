@@ -2842,6 +2842,7 @@ private:
     // TRACK_APP_SAVEDCOLOURS_R647: the laser bars' hit spacing (their pump falls to ~1 % before the next hit)
     mutable QHash<QString, qint64> m_r647LastHit;
     mutable QHash<QString, qint64> m_r647Gap;    // clock reading of their last pulse beat
+    QHash<QString, qreal> m_r666Back;            // TRACK_APP_BARSBACK_R666: the laser bars of this beat that open again after a hit - beats to wait
     QMap<QString, qint64> m_r506HoldStart; // R506_DECL_HOLDMAP: groups holding up through a beat with no hit
     QMap<QString, int> m_r506HoldBeat;     // ... and the last beat they held on
     QMap<QString, qreal> m_pulseStrength;  // how hard that beat hit, 0.5..1 - the kick's say
