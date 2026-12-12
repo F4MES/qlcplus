@@ -4761,6 +4761,9 @@ void TrackEngine::r536Section(int secStart, int secEnd)
  * ===================================================================== */
 
 #define R651_FADER 0.85
+#define R665_BREAK_FROM   0.50           // TRACK_APP_BREAKLOW_R665: the break's hits and its pump from here (the night is
+                                         // played at 60-90 %; it was 85 %) ...
+#define R665_BREAK_STROBE 0.75           // ... the strobe lamps on the hits from his own line for the break's kicks
 #define R651_HIT   14
 #define R651_BIG   24
 
@@ -5419,8 +5422,9 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
     // (a big hit: the floor deeper), slowly back up after two beats with none; before the first hit as they were
     if (m_r651Live && g.heads && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0)
     {
-        const qreal top = qBound(0.0, (m_faderReal - R651_FADER) / (1.0 - R651_FADER), 1.0);
-        qreal floor = 0.65 - 0.25 * top;
+        // TRACK_APP_BREAKLOW_R665: from 50 % - down to 0.85 there, 0.74 at 62 %, 0.62 at 75 %, 0.40 at the stop
+        const qreal top = qBound(0.0, (m_faderReal - R665_BREAK_FROM) / (1.0 - R665_BREAK_FROM), 1.0);
+        qreal floor = 0.85 - 0.45 * top;
         if (m_r651HitBig)
             floor -= 0.15;
         const qreal since = qreal(now - m_r651HitAt);
@@ -6975,7 +6979,8 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
                 beats += qMin(int(rng->bounded(1 + int(qRound(2.0 * top)))),
                               isDrop ? 2 : qMax(0, budget - m_strobeSpent - beats));   // TRACK_APP_NODROPBUDGET_R663
             // TRACK_APP_DROPHITS_R653: from 90 % it starts on the bar's hit - held where that is later in the bar
-            if (m_faderNow >= 0.90 - 1e-9)
+            // TRACK_APP_DROPHITLOW_R665: wherever the bursts are (55 %) - the same burst, placed on the music
+            if (m_faderNow >= ENGINE_HWSTROBE_ON - 1e-9)
             {
                 const int at = r653HitIn(beat, 4);
                 if (at > beat)
@@ -7019,8 +7024,8 @@ void TrackEngine::driveStrobe(const QSet<QString> &cast, int beat, qreal energy,
             want = qBound(0, int(qRound(hh * qreal(rateCount - 1))) - int(rng->bounded(2)), rateCount - 1);
             beats = 1;
             headsOnly = true;
-            // TRACK_APP_DROPHITS_R653: from 90 % the heads' accent too waits for the bar's hit
-            if (m_faderNow >= 0.90 - 1e-9)
+            // TRACK_APP_DROPHITS_R653: from 90 % the heads' accent too waits for the bar's hit (R665: from 55 %)
+            if (m_faderNow >= ENGINE_HWSTROBE_ON - 1e-9)
             {
                 const int at = r653HitIn(beat, 4);
                 if (at > beat)
@@ -14770,13 +14775,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     m_r651BreakHigh = isBreak && m_faderReal >= R651_FADER - 1e-9 && hold == false && isCalm == false && still == false;
     {
         const bool was = m_r651Live;
-        m_r651Live = m_r651BreakHigh && m_r651Map.isEmpty() == false && m_r536Active == false
+        // TRACK_APP_BREAKLOW_R665: from 50 % (m_r651BreakHigh keeps the 4-bar figure at 85 %)
+        const bool r665Break = isBreak && m_faderReal >= R665_BREAK_FROM - 1e-9 && hold == false && isCalm == false && still == false;
+        m_r651Live = r665Break && m_r651Map.isEmpty() == false && m_r536Active == false
                      && m_lastStage == 0     // TRACK_APP_FIXROUND_R658
                      && m_mixing == false && m_blackout == false;
         if (was != m_r651Live && isBreak && m_testTrack == false)
             logSignal(QStringLiteral("sig:break-life:%1:%2").arg(m_r651Live ? QStringLiteral("on") : QStringLiteral("off"))
                       .arg(m_r536Active ? QStringLiteral("stabs") : (m_mixing ? QStringLiteral("mix")
-                           : (m_r651BreakHigh ? QStringLiteral("-") : QStringLiteral("low")))));
+                           : (r665Break ? QStringLiteral("-") : QStringLiteral("low")))));
     }
     r597Beat(beat, bar, beatInBar, isDrop, isBuild, dropBar, hold || isCalm || still);   // TRACK_APP_MUSIC_R597
     r587StrobeCaps(true);                // TRACK_APP_STROBECAP_R587: every beat, written again (a new show file too)
@@ -14850,6 +14857,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                           && !(preDrop && castSet.contains(m_r536Key));
     // TRACK_APP_BREAKLIFE_R651: the break's hits take the strobes on a hit's beat - BREAK STABS' switch and guards
     const bool r651Hit = m_r651Live && breakStabs() && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key)
+                         && m_faderReal >= R665_BREAK_STROBE - 1e-9   // TRACK_APP_BREAKLOW_R665
                          && m_groupOff.contains(m_r536Key) == false && m_r651Map.contains(beat)
                          && !(preDrop && castSet.contains(m_r536Key))
                          && !(m_forceOn && (beat >= m_forceFrom || state == m_forceSection));   // TRACK_APP_FIXROUND_R658
@@ -18811,12 +18819,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // kick wait is a build too (isBuild) - its look holds, blink and
             // all. A groove, a drop and a break still listen to the kick.
             qreal strength = 1.0;
+            // TRACK_APP_BREAKLOW_R665: the break's pump from 50 % (it was 75 %) - under 75 % only where the onsets are known
+            const bool r665Brk = isBreak && key == base && isCalm == false
+                                 && (fader >= 0.75 || (fader >= R665_BREAK_FROM - 1e-9 && r501OnsetAt(beat, 0) >= 0));
             if (kick >= 0.0)
             {
                 // (runde 342: not the base's pump in a break from 90 % - a
                 // break has no kick by definition, and the pump is on the
                 // beat the DJ's tempo keeps, as Tobias' own BLACKOUT taps were)
-                const bool breakPump = isBreak && key == base && fader >= 0.75 && isCalm == false;   // runde 356: 0.90 -> 0.75
+                const bool breakPump = r665Brk;   // runde 356: 0.90 -> 0.75; TRACK_APP_BREAKLOW_R665: -> 0.50
                 if (kick < 0.20 && isBuild == false && breakPump == false)
                     pulseBeat = false;
                 strength = 0.5 + 0.5 * qBound(0.0, kick, 1.0);
@@ -18866,7 +18877,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // "kun hvis lyset stadig dykker naar der er huller ... naar sangen pludseligt bliver
                 // stille(ere)". Only a pulse on every beat (pulseOn 0), never the strobes, the laser
                 // bars or the animation laser (which keeps its own gate rule below).
-                const bool grid = isBuild || (isBreak && key == base && fader >= 0.75 && isCalm == false);
+                const bool grid = isBuild || r665Brk;   // TRACK_APP_BREAKLOW_R665 (it was the break's base from 75 %)
                 // R534_BUILD_HIT (Tobias 11-02, 3): a build's grid hits on a kick, the snare or a clap - not on the
                 // hats alone (r534BuildHit; not known: as r501). The engine's chops in a build are untouched.
                 if (r501PulseHit(beat, mv.pulseOn, grid, g.patternDevice) == false
@@ -18878,6 +18889,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                             && g.patternDevice == false && r506LevelHolds(beat);
                 }
             }
+            // TRACK_APP_BREAKLOW_R665: under 75 % a break's beat that is not a kick pumps gently - at most 0.18 deep at
+            // 50 %, 0.50 at 75 % (where the pump has always been the move's own depth)
+            if (pulseBeat && r665Brk && fader < 0.75 && depth > 0.0 && r501KickAt(beat, false) != 1)
+                depth = qMin(depth, 0.18 + 0.32 * qBound(0.0, (fader - R665_BREAK_FROM) / (0.75 - R665_BREAK_FROM), 1.0));
             if (g.patternDevice && pulseBeat == false)
                 depth = 0.0;
             // R506_HOLD_KEEP: the hold rises from where the last hit left the light to full over half
@@ -20219,6 +20234,13 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
         if (isBase && m_faderNow >= 0.75)
         {
             mv.pulse = qMax(mv.pulse, 0.30 + 0.40 * qBound(0.0, (m_faderNow - 0.75) / 0.25, 1.0));
+            mv.pulseOn = 0;
+        }
+        // TRACK_APP_BREAKLOW_R665: ... and from 50 % a shallow one, 0.12 deep growing to the 0.30 above - it lands only
+        // where the music hits (tick), so a break at the night's own energies answers its beats
+        else if (isBase && m_faderNow >= R665_BREAK_FROM && m_onsetHigh.isEmpty() == false)   // never blind: a track with onsets
+        {
+            mv.pulse = qMax(mv.pulse, 0.12 + 0.18 * qBound(0.0, (m_faderNow - R665_BREAK_FROM) / (0.75 - R665_BREAK_FROM), 1.0));
             mv.pulseOn = 0;
         }
         if (g.parts.count() < 2)
