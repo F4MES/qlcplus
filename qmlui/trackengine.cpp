@@ -18775,6 +18775,25 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // down below, whatever this says)
             if (m_pumpNow >= 0.0 && depth > 0.0)
                 depth = qMin(0.95, depth * qBound(0.55, 1.0 + 2.5 * (m_pumpNow - 0.93), 1.15));
+            // TRACK_APP_BUILDPUMP_R667 (Tobias 11-09: builds with a kick or bass - the light follows them; 12-12: "faa
+            // det til at foelge musikken bedre"). R580 put a build's pump ON its kick and bass, but the depth stayed
+            // the build's own small ramp: on real music the wash heads fell to 81-91 % of the beat's top on a build's
+            // kick at 62-70 % and to 85 % at 95 % (the groove before it pumps to 6 %), and a pump drawn on 2 and 4
+            // passed the kick on 1 and 3. In a build with a bottom the base's pump hits on every beat the music hits
+            // and is at least this deep: nothing under 40 %, graded in over 40-50 % (R655's line for the heads' pump),
+            // at the build's end 0.30 at 50 %, 0.38 at 62 %, 0.48 at 75 %, 0.65 at the stop - seven tenths of that on
+            // its first beat (it deepens as the build climbs); every hit comes up. The foundation's floor (0.40-0.30)
+            // and a programme's own floor hold the room as before. Not the floor round's bare blink, not under a saved
+            // look, his own picked set, a mix, BLACKOUT or LAST TRACK (HOLD, CALM, pre-drop: never a bottom)
+            bool r667Pump = false;
+            if (m_r580Bottom && key == base && ambientBase(key) && mv.bare == false && depth > 0.0 && fader > R655_FROM
+                && m_lastStage == 0 && m_mixing == false && m_blackout == false && savedActive() == false
+                && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false)
+            {
+                depth = qMax(depth, (0.30 + 0.35 * qBound(0.0, (fader - 0.50) / 0.50, 1.0)) * (0.7 + 0.3 * prog)
+                                    * qBound(0.0, (fader - R655_FROM) / (R655_FULL - R655_FROM), 1.0));
+                pulseBeat = r667Pump = true;
+            }
             // ... but a strobe goes ALL the way down, whatever the bass or the
             // fader since the draw: "puls op og HELT ned" (Tobias, 2026-09-21).
             // The two scalers above only ever meant to cap the depth; they also
@@ -18849,7 +18868,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // before.
                 // TRACK_APP_FIXROUND_R658: ... and so does the deep pump beside another lamp type (R655) - here, on
                 // the beat's own hit, not in pulseFactor(), where it also raised the soft re-hits between the beats
-                if (depth > 0.60 || (m_r655K.value(key, 0.0) > 0.5 && mv.pulseOn != 3))   // R659: not a once-a-bar pulse
+                if (depth > 0.60 || r667Pump || (m_r655K.value(key, 0.0) > 0.5 && mv.pulseOn != 3))   // R659: not a once-a-bar pulse
                     strength = qMax(strength, 0.90);
             }
             // A fixture whose dimmer is a switch is driven by a square gate,
@@ -18893,7 +18912,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                         && (m_r580Bottom == false || onsetLow(beat, 0) < 5)))   // TRACK_APP_BUILDBASS_R580: or the bass
                 {
                     pulseBeat = false;
-                    r506Hold = mv.pulseOn == 0 && g.strobes == false && g.lasers == false
+                    r506Hold = (mv.pulseOn == 0 || r667Pump) && g.strobes == false && g.lasers == false
                             && g.patternDevice == false && r506LevelHolds(beat);
                 }
             }
