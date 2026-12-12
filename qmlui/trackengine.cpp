@@ -18814,6 +18814,16 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // a hit (pulseFactor): in the cast they were dark through 15-62 % of a break's beats and 31-76 % of a build's
             if (g.lasers && g.patternDevice == false && depth > 0.0 && (isBreak || isBuild))
                 m_r666Back.insert(key, isBreak ? 0.5 : 1.5);
+            // TRACK_APP_BARSBREAKKICK_R668 (Tobias 12-12: "pump ... kun naar der faktisk er kick"): ... and a break's
+            // real kick is one of their hits. They stood lit through 88-100 % of a break's kicks at 62-85 % (the
+            // smoothed curve below and the pulse's drawn beats kept the kick out): from 50 % (R665's line) the raw
+            // kick on the beat is a pulse beat for them - full, down, open again half a beat later (R666). Not
+            // under HOLD, CALM or a saved look
+            const bool r668Kick = g.lasers && g.patternDevice == false && depth > 0.0 && isBreak && isCalm == false
+                                  && hold == false && fader >= R665_BREAK_FROM - 1e-9 && savedActive() == false
+                                  && r501KickAt(beat, false) == 1;
+            if (r668Kick)
+                pulseBeat = true;
             // A KICKLESS STRETCH ON THE BASE (runde 268). No kick is no pulse
             // beat, so the base sat on (1 - depth) for the whole passage: 8 %
             // of its level at the top of a drop, where that floor is meant for
@@ -18855,7 +18865,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // break has no kick by definition, and the pump is on the
                 // beat the DJ's tempo keeps, as Tobias' own BLACKOUT taps were)
                 const bool breakPump = r665Brk;   // runde 356: 0.90 -> 0.75; TRACK_APP_BREAKLOW_R665: -> 0.50
-                if (kick < 0.20 && isBuild == false && breakPump == false)
+                if (kick < 0.20 && isBuild == false && breakPump == false && r668Kick == false)   // TRACK_APP_BARSBREAKKICK_R668
                     pulseBeat = false;
                 strength = 0.5 + 0.5 * qBound(0.0, kick, 1.0);
                 // ... but a DEEP pulse reaches full every time. The peak is
@@ -19814,6 +19824,18 @@ TrackMove TrackEngine::composeMove(const QString &group, TrackMove move, int tie
         const int k = qAbs(drawnPhase);
         move.pulseOn = sf >= 0.75 ? over[k % (sf >= 0.85 ? 8 : 6)] : under[k % 4];
     }
+    // TRACK_APP_BARSKICK_R668: the laser bars as support. Their pump falls to 1 % (R629), so the support's calm
+    // pulse - the downbeat under 75 %, beats 1+3 above it - was a bar that is black through three kicks of four
+    // (one of two). Where the track's kick is known: beats 1+3 from 50 %, every kick from 75 %. This runs on every
+    // beat, so the slider decides and no dice. Not a drop at 100 % (the amok is as it was)
+    if (g.lasers && g.patternDevice == false && r501KickAt(1, false) >= 0
+        && (tier == 2 && sf >= ENGINE_BARS_AMOK) == false)
+    {
+        if (sf >= 0.75)
+            move.pulseOn = 0;
+        else if (sf >= 0.50 && move.pulseOn == 3)
+            move.pulseOn = 1;
+    }
     move.bare = g.strobes;
     move.pulse = g.strobes ? 1.0 : qMin(0.25 + 0.25 * qBound(0.0, (sf - 0.40) / 0.60, 1.0), move.pulse);
     if (sf >= 0.80 && g.lasers == false)
@@ -20007,7 +20029,20 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
         // (full on the hit, gone before the next), and a pump belongs on the kick: under 100 %, in a groove or a
         // drop, every kick far more often the higher the slider (from 40 %), the once-a-bar pulse half as often at
         // the top. Beats 1+3 / 2+4 and the downbeat stay in the draw; a break and the amok (100 %) are as they were
-        if (tier > 0 && amok < 1.0 && mv.pulseOn != 0)
+        // TRACK_APP_BARSKICK_R668 (Tobias 12-12: "pump, moerke osv. kun ... naar der faktisk er kick/stilhed"): on
+        // stage the bars were still black through 3-48 % of a groove's kicks and 0-18 % of a drop's. Where the
+        // track's kick is known beat for beat the pump is on every kick the more often the higher the slider - a
+        // drop: every draw from 75 %, a groove or a build: from 85 % - and a pulse drawn once a bar (black through
+        // three kicks of four) is beats 1+3 or 2+4 from 50 %. A track without a kick curve keeps R666's draw
+        if (tier > 0 && amok < 1.0 && mv.pulseOn != 0 && r501KickAt(1, false) >= 0)
+        {
+            const qreal r668X = qBound(0.0, (m_faderNow - 0.40) / (tier == 2 ? 0.35 : 0.45), 1.0);
+            if (chance(r668X))
+                mv.pulseOn = 0;
+            else if (mv.pulseOn == 3 && m_faderNow >= 0.50)
+                mv.pulseOn = pick({ 1, 2 });
+        }
+        else if (tier > 0 && amok < 1.0 && mv.pulseOn != 0)
         {
             const qreal r666X = qBound(0.0, (m_faderNow - 0.40) / 0.55, 1.0);
             if (chance((tier == 2 ? 0.65 : 0.45) * r666X))
