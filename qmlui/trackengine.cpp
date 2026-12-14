@@ -1632,7 +1632,10 @@ void TrackEngine::ensureTable()
                 info.barCoverage = barCoverageOf(func, touched);
             }
             if (tg.strobes)
+            {
                 info.fullBank = fullBankOf(func, touched);
+                r670StrobeShape(func, gk, &info.strobeLit, &info.strobeWalk);   // TRACK_APP_STROBEROW_R670
+            }
         }
         // after the groups are known, not before: this info is still a local
         // and is not in m_funcs yet, so the helper cannot look itself up
@@ -1967,6 +1970,27 @@ void TrackEngine::ensureTable()
     QTimer::singleShot(0, this, [this]() { emit showCheckChanged(); emit slabChanged(); emit tasteChanged(); emit clabChanged(); emit savedLooksChanged(); });   // R437_TASTE_REFRESH, R440_COLOUR_LAB
     qDebug() << "[TrackEngine]" << m_groups.count() << "groups," << m_funcs.count()
              << "functions, palette" << m_palette;
+    // TRACK_APP_STROBEROW_R670: what the strobe row has to draw from
+    {
+        int toFro = 0, other = 0, half = 0, unknown = 0;
+        for (QHash<quint32, TrackFuncInfo>::const_iterator it = m_funcs.constBegin(); it != m_funcs.constEnd(); ++it)
+        {
+            const TrackFuncInfo &fi = it.value();
+            if (fi.role != ENGINE_ROLE_MOTION || fi.groups.count() != 1 || fi.banned || fi.frozen || fi.fullBank)
+                continue;
+            const TrackGroup &sg = m_groups.value(*fi.groups.constBegin());
+            if (sg.strobes == false || sg.fixtures.count() < 4)
+                continue;
+            if (fi.strobeLit <= 0) unknown++;
+            else if (fi.strobeLit * 2 >= int(sg.fixtures.count())) half++;
+            else if (fi.strobeWalk == 1) toFro++;
+            else other++;
+        }
+        if (toFro + other + half + unknown > 0)
+            qDebug() << "[TrackEngine] strobe row:" << toFro << "programmes to and fro," << other
+                     << "other walks (a drop that drew them)," << half << "half the lamps or more (not drawn),"
+                     << unknown << "not measured";
+    }
 }
 
 void TrackEngine::updateShowCheck()
@@ -7879,6 +7903,225 @@ bool TrackEngine::fullBankOf(Function *func, const QSet<quint32> &touched) const
     return false;
 }
 
+/* =====================================================================
+ * TRACK_APP_STROBEROW_R670 (Tobias 12-14: "Fjern alle de strobe-hovede programmer hvor alle lamperne er taendte
+ * samtidigt, hvis de skal vaere taendte alle samtidigt, skal det vaere pump'en fra 0-100 (inden for faders) paa
+ * kicket, derudover ogsaa hvor halvdelen er taendt samtidigt. Vi har lavet rummet til at det er meningen at
+ * stroberne skal chase frem og tilbage, saa alle de tilfaeldige chases / chases hvor de ikke gaar frem og tilbage i
+ * raekkefoelge, skal vaere i drops og vaere der sjaeldnere.")
+ *
+ * Measured on R669 (12 runs, 55-100 %, the lamps' own DMX): in a drop all six lamps were lit at once on 26 % of
+ * the strobe lamps' beats and three or four on 28 %; in a groove 5 % and 24 %. The engine's odd/even and random
+ * half were 57 % of the walks it drew for a drop, the to-and-fro walk 7 %; of the show's 1217 strobe programmes
+ * 221 that light all six in every step and 168 that light three were drawn, 42 walk to and fro.
+ *
+ * A strobe group of four lamps or more:
+ *  - r670StrobeShape reads a programme step by step: the most lamps a step lights (the master dimmer where the
+ *    step writes it, else its colour; two steps together where the chaser fades from one to the next), and
+ *    whether the lit lamp(s) walk the row to and fro - every step to a neighbour in the hanging order, turning
+ *    at the ends (a chaser in PingPong order turns by itself).
+ *  - r670StrobeOut: half the lamps or more in a step is never drawn; any other walk than to and fro (one way
+ *    round, jumping, random, a still picture) only in a drop that drew it (m_r670Loose: 15 % of the drops at 55 %
+ *    on the slider, 35 % at the top).
+ *  - r670StrobeMove: the engine's own picture is the to-and-fro walk, one lamp or a pair; one way round or a
+ *    random lamp / pair (patternMask) only in a drop that drew it. A drop form keeps its own (dropFormMask: one
+ *    lamp of the side; half time's random pair).
+ *  - Every lamp at once is the kick pump (R597, 1: full on the kick, down to 1 %, inside MASTER and the group's
+ *    fader) and nothing else that stands or steps: the clap's answer (R597, 3) was all six on the clap or the
+ *    off-beat hat - it is the walk's lamp now, the next one on every clap.
+ * Hits (the landing, a burst, the pre-drop bar, a break's kicks and sounds, DROP HIT, FLASH), his saved looks and
+ * his own hand are as they were.
+ * ===================================================================== */
+
+void TrackEngine::r670StrobeShape(Function *func, const QString &group, int *lit, int *walk) const
+{
+    *lit = 0;
+    *walk = 0;
+    const TrackGroup &g = m_groups.value(group);
+    const int n = int(g.fixtures.count());
+    if (func == nullptr || m_doc == nullptr || n < 2 || n > 30)
+        return;
+    QList<quint32> steps;
+    Chaser *chaser = qobject_cast<Chaser *>(func);
+    if (chaser != nullptr)
+    {
+        foreach (const ChaserStep &step, chaser->steps())
+            steps.append(step.fid);
+    }
+    else
+        steps.append(func->id());
+    if (steps.isEmpty())
+        return;
+    QHash<quint32, int> place;           // fixture -> its place in the row
+    QVector<quint32> dimCh(n, QLCChannel::invalid());
+    for (int i = 0; i < n; i++)
+    {
+        place.insert(g.fixtures.at(i), i);
+        Fixture *fxi = m_doc->fixture(g.fixtures.at(i));
+        if (fxi != nullptr)
+            dimCh[i] = dimmerChannel(fxi);
+    }
+    QList<quint32> sets;                 // the lit places of every step that lights one, as bits
+    int most = 0;
+    foreach (quint32 sid, steps)
+    {
+        Scene *scene = qobject_cast<Scene *>(m_doc->function(sid));
+        if (scene == nullptr)
+            return;                      // not something we can measure: no claim
+        QVector<int> dim(n, -1), col(n, -1), cols(n, 0);
+        for (const SceneValue &sv : valuesOf(scene))
+        {
+            QHash<quint32, int>::const_iterator at = place.constFind(sv.fxi);
+            if (at == place.constEnd())
+                continue;
+            const int i = at.value();
+            if (dimCh.at(i) != QLCChannel::invalid() && sv.channel == dimCh.at(i))
+            {
+                dim[i] = int(sv.value);
+                continue;
+            }
+            Fixture *fxi = m_doc->fixture(sv.fxi);
+            const QLCChannel *qch = fxi != nullptr ? fxi->channel(sv.channel) : nullptr;
+            if (qch != nullptr && qch->group() == QLCChannel::Intensity && qch->colour() != QLCChannel::NoColour)
+            {
+                col[i] = qMax(col.at(i), int(sv.value));
+                cols[i]++;
+            }
+        }
+        quint32 bits = 0;
+        int count = 0;
+        for (int i = 0; i < n; i++)
+        {
+            // lit: the dimmer open where the step writes it - unless the step writes the lamp's whole colour
+            // (three channels or more) to nought; a step that leaves the dimmer alone lights the lamp by its
+            // colour; a lamp the step says nothing about is not this step's. (A colourless programme writes the
+            // white of a lamp to nought and nothing else of its colour: that is not dark.)
+            const bool on = dim.at(i) >= 0 ? (dim.at(i) > 0 && (cols.at(i) < 3 || col.at(i) > 0)) : col.at(i) > 0;
+            if (on)
+            {
+                bits |= 1u << i;
+                count++;
+            }
+        }
+        most = qMax(most, count);
+        if (bits != 0 && (sets.isEmpty() || sets.last() != bits))
+            sets.append(bits);
+    }
+    const Function::RunOrder order = chaser != nullptr ? chaser->runOrder() : Function::Loop;
+    // a chaser that fades its steps shows two pictures at once while it does (a pair fading to the next pair is
+    // four lamps glowing a third of the time): they count together
+    if (chaser != nullptr && sets.count() >= 2 && order != Function::SingleShot)
+    {
+        bool fades = false, fills = false;
+        foreach (const ChaserStep &step, chaser->steps())
+        {
+            const uint in = chaser->fadeInMode() == Chaser::PerStep ? step.fadeIn : chaser->fadeInSpeed();
+            const uint out = chaser->fadeOutMode() == Chaser::PerStep ? step.fadeOut : chaser->fadeOutSpeed();
+            const uint dur = chaser->durationMode() == Chaser::PerStep ? step.duration : chaser->duration();
+            const uint inMs = (in > 0 && in != Function::infiniteSpeed()) ? in : 0;
+            const uint outMs = (out > 0 && out != Function::infiniteSpeed()) ? out : 0;
+            if (inMs + outMs > 0)
+                fades = true;
+            // ... and long fades that fill the step (1 s in, 1 s out on a 2 s step) trail over a third lamp as soon
+            // as the engine steps the chaser on the beat: three pictures together. (A quick tail - 250 ms on his
+            // own fast ping-pongs - is gone before the engine's step, half a beat at the least, hands on.)
+            if (inMs + outMs >= 1000 && dur > 0 && dur != Function::infiniteSpeed() && inMs + outMs >= dur)
+                fills = true;
+        }
+        if (fades)
+        {
+            auto bitsOf = [n](quint32 v) { int c = 0; for (int i = 0; i < n; i++) if (v & (1u << i)) c++; return c; };
+            const int count = int(sets.count());
+            for (int i = 0; i < count; i++)
+            {
+                const bool wraps = order == Function::Loop;
+                quint32 seen = sets.at(i);
+                if (i + 1 < count || wraps)
+                    seen |= sets.at((i + 1) % count);
+                if (fills && (i + 2 < count || wraps))
+                    seen |= sets.at((i + 2) % count);
+                most = qMax(most, bitsOf(seen));
+            }
+        }
+    }
+    *lit = most;
+    *walk = 2;
+    if (most == 0)
+        return;
+    if (chaser == nullptr || order == Function::Random || order == Function::SingleShot)
+        return;
+    if (order == Function::Loop && sets.count() >= 2 && sets.first() == sets.last())
+        sets.removeLast();               // the loop closes on its first picture
+    if (sets.count() < 3 && order == Function::Loop)
+        return;
+    if (sets.count() < 2)
+        return;
+    // to a neighbour: every lit lamp of one picture has a lit lamp of the other in its own place or next to it
+    auto beside = [n](quint32 a, quint32 b) {
+        for (int i = 0; i < n; i++)
+        {
+            if ((a & (1u << i)) == 0)
+                continue;
+            const quint32 hood = (1u << i) | (i > 0 ? 1u << (i - 1) : 0u) | (i + 1 < n ? 1u << (i + 1) : 0u);
+            if ((b & hood) == 0)
+                return false;
+        }
+        return true;
+    };
+    quint32 all = 0;
+    for (int i = 0; i < sets.count(); i++)
+    {
+        all |= sets.at(i);
+        if (i + 1 < sets.count() && (beside(sets.at(i), sets.at(i + 1)) == false || beside(sets.at(i + 1), sets.at(i)) == false))
+            return;                      // a jump
+    }
+    if (order == Function::Loop && (beside(sets.last(), sets.first()) == false || beside(sets.first(), sets.last()) == false))
+        return;                          // one way round: the loop jumps back to its start
+    int covered = 0;
+    for (int i = 0; i < n; i++)
+        if (all & (1u << i))
+            covered++;
+    if (covered * 2 < n)
+        return;                          // a wobble on the spot is not a walk through the room
+    *walk = 1;
+}
+
+bool TrackEngine::r670StrobeOut(const QString &group, const TrackFuncInfo &info, int tier) const
+{
+    // a strobe programme the engine does not draw here (the hand-pick menu and a saved look are not asked)
+    const TrackGroup &g = m_groups.value(group);
+    const int n = int(g.fixtures.count());
+    if (g.strobes == false || n < 4 || info.strobeLit <= 0)
+        return false;                    // not a strobe row, or not measured: as before
+    if (info.strobeLit * 2 >= n)
+        return true;                     // half the lamps or more at once: never (all of them is the kick pump's)
+    if (info.strobeWalk == 1)
+        return false;                    // to and fro along the row: everywhere
+    return (tier == 2 && m_r670Loose) == false;   // any other walk: a drop that drew it
+}
+
+void TrackEngine::r670StrobeMove(const QString &key, TrackMove &mv, int tier, bool isDrop) const
+{
+    // the engine's own picture on the strobe lamps, after all the shaping: the to-and-fro walk
+    const TrackGroup &g = m_groups.value(key);
+    if (g.strobes == false || g.parts.count() < 4 || mv.formMask != 0)
+        return;
+    if (m_r597Shown && key == m_r536Key && mv.pattern == ENGINE_PAT_STATIC && mv.bare == false)
+        return;                          // the kick pump / the clap's answer: one lit group, r597Pulse is its light
+    if (isDrop && dropFormOwns(key))
+        return;                          // a drop form's own picture (half time's random pair)
+    const bool loose = tier == 2 && m_r670Loose;
+    if (mv.pattern == ENGINE_PAT_PINGPONG
+        || (loose && (mv.pattern == ENGINE_PAT_CHASE || mv.pattern == ENGINE_PAT_SPARKLE)))
+    {
+        mv.width = qMin(2, qMax(1, mv.width));
+        return;
+    }
+    mv.pattern = ENGINE_PAT_PINGPONG;
+    mv.width = qMin(2, qMax(1, mv.width));
+    mv.bare = true;
+}
+
 bool TrackEngine::canOwnDimmers(const TrackFuncInfo &info, bool onBase) const
 {
     // A dimmer chase takes the group's dimmers from the engine's own parts
@@ -11031,6 +11274,10 @@ quint32 TrackEngine::motionFor(const QString &group, const QString &colour,
         // 100% dimmer". Their accent is the walk and the hardware shutter.
         if (m_groups.value(group).strobes && info->fullBank)
             continue;
+        // TRACK_APP_STROBEROW_R670: ... nor half the lamps or more at once; a walk that is not to and fro along
+        // the row only in a drop that drew it
+        if (r670StrobeOut(group, *info, tier))
+            continue;
         // R370: under the tiles' fade or chase the group's colour is the
         // layer's - a programme that paints colours of its own would cover it
         if (layerG && info->setsColour)
@@ -11261,6 +11508,17 @@ quint32 TrackEngine::motionFor(const QString &group, const QString &colour,
         if (fitting.isEmpty())
             return Function::invalidId();
         ok = fitting;
+    }
+    // TRACK_APP_VOICES_R670: the room's colour changed under a look that holds - the same programme in the new
+    // colour where the legal pool has it (tick() names it for this one pick)
+    {
+        const QString stem = m_r670Stem.value(group);
+        if (stem.isEmpty() == false)
+        {
+            foreach (TrackFuncInfo *info, ok)
+                if (info->colour == colour && r670StemOf(*info) == stem)
+                    return info->id;
+        }
     }
 
     // In a build, the build's own programmes first (runde 227, Tobias: "Byg
@@ -13946,6 +14204,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_drawGrooveStrobes = isDrop == false && preDrop == false && isBuild == false
                                && isBreak == false && isIntro == false && isOutro == false
                                && fader >= ENGINE_STROBE_ON && varietyDraw(m_grooveWait, rng);
+            // TRACK_APP_STROBEROW_R670: the drops whose strobe lamps may walk another way than to and fro (one
+            // way round, a random lamp) - 15 % of them at 55 % on the slider, 35 % at the top
+            m_r670Loose = isDrop && rng->bounded(100) < int(15.0 + 20.0 * qBound(0.0, (fader - 0.55) / 0.45, 1.0));
             // R493_A2_G_PERC: afro house - the strobes' groove place gets a second chance, same gates
             if (m_drawGrooveStrobes == false && isDrop == false && preDrop == false && isBuild == false
                 && isBreak == false && isIntro == false && isOutro == false && fader >= ENGINE_STROBE_ON)
@@ -15723,6 +15984,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (tierMoved || sectionChanged)
         m_compositionTier = tier;
     bool compositionChanged = false;
+    const QString r670LeadWas = m_rhythmLead;        // TRACK_APP_VOICES_R670
     if (m_fullAuto && ((((sectionChanged && partChanged) || roleContextChanged) && hold == false)
         || (m_rhythmLead.isEmpty() == false && castSet.contains(m_rhythmLead) == false)
         || (m_rhythmLead.isEmpty() && castSet.count() > (castSet.contains(base) ? 1 : 0))))
@@ -15857,14 +16119,20 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (m_musicTurnBeat > beat && (sectionChanged || hold || isCalm || m_mixing || forceNext))
         m_musicTurnBeat = -1; // cancel a staged turn when context/hands take over
     const bool musicTurnNow = beatInBar == 0 && m_musicTurnBeat >= 0 && beat >= m_musicTurnBeat && beat - m_musicTurnBeat <= 3;
+    // TRACK_APP_VOICES_R670: where every lamp group follows its own voice (see r670Band) the room-wide draws inside
+    // a section - the 8-bar dice, R657's turn, R585's material and the look a bar after a colour - are not thrown
+    const bool r670Live = m_fullAuto && hold == false && isCalm == false && still == false && m_mixing == false
+                          && isBuild == false && forceNext == false && savedActive() == false
+                          && m_onsetLow.isEmpty() == false && m_onsetMid.count() == m_onsetLow.count()
+                          && m_onsetHigh.count() == m_onsetLow.count() && m_audKick.count() == m_onsetLow.count();
     bool redraw = hold == false
                && (sectionChanged || compositionChanged || m_moves.isEmpty() || faderJump || settleNow
-                   || (bar > 0 && bar % 8 == 0 && beatInBar == 0
+                   || (r670Live == false && bar > 0 && bar % 8 == 0 && beatInBar == 0
                        && rng->bounded(100) < (r575PhraseTurn(beat) < 0 ? 67                    // TRACK_APP_MUSIC_R575: no curves -
                                                : (musicTurnNow || r575PhraseTurn(beat) >= 1) ? 90 : 30)   // as before; else by the music
                        && (isBuild && m_buildDrawn) == false)
                    // ... and a 4-bar line where the music clearly changes, not straight after a redraw
-                   || (bar > 0 && bar % 8 == 4 && beatInBar == 0 && isBuild == false && r575PhraseTurn(beat) >= 2
+                   || (r670Live == false && bar > 0 && bar % 8 == 4 && beatInBar == 0 && isBuild == false && r575PhraseTurn(beat) >= 2
                        && beat - m_r575RedrawBeat >= 16 && rng->bounded(100) < 70));
     // TRACK_APP_TURNS_R657: inside a section the look turns where the MUSIC turns, on whatever bar line that is
     if (sectionChanged)
@@ -15872,7 +16140,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (hold == false && isBuild == false && isCalm == false && m_mixing == false && forceNext == false
         && beatInBar == 0 && bar > 0 && sectionChanged == false && compositionChanged == false && faderJump == false
         && settleNow == false && m_moves.isEmpty() == false && r575PhraseTurn(beat) >= 0
-        && (m_loopPasses > 0 && beat <= m_loopFrom) == false)   // TRACK_APP_FIXROUND_R658
+        && (m_loopPasses > 0 && beat <= m_loopFrom) == false   // TRACK_APP_FIXROUND_R658
+        && r670Live == false)            // TRACK_APP_VOICES_R670
     {
         const int r657Ahead = r657TurnAhead(beat, secStart, secEnd, 8);
         if (r657Ahead == 0)
@@ -15990,7 +16259,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r585Snaps[m_r585Cur].motion = m_sectionMotion;
     }
     if (softContext && hold == false && isCalm == false && still == false && m_mixing == false && loopRepeat == false
-        && isBuild == false && beatInBar == 0 && bar > 0 && bar % 4 == 0 && m_r585Snaps.isEmpty() == false)
+        && isBuild == false && beatInBar == 0 && bar > 0 && bar % 4 == 0 && m_r585Snaps.isEmpty() == false
+        && r670Live == false)            // TRACK_APP_VOICES_R670
     {
         const QSet<int> fp = r585Print(beat);
         int best = -1;
@@ -16034,6 +16304,160 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             logSignal(QStringLiteral("sig:motif-new"));
         }
     }
+    // TRACK_APP_VOICES_R670: every lamp group and its own voice (the comment at r670Band)
+    QSet<QString> r670Keep, r670Fresh, r670Drew;
+    m_r670Said.clear();
+    // (the section's 4-bar grid: a look drawn off it is filed with the material of the block it plays in)
+    const int r670Grid = secStart + (qMax(0, beat - secStart) / 16) * 16;
+    if (m_r670Title != m_trackTitle || (sectionChanged && partChanged) || m_moves.isEmpty() || faderJump || settleNow
+        || tierMoved || baseMoved || m_fullAuto == false)
+    {
+        m_r670Title = m_trackTitle;      // another part of the track (or his hand): a new memory
+        m_r670Mem.clear();
+        m_r670Cur.clear();
+        m_r670At.clear();
+    }
+    else if (r670Live && loopRepeat == false)
+    {
+        const bool inner = sectionChanged;                           // the same kind of section goes on
+        const bool roles = sectionChanged == false && compositionChanged;
+        const bool line = softContext && beatInBar == 0 && bar > 0;
+        QStringList said;
+        if (sectionChanged == false && compositionChanged == false)
+        {
+            // what each group runs over its material now (the programme is picked after the draw, further down)
+            for (QHash<QString, int>::const_iterator it = m_r670Cur.constBegin(); it != m_r670Cur.constEnd(); ++it)
+            {
+                QList<R670Snap> &mem = m_r670Mem[it.key()];
+                if (it.value() < 0 || it.value() >= mem.count() || m_moves.contains(it.key()) == false)
+                    continue;
+                mem[it.value()].move = m_moves.value(it.key());
+                mem[it.value()].motion = m_sectionMotion.value(it.key(), Function::invalidId());
+            }
+        }
+        if (inner || roles || line)
+        {
+            bool any = false;
+            QStringList longest;
+            int longestSince = 0;
+            foreach (const QString &key, castSorted)
+            {
+                const int band = r670Band(key);
+                if (band < 0 || m_moves.contains(key) == false || m_cast.contains(key) == false)
+                    continue;
+                QList<R670Snap> &mem = m_r670Mem[key];
+                const int cur = m_r670Cur.value(key, -1);
+                const QString tag = QString(key).remove(QLatin1Char(' '));
+                if (compositionChanged && (key == m_rhythmLead || key == r670LeadWas))
+                {
+                    m_r670Mem.remove(key);   // another role, another move: it draws, and its memory starts again
+                    m_r670Cur.remove(key);
+                    continue;
+                }
+                if (cur < 0 || cur >= mem.count())
+                {
+                    // nothing remembered (it came on stage under HOLD, a mix, a build): from here on
+                    R670Snap s;
+                    if ((inner || roles) == false && r670Print(band, r670Grid, &s.fp))
+                    {
+                        s.beat = beat;
+                        s.move = m_moves.value(key);
+                        s.motion = m_sectionMotion.value(key, Function::invalidId());
+                        mem.clear();
+                        mem.append(s);
+                        m_r670Cur.insert(key, 0);
+                        if (m_r670At.contains(key) == false)
+                            m_r670At.insert(key, beat);
+                    }
+                    continue;
+                }
+                const int since = beat - m_r670At.value(key, beat);
+                int verdict = 0;         // 0 the look holds, 1 new material, 2 back to an earlier one, 3 a turn
+                int back = -1;
+                QSet<int> fp;
+                if (roles == false && (inner || bar % 4 == 0) && r670Print(band, beat, &fp)
+                    && r670Sim(fp, mem.at(cur).fp) < 0.70)
+                {
+                    qreal best = 0.0;
+                    for (int i = 0; i < mem.count(); i++)
+                    {
+                        const qreal sim = r670Sim(fp, mem.at(i).fp);
+                        if (sim > best)
+                        {
+                            best = sim;
+                            back = i;
+                        }
+                    }
+                    if (best >= 0.70 && back >= 0 && back != cur)
+                        verdict = 2;
+                    else if (best < 0.50 && (inner || since >= 16))
+                        verdict = 1;
+                }
+                if (verdict == 0 && line && since >= 16 && r657TurnPeak(beat, secStart, secEnd)
+                    && r670Step(band, beat) >= 0.12)
+                    verdict = 3;
+                if (verdict == 2)
+                {
+                    // the same material as an earlier one: the look it ran over it
+                    const R670Snap s = mem.at(back);
+                    m_moves.insert(key, s.move);
+                    if (s.motion != Function::invalidId() && m_funcs.contains(s.motion))
+                        m_sectionMotion.insert(key, s.motion);
+                    else
+                        m_sectionMotion.remove(key);
+                    m_r670Cur.insert(key, back);
+                    m_r670At.insert(key, beat);
+                    r670Keep.insert(key);
+                    said << tag + QStringLiteral("=back");
+                    any = true;
+                }
+                else if (verdict == 1 || verdict == 3)
+                {
+                    if (line)
+                    {
+                        r670Fresh.insert(key);
+                        m_sectionMotion.remove(key);   // a new look is a new programme too
+                    }
+                    said << tag + (verdict == 3 ? QStringLiteral("=turn") : QStringLiteral("=new"));
+                    any = true;
+                }
+                else
+                {
+                    if (inner || roles)
+                    {
+                        // the voice plays on over the flag (or only the lead changed): the move and the programme stay
+                        r670Keep.insert(key);
+                        const quint32 held = mem.at(cur).motion;
+                        if (held != Function::invalidId() && m_funcs.contains(held))
+                            m_sectionMotion.insert(key, held);
+                        said << tag + QStringLiteral("=keep");
+                    }
+                    // (the base last: the room's foundation is the last to be varied for variety's sake)
+                    const int rank = since + (key == base ? 0 : 1);
+                    if (since >= 64 && rank >= longestSince)
+                    {
+                        if (rank > longestSince)
+                            longest.clear();
+                        longestSince = rank;
+                        longest << key;
+                    }
+                }
+            }
+            // a phrase with nothing new in it: on the section's 16-bar line the look held longest takes its turn -
+            // not where a turn in the music is two bars or less ahead (it takes it)
+            // (groups that have held equally long draw for it - no fixed order of who goes first)
+            if (line && any == false && bar % 16 == 0 && longest.isEmpty() == false
+                && r657TurnAhead(beat, secStart, secEnd, 8) < 0)
+            {
+                const QString turn = longest.at(int(rng->bounded(int(longest.count()))));
+                r670Fresh.insert(turn);
+                m_sectionMotion.remove(turn);
+                said << QString(turn).remove(QLatin1Char(' ')) + QStringLiteral("=phrase");
+            }
+        }
+        if (said.isEmpty() == false)
+            m_r670Said = QStringLiteral("voice:") + said.join(QLatin1Char('/'));   // (no comma: the log is a CSV)
+    }
     if (redraw)
     {
         m_movesEnergy = energy;
@@ -16053,8 +16477,11 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // beat's here). A group rejoining mid-section - a nudge, the end of a
         // rest, the pre-drop fill - ran whatever it drew the last time it was
         // on: the strobes back in a groove with a drop's move (runde 172).
-        if ((redraw == false || buildKeeps) && m_moves.contains(key) && m_cast.contains(key))
+        // TRACK_APP_VOICES_R670: ... nor a group whose voice plays on (r670Keep); one whose voice turned draws alone
+        if ((redraw == false || buildKeeps || r670Keep.contains(key)) && r670Fresh.contains(key) == false
+            && m_moves.contains(key) && m_cast.contains(key))
             continue;
+        r670Drew.insert(key);
         // what the group ran on until now (runde 273) - read before the
         // samples below overwrite m_moves
         const bool wasOwn = m_moves.contains(key) && m_moves.value(key).ownChaser;
@@ -16098,6 +16525,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // TRACK_APP_HEADSWIDE_R660: the heads never walk one lamp (the log says the width they run)
         if (fresh.pattern == ENGINE_PAT_CHASE || fresh.pattern == ENGINE_PAT_PINGPONG)
             fresh.width = r660Width(key, fresh.width, int(m_groups.value(key).parts.count()));
+        // TRACK_APP_STROBEROW_R670: the strobe lamps' move as it will show (a drop flow's chase is to and fro on them)
+        if (m_groups.value(key).strobes && savedActive() == false)
+            r670StrobeMove(key, fresh, tier, isDrop && dropBar >= 0);
         fresh.drawnE = energy;
         // THE 50/50 BOTH WAYS AT THE REDRAW INSIDE A SECTION (runde 273). The
         // bar-8 redraw (and the drop's settle) draws ownChaser again, but the
@@ -16111,7 +16541,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // break (moving does not follow ownChaser there), and not for the
         // animation lasers: a new pattern inside the section is what Tobias
         // said no to (BACKLOG, 2026-09-23, point 7).
-        if (redraw && sectionChanged == false && wasOwn && fresh.ownChaser == false
+        if ((redraw || r670Fresh.contains(key)) && sectionChanged == false && wasOwn && fresh.ownChaser == false
             && isBuild == false && isBreak == false && m_groups.value(key).patternDevice == false)
             m_sectionMotion.remove(key);
         m_moves.insert(key, fresh);
@@ -16126,6 +16556,33 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // runde 275: the build's moves are drawn once they have been drawn IN it;
     // any beat that is not a build lets go (a hidden drop, a fader under 30 %)
     m_buildDrawn = isBuild && (m_buildDrawn || redraw);
+    // TRACK_APP_VOICES_R670: a look that was drawn is filed with the material its group's voice plays under it
+    if (r670Live)
+    {
+        foreach (const QString &key, r670Drew)
+        {
+            const int band = r670Band(key);
+            R670Snap s;
+            // (a turn off the 4-bar grid: the material from the next line on is what the new look plays over)
+            const int from = (r670Fresh.contains(key) && beat != r670Grid) ? r670Grid + 16 : r670Grid;
+            if (band < 0 || m_moves.contains(key) == false
+                || (r670Print(band, from, &s.fp) == false && r670Print(band, r670Grid, &s.fp) == false))
+            {
+                m_r670Mem.remove(key);
+                m_r670Cur.remove(key);
+                continue;
+            }
+            s.beat = beat;
+            s.move = m_moves.value(key);
+            s.motion = m_sectionMotion.value(key, Function::invalidId());
+            QList<R670Snap> &mem = m_r670Mem[key];
+            mem.append(s);
+            while (mem.count() > 8)
+                mem.removeFirst();
+            m_r670Cur.insert(key, int(mem.count()) - 1);
+            m_r670At.insert(key, beat);
+        }
+    }
     // TRACK_APP_MOTIF_R585: a look drawn on a line (the section's first, a redraw) is remembered with what played
     if ((sectionChanged || redraw) && isBuild == false && beatInBar == 0)
     {
@@ -18035,6 +18492,21 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_r597Shown = true;
             m_r597ShownBeat = beat;
         }
+        // TRACK_APP_STROBEROW_R670: whatever shaped it - the landing's impact, a build, the composition - the
+        // strobe lamps' own picture is the to-and-fro walk (not his saved look)
+        // ... and the clap's answer (R597, 3) is the walk's lamp - the next one on every clap (two beats a lamp
+        // where the clap sits on 2 and 4, a beat a lamp on the off-beat hat) - not all six at once: that is the
+        // kick pump's alone. r597Pulse is still its light
+        if (m_r597ProgOn && m_r597Prog == 3 && g.strobes && key == m_r536Key && impactNow == false
+            && darkGroups.contains(key) == false && g.parts.count() >= 4 && savedActive() == false)
+        {
+            mv.pattern = ENGINE_PAT_PINGPONG;
+            mv.bare = true;
+            mv.width = 1;
+            mv.stepBeats = m_r597AnsMode == 0 ? 2 : 1;
+        }
+        if (g.strobes && savedActive() == false)
+            r670StrobeMove(key, mv, tier, isDrop && dropBar >= 0);
 
         QString colour = m_colour;
         // the mix's second half: the base stands in the incoming track's colour
@@ -18379,7 +18851,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 if (worn.isEmpty() == false && worn != colour
                     && (((key != accentGroup || accentColour.isEmpty() || spread) && g.patternDevice == false)
                         || changeColour))
+                {
+                    // TRACK_APP_VOICES_R670: ... to the same programme in the new colour, where the show has one -
+                    // a colour change is not a new look (not at a section flag, nor where the group's voice turned)
+                    if (r670Live && sectionChanged == false && r670Fresh.contains(key) == false && g.patternDevice == false)
+                        m_r670Stem.insert(key, r670StemOf(m_funcs.value(mf)));
                     mf = Function::invalidId();
+                }
                 // ... and a two-colour programme whose partner is no longer the
                 // look's (runde 243)
                 if (mf != Function::invalidId()
@@ -18407,6 +18885,11 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (mf != Function::invalidId() && m_fullAuto && tier > 0 && g.strobes
                 && m_funcs.value(mf).type != int(Function::SceneType)
                 && stepBeats(m_funcs.value(mf), bpm) < strobePaceFloor(tier) * 0.95)
+                mf = Function::invalidId();
+            // TRACK_APP_STROBEROW_R670: ... and one held from where it was allowed (a drop that drew the other
+            // walks, the first drop's programmes back in the second) - not his saved look
+            if (mf != Function::invalidId() && g.strobes && savedActive() == false
+                && r670StrobeOut(key, m_funcs.value(mf), tier))
                 mf = Function::invalidId();
             if (mf != Function::invalidId() && ceilMoved)
             {
@@ -18471,6 +18954,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 if (mf != Function::invalidId())
                     m_sectionMotion.insert(key, mf);
             }
+            m_r670Stem.remove(key);      // TRACK_APP_VOICES_R670: named for this one pick
         }
 
         // R488_DX_STORM_PICK: a drop form draws its own groups itself (no programme under
@@ -18790,6 +19274,16 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_r655K.insert(key, r655K);
                 m_r655At.insert(key, r658Ms);
                 m_r658Gap.insert(key, mv.pulseOn == 3 ? 4 : (mv.pulseOn == 1 || mv.pulseOn == 2) ? 2 : 1);   // R659: 4 = never deepened
+                // TRACK_APP_DEEPKICK_R670 (found in R670's own test): the base's pulse drawn on every other beat (3 in
+                // 10 of a drop's draws; drawMove turns it into every beat where the pulse is over 0.60 - "deep means
+                // every beat" - but a wide drop's is 0.55) under the deep pump (R655) left the wash heads at 1-3 %
+                // through the kicks between: 5 of 39 wide-drop stretches on R668 / R669, and with a look that now holds
+                // through the drop (R670's voices) 11 of 35. Where the deep pump has the base, every kick is its beat
+                if (r655K > 0.5 && key == base && (mv.pulseOn == 1 || mv.pulseOn == 2) && depth > 0.0)
+                {
+                    pulseBeat = true;
+                    m_r658Gap.insert(key, 1);
+                }
             }
             // TRACK_APP_MUSIC_R597 (6): the drop in waves - the wash's own kick pulse three quarters as deep in
             // the drop's bars 9-16 (25-32 ...), full again from the next 8-bar line
@@ -19747,6 +20241,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_grooveSlots != 0) ev << QString("groove%1").arg(m_grooveSlots);
         if (m_backbeat) ev << "backbeat";
         if (m_r657TurnBeat == beat && m_r575RedrawBeat == beat) ev << "turn-look";   // TRACK_APP_TURNS_R657 (R658: drawn)
+        if (m_r670Said.isEmpty() == false) ev << m_r670Said;   // TRACK_APP_VOICES_R670
         if (m_r657ColourBeat == beat && changeColour) ev << "turn-colour";
         if (m_r597Shown) ev << (m_r597Prog == 1 ? "drop-kick" : "drop-answer");   // TRACK_APP_MUSIC_R597
         if (riserFollow) ev << QString("riser%1").arg(int(qRound(100.0 * buildProg)));
@@ -20156,7 +20651,10 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
         {
             // across the room, and back again: PINGPONG turns at the end of
             // the row, CHASE wraps round to the start
+            // TRACK_APP_STROBEROW_R670 (Tobias 12-14: "det er meningen at stroberne skal chase frem og tilbage"):
+            // to and fro it is; the dice is still thrown (the RNG's order)
             mv.pattern = pick({ ENGINE_PAT_CHASE, ENGINE_PAT_PINGPONG });
+            mv.pattern = ENGINE_PAT_PINGPONG;
             // SIX BARS to cross the room when they have just come on - four
             // beats a lamp on six lamps. Tobias, 2026-09-22: "det er den
             // langsomme chase, og en af dem vi har brugt rigtigt meget i
@@ -20274,9 +20772,20 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
                                          : qBound(0.0, (wild - 0.45) / 0.55, 1.0);
             // TRACK_APP_STROBEWALK_R656: in a groove the other pictures (odd/even, sparkle) are drawn half as often
             // as in a drop - they took 4 of 10 of the strobe lamps' groove beats at 80 %+ (night of 11-22)
+            // TRACK_APP_STROBEROW_R670 (Tobias 12-14: no programme with half the lamps lit at once; "de tilfaeldige
+            // chases / chases hvor de ikke gaar frem og tilbage i raekkefoelge, skal vaere i drops og vaere der
+            // sjaeldnere"): odd/even and the random half are gone. In a drop that drew it (m_r670Loose) the walk
+            // runs one way round or is a random lamp or pair (patternMask); everywhere else it is to and fro
             if (open > 0.0 && chance(tier == 1 ? 0.12 + 0.18 * open : 0.25 + 0.45 * open))
-                mv.pattern = pick({ ENGINE_PAT_ODDEVEN, ENGINE_PAT_SPARKLE, ENGINE_PAT_CHASE,
-                                    ENGINE_PAT_PINGPONG, ENGINE_PAT_ODDEVEN });
+            {
+                const int r670Pick = pick({ ENGINE_PAT_ODDEVEN, ENGINE_PAT_SPARKLE, ENGINE_PAT_CHASE,
+                                            ENGINE_PAT_PINGPONG, ENGINE_PAT_ODDEVEN });
+                if (tier == 2 && m_r670Loose)
+                    mv.pattern = (r670Pick == ENGINE_PAT_SPARKLE || r670Pick == ENGINE_PAT_PINGPONG) ? ENGINE_PAT_SPARKLE
+                                                                                                    : ENGINE_PAT_CHASE;
+            }
+            else if (tier == 2 && m_r670Loose)
+                mv.pattern = ENGINE_PAT_CHASE;
             if ((mv.pattern == ENGINE_PAT_CHASE || mv.pattern == ENGINE_PAT_PINGPONG)
                 && open > 0.0 && chance(0.35 * open))
                 mv.width = 2;
@@ -20286,7 +20795,7 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
             // beat, so its second half would be dark).
             if (tier == 2 && fNow >= 0.75
                 && (mv.pattern == ENGINE_PAT_CHASE || mv.pattern == ENGINE_PAT_PINGPONG
-                    || mv.pattern == ENGINE_PAT_ODDEVEN)
+                    || mv.pattern == ENGINE_PAT_SPARKLE)   // TRACK_APP_STROBEROW_R670: odd/even is gone
                 && chance(0.20 + 0.40 * qBound(0.0, (fNow - 0.75) / 0.25, 1.0) + 0.20 * engineStrobeTop(fNow)))   // R480_STROBE_TOP_7: 0.80 at 100 %
             {
                 mv.stepBeats = 1;
@@ -20831,10 +21340,12 @@ QVector<qreal> TrackEngine::patternMask(const QString &group, const TrackMove &m
             // went in runde 338
             if (move.bare)
             {
+                // TRACK_APP_STROBEROW_R670: ... and on the strobe lamps never half - a lamp or a pair of six
+                const int r670Most = g.strobes ? qMax(1, (n - 1) / 2) : qMax(1, n / 2);
                 int on = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    if (mask[i] >= 1.0 && ++on > qMax(1, n / 2))
+                    if (mask[i] >= 1.0 && ++on > r670Most)
                         mask[i] = dim;
                 }
             }
@@ -28527,6 +29038,10 @@ QList<quint32> TrackEngine::slabListOf(const QString &group, int tab, int order)
         // what the engine can never draw is not shown
         if (info.fullBank || (info.type != int(Function::SceneType) && info.litShare <= 0.0))
             continue;
+        // TRACK_APP_STROBEROW_R670: half the strobe lamps or more at once is never drawn either (his verdicts stay filed)
+        if (m_groups.value(group).strobes && m_groups.value(group).fixtures.count() >= 4
+            && info.strobeLit * 2 >= int(m_groups.value(group).fixtures.count()))
+            continue;
         if (slabTabOf(info) != tab)
             continue;
         // R440_BARS_LAB: a bar programme that starts the bars' own effect engine
@@ -30719,6 +31234,112 @@ bool TrackEngine::hitLights(const QString &key) const
  *   "turn-look" / "turn-colour" in the event column on the beat a turn drew the look / changed the colour
  * ===================================================================== */
 
+/* =====================================================================
+ * TRACK_APP_VOICES_R670 (Tobias 12-14: "undersoeg og tag en runde i hvordan programmerne skifter pr. lampe osv. De
+ * skal skifte mere musikalsk pr. lampegruppe, fremfor bare at skifte tilfaeldigt.")
+ *
+ * Measured on R669 (12 runs, 55-100 %; ana/progturns.py, the log's moves and programmes): a lamp group changed its
+ * look every 32-40 beats. Half to three quarters of the changes sit on a section flag, where EVERY group draws
+ * anew whatever the music does there - an inner flag of the same drop or groove included. Inside a section a new
+ * look was one decision for the whole room: the music's turn (R657), the same material back (R585), the 8-bar
+ * dice, the look a bar after a clock colour change, the cast changing - each drew every group on stage at once,
+ * and two of them a bar apart drew the room twice (First Class' second drop: beats 133, 134 and 145).
+ *
+ * Each lamp group has a VOICE now - the part of the music it listens to for its changes: the wash heads the bass
+ * and the kick, the laser bars and the Minis the mids (the riff, the snare, the stabs), the strobe lamps the
+ * highs (the hats, the claps). The animation laser keeps its pattern for the section (his rule). A track with the
+ * curves, in FULL AUTO, outside a build, HOLD, CALM, STILL, a mix, a DJ loop and his saved looks:
+ *  - On a 4-bar line of the section the group's voice is read 16 beats ahead as a set of hits (r670Print) and
+ *    held against the material the group's look was drawn over. The same (7 of 10 hits shared): the look holds.
+ *    An earlier material of this part of the track (A B A): the group goes back to the move and the programme it
+ *    ran over it. New (under half shared with everything it has played, 4 bars since its last change): a new look
+ *    for THAT group.
+ *  - A turn in the music (R657's bar line, whatever its place on the grid) is a new look for the groups whose own
+ *    band steps there (R575's measure per band, 0.12).
+ *  - 16 bars with no change in any group: on the section's 16-bar line the group that has held its look longest
+ *    takes a new one - one voice varies per phrase, not the room.
+ *  - An inner flag (the same kind of section goes on) is a line like any other: a group whose voice plays on
+ *    keeps its move and its programme. A flag into another kind of section draws everything, as before.
+ *  - The lead leaving the cast inside a section redraws the old and the new lead; the others keep their look.
+ *  - The 8-bar dice, the room-wide turn and the look a bar after a colour change are gone where this runs.
+ *  - The room's colour changing inside a section is not a new look: a group that wears a programme in the old
+ *    colour takes the SAME programme in the new one where the show has it (its name without the colour word);
+ *    it was a fresh pick from the new colour's pool - another figure at every colour change.
+ * A track without the curves, a build, his hand (HOLD, NEXT, the slider), a mix: exactly as before.
+ *   "voice:<group>=new|turn|phrase|back|keep[/<group>=...]" in the event column on the beat a voice decided
+ * ===================================================================== */
+
+int TrackEngine::r670Band(const QString &group) const
+{
+    const TrackGroup &g = m_groups.value(group);
+    if (m_groups.contains(group) == false || g.patternDevice)
+        return -1;                       // the animation laser keeps its pattern for the section
+    if (g.strobes)
+        return 2;
+    if (g.lasers || smallWash(group))
+        return 1;
+    return 0;
+}
+
+bool TrackEngine::r670Print(int band, int beat, QSet<int> *out) const
+{
+    // the band's next 16 beats as a set of hits - beat offset x quarter (the kick on the beat and the bass at
+    // R461's line, the mids and the highs at R358's); false without the curves or past the track's end
+    out->clear();
+    const int n = int(m_onsetLow.count());
+    if (n == 0 || m_onsetMid.count() != n || m_onsetHigh.count() != n || beat < 1 || beat + 15 > n)
+        return false;
+    for (int i = 0; i < 16; i++)
+    {
+        const int b = beat + i;
+        if (band == 0 && r501KickAt(b, false) == 1)
+            out->insert(i * 8);
+        for (int q = 0; q < 4; q++)
+        {
+            if (band == 0 ? onsetLow(b, q) >= 5 : (band == 1 ? onsetMid(b, q) >= 4 : onsetHigh(b, q) >= 4))
+                out->insert(i * 8 + 4 + q);
+        }
+    }
+    return true;
+}
+
+qreal TrackEngine::r670Sim(const QSet<int> &a, const QSet<int> &b)
+{
+    // how much of two materials is shared; next to nothing in the band on both sides is the same (silence)
+    const int uni = int((a + b).count());
+    if (uni < 6)
+        return 1.0;
+    return qreal((a & b).count()) / qreal(uni);
+}
+
+QString TrackEngine::r670StemOf(const TrackFuncInfo &info)
+{
+    // a programme's name without its own colour word: "AUTO Wash Groove Red Halves" and "... Blue Halves" are one
+    QStringList words = info.name.toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (info.colour.isEmpty() == false)
+        words.removeOne(info.colour.toLower());
+    return words.join(QLatin1Char(' '));
+}
+
+qreal TrackEngine::r670Step(int band, int beat) const
+{
+    // the band's own step at this bar line: the 8 beats from it against the 8 before (R575's measure, per band)
+    const int n = int(m_audKick.count());
+    if (n == 0 || n != int(m_audLevel.count()) || int(m_audHigh.count()) != n || beat < 9 || beat + 7 > n)
+        return -1.0;
+    if (band == 1 && int(m_audMid.count()) != n)
+        return -1.0;
+    qreal v0 = 0, v1 = 0;
+    for (int i = 0; i < 8; i++)
+    {
+        const int a = beat - 9 + i, b = beat - 1 + i;
+        if (band == 0)      { v0 += m_audKick.at(a); v1 += m_audKick.at(b); }
+        else if (band == 1) { v0 += m_audMid.at(a);  v1 += m_audMid.at(b); }
+        else                { v0 += m_audHigh.at(a); v1 += m_audHigh.at(b); }
+    }
+    return (band == 0 ? 0.6 : 1.0) * qAbs(v1 - v0) / (8.0 * 255.0);
+}
+
 qreal TrackEngine::r657TurnD(int beat) const
 {
     // the size of the music's step at this bar line: R575's measure (r575PhraseTurn), -1 where it cannot be read
@@ -32727,6 +33348,19 @@ QVector<qreal> TrackEngine::dropFormMask(const QString &group, const TrackMove &
         case ENGINE_FORM_MASK_SIDE:
         {
             const int lit = step % 2;
+            // TRACK_APP_STROBEROW_R670: the strobe lamps answer with ONE lamp of the side - the next of them on the
+            // side's next turn - never half the row at once
+            if (g.strobes && n >= 4)
+            {
+                QList<int> mine;
+                for (int i = 0; i < n; i++)
+                    if (dropFormSide(group, i) == lit)
+                        mine.append(i);
+                const int one = mine.isEmpty() ? -1 : mine.at((step / 2) % int(mine.count()));
+                for (int i = 0; i < n; i++)
+                    mask[i] = i == one ? 1.0 : off;
+                break;
+            }
             for (int i = 0; i < n; i++)
             {
                 const int side = dropFormSide(group, i);

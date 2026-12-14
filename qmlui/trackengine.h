@@ -257,6 +257,8 @@ struct TrackFuncInfo
                               // eyes each count, so "one eye per bar" is 1/8, not 1
     bool fullBank = false;    // runde 338: some step has 3/4 or more of the lamps it touches
                               // at 200+ on their dimmer (3 lamps or more) - a bank at full
+    int strobeLit = 0;        // TRACK_APP_STROBEROW_R670: the most lamps of a strobe group one step lights (0 = not measured)
+    int strobeWalk = 0;       // ... 1 = the lit lamp(s) walk the row to and fro, 2 = any other walk or a still picture
                               // at (0..1); 0 = can promise nothing (runde 231)
 
     /* ---- the operator's verdict, per section kind ---- */
@@ -2223,6 +2225,10 @@ protected:
     qreal beamShareOf(Function *func, const QSet<quint32> &touched) const;
     TrackBarCoverage barCoverageOf(Function *func, const QSet<quint32> &touched) const;
     bool fullBankOf(Function *func, const QSet<quint32> &touched) const;
+    void r670StrobeShape(Function *func, const QString &group, int *lit, int *walk) const;   // TRACK_APP_STROBEROW_R670
+    bool r670StrobeOut(const QString &group, const TrackFuncInfo &info, int tier) const;
+    void r670StrobeMove(const QString &key, TrackMove &mv, int tier, bool isDrop) const;
+    bool m_r670Loose = false;            // this drop drew the other walks (one way round, a random lamp)
     bool canOwnDimmers(const TrackFuncInfo &info, bool onBase) const;
     bool baseCovered() const;                // runde 260: another lit lamp group runs beside the base
     /** Does this function write a colour of its own? A chase that only moves
@@ -2748,6 +2754,27 @@ private:
     };
     QList<R585Snap> m_r585Snaps;
     int m_r585Cur = -1;
+    // TRACK_APP_VOICES_R670: each lamp group follows its own part of the music. Per group: the materials of its
+    // voice (the bass and the kick, the mids, the highs) it has played a look over in this part of the track,
+    // with the move and the programme it ran over each - the one running now is kept up to date
+    struct R670Snap
+    {
+        int beat = -1;
+        QSet<int> fp;
+        TrackMove move;
+        quint32 motion = 0xffffffffu;    // Function::invalidId()
+    };
+    QHash<QString, QList<R670Snap> > m_r670Mem;
+    QHash<QString, int> m_r670Cur;       // the material that plays
+    QHash<QString, int> m_r670At;        // the beat the group's look last changed
+    QString m_r670Title;                 // the track the memory is of
+    QString m_r670Said;                  // this beat's verdicts, for the event column
+    int r670Band(const QString &group) const;                // 0 the bass and the kick, 1 the mids, 2 the highs, -1 no voice
+    bool r670Print(int band, int beat, QSet<int> *out) const;
+    qreal r670Step(int band, int beat) const;
+    static qreal r670Sim(const QSet<int> &a, const QSet<int> &b);
+    QHash<QString, QString> m_r670Stem;  // group -> the programme (its name without its colour) to find again in the new colour
+    static QString r670StemOf(const TrackFuncInfo &info);
     QSet<int> r585Print(int beat) const;
     qreal m_movesEnergy = -1.0;            // the energy the moves were last drawn at (the pulse's reference)
     qreal m_movesFader = -1.0;             // ... and the SLIDER then: a jump of a fifth redraws (runde 289)
