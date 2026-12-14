@@ -877,6 +877,11 @@ void TrackEngine::slotPulseTimer()
                         st = qMax(st, m_pulseStrength.value(key, 0.0));
                     m_pulseStart.insert(key, now);
                     m_pulseStrength.insert(key, st);
+                    if (key == m_compositionBase)   // TRACK_APP_ANDBASS_R669: the drop's own kick pump lifts with it (r597Pulse)
+                    {
+                        m_r669AndAt = now;
+                        m_r669AndSt = st;
+                    }
                 }
             }
         }
@@ -4398,6 +4403,29 @@ int TrackEngine::r534BuildHit(int beat) const
     return (kick == 1 || mid >= 4 || (hi >= 4 && hats < 3)) ? 1 : 0;
 }
 
+// TRACK_APP_STRONGHIT_R669 (Tobias 12-14: "faa lyset til at foelge musikken bedre"; 12-12: a pump only where
+// there is a kick or a hit). In a groove or a drop the pump lands on the raw kick (R501) - and where the kick leaves
+// a beat to a fill's snare, a clap, a stab or a bass note, the wash was flat or dark on 67-86 % of those beats, the
+// laser bars dark on 62-73 %. Such a beat is a hit: no raw kick, the bass or the mids at 9+ on the beat (12 = the
+// track's p90) or the highs at 9+ where they are not a hat line, and a kick on one of the four beats before (inside
+// the kick's line; a longer stretch without it is R268's - the base eases out and stands lit). Not known: no.
+bool TrackEngine::r669StrongHit(int beat) const
+{
+    if (r501KickAt(beat, false) != 0)
+        return false;
+    const int lo = onsetLow(beat, 0), mi = onsetMid(beat, 0), hi = onsetHigh(beat, 0);
+    int hats = 0;
+    for (int q = 0; q < 4; q++)
+        if (onsetHigh(beat, q) >= 4)
+            hats++;
+    if ((lo >= 9 || mi >= 9 || (hi >= 9 && hats < 3)) == false)
+        return false;
+    for (int b = beat - 1; b >= beat - 4; b--)
+        if (r501KickAt(b, false) == 1)
+            return true;
+    return false;
+}
+
 // R535_FN (Tobias 11-02: "Ja, lad os starte med at lave loggen saa vi kan se om det giver mening"): the
 // music profile of the proposal "Musikprofil: lampetyper efter musikken" - ONLY logged, nothing on stage
 // changes. A beat is: A kick and bass, B kick without bass, C bass without kick, D melody/mids, E highs only,
@@ -5154,7 +5182,7 @@ void TrackEngine::r597Beat(int beat, int bar, int beatInBar, bool isDrop, bool i
                 break;
             }
     m_r597BeatAt = now;
-    if (r501KickAt(beat, false) == 1)
+    if (r501KickAt(beat, false) == 1 || r669StrongHit(beat))   // TRACK_APP_STRONGHIT_R669: or a strong hit the kick leaves
         m_r597KickAt = now;
     // the programme's turn: it has had one when the strobe lamps wore it for four bars (the cast loop sets Shown)
     if (m_r597ShownBeat == beat - 1 && m_r597Prog != 0 && ++m_r597ShownBeats == 16)
@@ -5474,7 +5502,16 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             depth += (R655_DEPTH - depth) * r655;
             // TRACK_APP_FIXROUND_R658: the drop in waves (6) stays under the deep pump - the hit is lower in its bars
             const qreal r658Peak = 1.0 - r655 * (1.0 - (0.40 + 0.60 * m_r597Wave));
-            return (1.0 - depth) + depth * r658Peak * std::exp(-sinceKick / (m_beatMs * (0.40 - 0.15 * r655)));
+            // TRACK_APP_ANDBASS_R669: the bass on the "and" (R461) re-hit the move's own shallow pulse only - under
+            // this pump, the deep one of the drop (R655 / R658), nothing came up: of the strong basses on the "and"
+            // the rule was on for, the heads rose on 81 % in a drop against 91-100 % in a groove. The base's hit
+            // on the half beat lifts this pump too, at its own strength, and falls as the kick's does
+            const qreal r669Tau = m_beatMs * (0.40 - 0.15 * r655);
+            qreal r669Out = (1.0 - depth) + depth * r658Peak * std::exp(-sinceKick / r669Tau);
+            if (m_r669AndAt > m_r597KickAt && now >= m_r669AndAt)
+                r669Out = qMax(r669Out, (1.0 - depth) + depth * r658Peak * qBound(0.0, m_r669AndSt, 1.0)
+                                                         * std::exp(-qreal(now - m_r669AndAt) / r669Tau));
+            return r669Out;
         }
         return 1.0;
     }
@@ -16707,6 +16744,24 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 hits++;
         }
         m_andBass = seen >= 6 && hits >= 4;
+        // TRACK_APP_ANDBASS_R669 (Tobias 12-14: "faa lyset til at foelge musikken bedre"): the rule was on for 146
+        // of 280 strong basses on the "and" (the heads rise on 72-100 % of those it is on for, on 0-3 % of the
+        // rest): counted over the LAST 8 beats a line's first four notes pass, and a line that plays the half beat
+        // on two or three beats of eight never turns it on. The track is known ahead: the 8 beats AROUND this one
+        // (3 back, 4 ahead) count too - on from the line's first note - and a strong one (9+, the strongest between
+        // the beats) is answered by itself. The hit itself (the pulse timer) still wants this beat's own bass (5+)
+        {
+            auto r669And = [this](int b) {
+                const int q2 = onsetLow(b, 2);
+                return q2 >= 5 && q2 >= onsetLow(b, 1) && q2 >= onsetLow(b, 3);
+            };
+            int around = 0;
+            for (int b = beat - 3; b <= beat + 4; b++)
+                if (r669And(b))
+                    around++;
+            if (around >= 4 || (onsetLow(beat, 2) >= 9 && r669And(beat)))
+                m_andBass = true;
+        }
     }
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): a break's melody pattern - the same
     // quarter hit (6+ in the mids) on 6 of the last 8 beats. The mids, not the
@@ -18824,6 +18879,14 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                                   && r501KickAt(beat, false) == 1;
             if (r668Kick)
                 pulseBeat = true;
+            // TRACK_APP_STRONGHIT_R669: ... and in a groove or a drop from 40 % a strong hit on a beat the kick leaves
+            // (r669StrongHit) is a pulse beat for every group that pumps, whatever its drawn beats. Not the pre-drop,
+            // HOLD, CALM, a saved look or the animation laser (its gate has its own rule below)
+            const bool r669Hit = depth > 0.0 && isBreak == false && isBuild == false && preDrop == false
+                                 && isCalm == false && hold == false && g.patternDevice == false
+                                 && fader >= R655_FROM - 1e-9 && savedActive() == false && r669StrongHit(beat);
+            if (r669Hit)
+                pulseBeat = true;
             // A KICKLESS STRETCH ON THE BASE (runde 268). No kick is no pulse
             // beat, so the base sat on (1 - depth) for the whole passage: 8 %
             // of its level at the top of a drop, where that floor is meant for
@@ -18865,7 +18928,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // break has no kick by definition, and the pump is on the
                 // beat the DJ's tempo keeps, as Tobias' own BLACKOUT taps were)
                 const bool breakPump = r665Brk;   // runde 356: 0.90 -> 0.75; TRACK_APP_BREAKLOW_R665: -> 0.50
-                if (kick < 0.20 && isBuild == false && breakPump == false && r668Kick == false)   // TRACK_APP_BARSBREAKKICK_R668
+                if (kick < 0.20 && isBuild == false && breakPump == false && r668Kick == false   // TRACK_APP_BARSBREAKKICK_R668
+                    && r669Hit == false)                                                          // TRACK_APP_STRONGHIT_R669
                     pulseBeat = false;
                 strength = 0.5 + 0.5 * qBound(0.0, kick, 1.0);
                 // ... but a DEEP pulse reaches full every time. The peak is
@@ -18917,7 +18981,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 const bool grid = isBuild || r665Brk;   // TRACK_APP_BREAKLOW_R665 (it was the break's base from 75 %)
                 // R534_BUILD_HIT (Tobias 11-02, 3): a build's grid hits on a kick, the snare or a clap - not on the
                 // hats alone (r534BuildHit; not known: as r501). The engine's chops in a build are untouched.
-                if (r501PulseHit(beat, mv.pulseOn, grid, g.patternDevice) == false
+                if ((r669Hit == false && r501PulseHit(beat, mv.pulseOn, grid, g.patternDevice) == false)   // TRACK_APP_STRONGHIT_R669
                     || (isBuild && g.patternDevice == false && r534BuildHit(beat) == 0
                         && (m_r580Bottom == false || onsetLow(beat, 0) < 5)))   // TRACK_APP_BUILDBASS_R580: or the bass
                 {

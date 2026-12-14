@@ -1110,6 +1110,7 @@ public:
     /** R534_DECL: the chases follow the music (r534MusicBeat: kick or bass, in a build also the snare/claps) */
     int r534MusicBeat(int beat, bool build) const;
     int r534BuildHit(int beat) const;
+    bool r669StrongHit(int beat) const;  // TRACK_APP_STRONGHIT_R669: a strong hit on a beat the kick leaves, inside the kick's line
     // TRACK_APP_BUILDBASS_R580: a build with a bottom (kick or bass on 5 of the last 8 beats) - its pump and blinks
     // follow the kick and the bass; -1 without the curves
     int r580BuildBottom(int beat) const;
@@ -1141,6 +1142,8 @@ public:
     qreal m_r597Wave = 1.0;
     qint64 m_r597BeatAt = -1;
     qint64 m_r597KickAt = -1;
+    qint64 m_r669AndAt = -1;             // TRACK_APP_ANDBASS_R669: the base's hit on the bass on the "and" - for the drop's own kick pump
+    qreal m_r669AndSt = 0.0;             // ... and its strength (55-80 % of the kick's)
     int m_r597AnsQ = -1;
     qint64 m_r597AnsAt = -1;
     bool m_r597Melody = false;
