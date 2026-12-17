@@ -299,6 +299,7 @@ struct TrackMove
     int width = 1;            // chase / pingpong: how many neighbours are lit together (runde 338)
     int formMask = 0;         // R488_DX_MASK_FIELD: a drop form's own picture (dropforms.inc.cpp), 0 none
     qreal drawnE = -1.0;      // the energy this move was drawn at (-1 = m_movesEnergy's) - runde 264
+    bool r671Up = false;      // TRACK_APP_STROBEDROP_R671: a drop's strobe walk brought up to a lamp a beat (not kept in a saved look)
 };
 
 /** A figure for a group of moving heads: a hidden EFX run RELATIVE to the
@@ -2229,6 +2230,19 @@ protected:
     bool r670StrobeOut(const QString &group, const TrackFuncInfo &info, int tier) const;
     void r670StrobeMove(const QString &key, TrackMove &mv, int tier, bool isDrop) const;
     bool m_r670Loose = false;            // this drop drew the other walks (one way round, a random lamp)
+    // TRACK_APP_ANDANSWER_R671: the strobe lamps answer the "and" where the cast is lean
+    bool m_r671Answer = false;           // this part drew it
+    bool m_r671Line = false;             // the track is inside a steady line on the "and" (latched, read ahead)
+    int m_r671LineHold = 0;              // beats the line still holds whatever the track does (two bars from its start)
+    int m_r671AnsBeat = -1;              // the beat whose "and" they answer (tick() chose it, slotPulseTimer fires it once)
+    int m_r671RestBeat = -1;             // ... or the beat they rest on: the row answers, and this beat's "and" is silent
+    int m_r671RowBeat = -1;              // the last beat the row was over on the "and" (it starts with two bars of line ahead)
+    qint64 m_r671AnsStart = -1;          // that beat's own start on the clock (a loop brings the same beat number again)
+    QString m_r671AnsKey;                // the strobe group that answers
+    bool r671AndPlays(int beat) const;
+    int r671AndCount(int from, int count) const;
+    bool r671AndStands(int from, int count) const;
+    bool r671AndStays(int beat) const;
     bool canOwnDimmers(const TrackFuncInfo &info, bool onBase) const;
     bool baseCovered() const;                // runde 260: another lit lamp group runs beside the base
     /** Does this function write a colour of its own? A chase that only moves

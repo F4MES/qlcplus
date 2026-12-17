@@ -836,6 +836,19 @@ void TrackEngine::slotPulseTimer()
                 }
             }
         }
+        // TRACK_APP_ANDANSWER_R671: the strobe lamps' answer - their one blink of this beat, on its "and" (tick()
+        // chose the beat; a frame that comes late into the last fifth of the beat lets it pass)
+        if (m_r671AnsBeat >= 0 && m_r671AnsBeat == m_lastBeat && m_r671AnsStart == m_beatStartMs
+            && key == m_r671AnsKey && m_beatMs > 0.0
+            && m_pulseDepth.value(key, 0.0) > 0.0 && qreal(now - m_beatStartMs) >= m_beatMs * 0.5 - 4.0)
+        {
+            m_r671AnsBeat = -1;
+            if (qreal(now - m_beatStartMs) < m_beatMs * 0.80)
+            {
+                m_pulseStart.insert(key, now);
+                m_pulseStrength.insert(key, 1.0);
+            }
+        }
         // TRACK_APP_BUILDBASS_R580: in a build with a bottom, the pump hits again on the quarters the bass (or the
         // kick) plays between the beats - not the strobes, not the lasers, not a group stepping its own roll
         if (m_r580Bottom && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
@@ -5188,6 +5201,52 @@ int TrackEngine::r597Hits(int from, int count) const
     return hits;
 }
 
+bool TrackEngine::r671AndPlays(int beat) const
+{
+    // TRACK_APP_ANDANSWER_R671: the beat's own "and" plays - a hat, a clap or a note on the half beat (R597's line)
+    return onsetHigh(beat, 2) >= 5 || onsetMid(beat, 2) >= 6;
+}
+
+int TrackEngine::r671AndCount(int from, int count) const
+{
+    int n = 0;
+    for (int b = qMax(1, from); b < from + count; b++)
+        if (r671AndPlays(b))
+            n++;
+    return n;
+}
+
+bool TrackEngine::r671AndStays(int beat) const
+{
+    // a line on the "and" goes on over this beat: the "and" plays on 6 of the 8 beats around it (the 5 before, this
+    // one, the 2 after - a silent "and" or two do not end the line, every other one silent does, and its last beat is
+    // still inside it), and it still stands out of the sixteenths (the 16 beats around the beat, from it or up to it)
+    return r671AndCount(beat - 5, 8) >= 6
+           && (r671AndStands(beat - 7, 16) || r671AndStands(beat, 16) || r671AndStands(beat - 15, 16));
+}
+
+bool TrackEngine::r671AndStands(int from, int count) const
+{
+    // ... and it is an eighth of its own over those beats, in the highs or in the mids: 6 of 15 on average and half
+    // again over the sixteenths either side of it (R656's measure; a running sixteenth line is not an "and")
+    for (int band = 0; band < 2; band++)
+    {
+        qreal sq[4] = { 0.0, 0.0, 0.0, 0.0 };
+        int n = 0;
+        for (int b = qMax(1, from); b < from + count; b++)
+        {
+            if ((band == 0 ? onsetHigh(b, 0) : onsetMid(b, 0)) < 0)
+                continue;
+            for (int q = 0; q < 4; q++)
+                sq[q] += band == 0 ? onsetHigh(b, q) : onsetMid(b, q);
+            n++;
+        }
+        if (n >= count - 2 && n > 0 && sq[2] / n >= 6.0 && sq[2] >= 1.5 * qMax(sq[1], sq[3]))
+            return true;
+    }
+    return false;
+}
+
 void TrackEngine::r597Beat(int beat, int bar, int beatInBar, bool isDrop, bool isBuild, int dropBar, bool quietHand)
 {
     // TRACK_APP_MUSIC_R597 (Tobias 11-13: "Kan vi faa lyset til at foelge musikken bedre baade i lave og hoeje
@@ -6771,6 +6830,11 @@ void TrackEngine::clearMusicDark()
     m_vocalRun = 0;
     m_grooveSlots = 0;
     m_backbeat = false;
+    m_r671AnsBeat = -1;                  // TRACK_APP_ANDANSWER_R671
+    m_r671RestBeat = -1;
+    m_r671Line = false;
+    m_r671LineHold = 0;
+    m_r671RowBeat = -1;
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -14207,6 +14271,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // TRACK_APP_STROBEROW_R670: the drops whose strobe lamps may walk another way than to and fro (one
             // way round, a random lamp) - 15 % of them at 55 % on the slider, 35 % at the top
             m_r670Loose = isDrop && rng->bounded(100) < int(15.0 + 20.0 * qBound(0.0, (fader - 0.55) / 0.45, 1.0));
+            // TRACK_APP_ANDANSWER_R671: the grooves and drops whose strobe lamps answer the "and" where the cast is
+            // lean (the wash heads keep the kick) - half of them, by the dice (the beat's own rule is in the cast loop)
+            m_r671Answer = (isDrop || (preDrop == false && isBuild == false && isBreak == false && isIntro == false
+                                       && isOutro == false)) && rng->bounded(100) < 50;
             // R493_A2_G_PERC: afro house - the strobes' groove place gets a second chance, same gates
             if (m_drawGrooveStrobes == false && isDrop == false && preDrop == false && isBuild == false
                 && isBreak == false && isIntro == false && isOutro == false && fader >= ENGINE_STROBE_ON)
@@ -17315,6 +17383,34 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
 
+    // TRACK_APP_ANDANSWER_R671: is the track inside a steady line on the "and" - a hat or a stab on the half beat of
+    // (nearly) every beat? The track is known ahead, so the line is read ahead. It STARTS on a beat whose "and"
+    // plays, where it plays on 14 of the 16 beats from this one (3 of the first 4) and stands out of the sixteenths
+    // either side of it, with at least four bars of groove or drop left to play it in. It then lasts two bars at
+    // least, and on while the "and" plays on 6 of the 8 beats around a beat and still stands out (r671AndStays).
+    // So a bar or two of hats never starts it, a silent "and" or two do not end it, a hat on every other beat is
+    // no line, and nothing flickers at a phrase's edge. Same sections as the slots above (not a build, a break,
+    // the pre-drop, CALM, STILL, a mix), from 55 %
+    if (m_onsetHigh.isEmpty() || isBuild || isBreak || preDrop || isCalm || still || m_mixing || fader < 0.55 - 1e-9)
+    {
+        m_r671Line = false;
+        m_r671LineHold = 0;
+    }
+    else if (m_r671Line)
+    {
+        if (m_r671LineHold > 0)
+            m_r671LineHold--;
+        else
+            m_r671Line = r671AndStays(beat);
+    }
+    else
+    {
+        const bool r671Room = secEnd <= beat || secEnd - beat >= 16 || nextState == QStringLiteral("drop")
+                              || nextState == QStringLiteral("normal");
+        m_r671Line = r671Room && r671AndPlays(beat) && r671AndCount(beat, 4) >= 3 && r671AndCount(beat, 16) >= 14
+                     && r671AndStands(beat, 16);
+        m_r671LineHold = m_r671Line ? 8 : 0;
+    }
     // R359_PUMP (Tobias 10-05, "pumpen foelger nummerets egen pumpen"): how
     // far the sound falls between two kicks, over the next eight kicked beats
     // (the music is known ahead: a drop is read on its own kicks from its
@@ -18379,6 +18475,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         else if (m_density > 0 && m_speed == 0 && impactNow == false)
         {
             if (mv.stepBeats > 1) mv.stepBeats = qMax(1, mv.stepBeats / 2);
+            else if (mv.r671Up && g.strobes) { }   // TRACK_APP_STROBEDROP_R671: already brought up to a lamp a beat
             else if (mv.pattern != ENGINE_PAT_STATIC && mv.pattern != ENGINE_PAT_FILL
                      && g.lasers == false) mv.subSteps = qMin(4, mv.subSteps * 2);
         }
@@ -19451,6 +19548,72 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (g.lasers && g.patternDevice == false && depth > 0.0)
                 strength = 1.0;      // TRACK_APP_BARSPUMP_R629: every hit to full - a soft kick is not a half beam
             bool r506Hold = false;   // R506_HOLD_DECL: no hit on this beat, but the music as loud
+            // TRACK_APP_ANDANSWER_R671 (Tobias 12-17: "faa lyset til at foelge musikken bedre"; 11-13: the wash on the
+            // kick and the strobe lamps answering, "not in all drops"). Measured on R670, real music at 55-75 %: a
+            // strong hat or stab on the "and" - 44 % of the groove and drop beats of the 14 tracks have the hat there,
+            // after the kick the commonest thing the music does - was answered on 65-93 % of them with the laser bars
+            // on stage (the effects that pulse hit again on it, R358 / R656 / R666), but with the wash heads and the
+            // strobe lamps alone (50 % of those beats in a groove, 22 % in a drop) on 0 % and 13 %: the base keeps the
+            // kick, the strobe lamps double it, nobody plays the hat. Where the part drew it (half of them), in a
+            // groove or a drop from 55 % with no effect group on stage beside them (the base and the Minis do not
+            // count), inside a steady line on the "and" (m_r671Line, read ahead in the track), the row plays the "and"
+            // and nothing else: the walk's lamp blinks on the "and" of every beat whose own "and" plays and rests on
+            // a beat where it is silent - one lamp or the pair, at most one blink a beat, the walk's pace as it was,
+            // the wash heads keep the kick. slotPulseTimer fires it. The line over: the row is back on the kick. Not
+            // with a clap on 2 and 4 (the backbeat below has the row), a drop form, R597's programmes, the eighths, a
+            // saved look, HOLD, CALM, a mix, a build, the pre-drop, LAST TRACK, the landing, his FLASH or pad
+            if (g.strobes)
+            {
+                // (sub-steps count where the engine's own mask walks them: under a library programme that works
+                // the dimmers they are nothing - busy percussion doubles them there too, R359)
+                const bool r671Eighths = mv.subSteps > 1
+                                         && (mf == Function::invalidId() || m_funcs.value(mf).type == int(Function::SceneType)
+                                             || m_funcs.value(mf).dimmer == false);
+                bool r671Row = m_r671Answer && m_r671Line && depth > 0.0 && mv.pattern != ENGINE_PAT_STATIC
+                               && r671Eighths == false && g.parts.count() >= 4
+                               && m_backbeat == false && (isDrop || tier == 1) && isBuild == false && preDrop == false
+                               && isCalm == false && hold == false && fader >= 0.55 - 1e-9
+                               && m_r597ProgOn == false && m_formNow == 0 && savedActive() == false && m_lastStage == 0
+                               && impactNow == false && m_mixing == false && m_blackout == false && m_floorRound == false
+                               && m_flashHeld.contains(key) == false && m_padFlash.contains(key) == false
+                               && r536Owns(key) == false && landBurstNow() == false;
+                if (r671Row)
+                {
+                    foreach (const QString &other, castSet)
+                    {
+                        const TrackGroup &og = m_groups.value(other);
+                        if (other != key && other != base && other != m_compositionBase && og.strobes == false
+                            && smallWash(other) == false && darkGroups.contains(other) == false)
+                            r671Row = false;     // an effect group is on stage: the "and" is its
+                    }
+                }
+                // ... and the row moves over to the "and" only where two bars of the line are still ahead (it plays
+                // on 7 of the 8 beats from this one): a part or a cast that changes just before the line ends does
+                // not send the row over for a bar. Once over it stays while the line and the rest above hold
+                if (r671Row && m_r671RowBeat != beat - 1 && r671AndCount(beat, 8) < 7)
+                    r671Row = false;
+                if (r671Row)
+                    m_r671RowBeat = beat;
+                if (m_r671AnsKey == key || m_r671AnsKey.isEmpty() || r671Row)
+                {
+                    m_r671AnsBeat = -1;
+                    m_r671RestBeat = -1;
+                }
+                if (r671Row)
+                {
+                    // the row plays the "and" and nothing else: no blink on the beat, and none at all on a beat
+                    // whose "and" is silent - every blink is the hat's (or the stab's)
+                    pulseBeat = false;
+                    m_r671AnsKey = key;
+                    if (r671AndPlays(beat))
+                    {
+                        m_r671AnsBeat = beat;
+                        m_r671AnsStart = m_beatStartMs;
+                    }
+                    else
+                        m_r671RestBeat = beat;
+                }
+            }
             if (m_backbeat && g.strobes && depth > 0.0 && isBuild == false && preDrop == false
                 && (isDrop || tier == 1))
             {
@@ -20240,6 +20403,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_vocalNow) ev << "vocal";
         if (m_grooveSlots != 0) ev << QString("groove%1").arg(m_grooveSlots);
         if (m_backbeat) ev << "backbeat";
+        if (m_r671AnsBeat == beat) ev << "and-answer";   // TRACK_APP_ANDANSWER_R671
+        else if (m_r671RestBeat == beat) ev << "and-rest";
         if (m_r657TurnBeat == beat && m_r575RedrawBeat == beat) ev << "turn-look";   // TRACK_APP_TURNS_R657 (R658: drawn)
         if (m_r670Said.isEmpty() == false) ev << m_r670Said;   // TRACK_APP_VOICES_R670
         if (m_r657ColourBeat == beat && changeColour) ev << "turn-colour";
@@ -20647,6 +20812,7 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
         const qreal loud = fNow > 0.001 ? qBound(0.0, e / fNow, 1.0) : 1.0;
         const qreal wild = qBound(0.0, (fNow - ENGINE_STROBE_ON) / (1.0 - ENGINE_STROBE_ON), 1.0) * loud;
         mv.bare = g.parts.count() >= 2;      // one lamp at a time, nothing between
+        bool r671Drop = false;               // TRACK_APP_STROBEDROP_R671
         if (mv.bare)
         {
             // across the room, and back again: PINGPONG turns at the end of
@@ -20679,6 +20845,24 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
                          : tier == 0 ? (chance(qBound(0.0, (wild - 0.30) / 0.60, 1.0)) ? 2 : 4)
                          : (chance(qBound(0.0, wild / 0.50, 1.0))
                             ? (chance(qBound(0.0, (wild - 0.40) / 0.50, 1.0)) ? 1 : 2) : 4);
+            // TRACK_APP_STROBEDROP_R671 (Tobias 12-17: "faa lyset til at foelge musikken bedre"; 12-14: "det er meningen
+            // at stroberne skal chase frem og tilbage"). Measured on R670, real music at 55-75 %: in a drop a strobe
+            // lamp flashed on 58 % of the kicks and the row was dark through 28 % (69 % at 55 %; the clap had it on
+            // 10 %), in the groove before it 79 % and 2 % - a drop drew two or four beats a lamp under about 70 % and
+            // its blink on the downbeat or every other beat, which was made for the drop's big pictures. Since R670 a
+            // drop's picture is a lamp or a pair walking to and fro, and one lamp lit once a bar, two places on, is no
+            // walk. A drop never does less than a groove: the groove's own pace (a lamp a beat in 3 of 4 draws at
+            // 55 %, every draw from 72 %, two beats a lamp for the rest) and the blink on every kick (below), from
+            // 55 % on the slider - graded in over 40-55 %, under 40 % as it was
+            r671Drop = tier == 2 && build == false && chance(qBound(0.0, (fNow - 0.40) / 0.15, 1.0));
+            if (r671Drop)
+            {
+                // (a walk brought up to a lamp a beat is marked: busy percussion - R359 - took the two beats a lamp
+                // it was to one, and does not take this one on to the eighths. Those stay the fast walk's own draw)
+                const int r671Was = mv.stepBeats;
+                mv.stepBeats = chance(qBound(0.0, 0.35 + 0.65 * wild / 0.60, 1.0)) ? 1 : 2;
+                mv.r671Up = r671Was > 1 && mv.stepBeats == 1;
+            }
         }
         else
         {
@@ -20756,6 +20940,10 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
             // they were already most of the way to every beat.
             mv.pulseOn = (tier == 1 || chance(wild * wild)) ? 0
                        : (chance(wild) ? pick({ 1, 2 }) : 3);
+            // TRACK_APP_STROBEDROP_R671: ... and the drop's lit lamp blinks on every kick, as the groove's does (no
+            // kick, no blink - R501; a clap on 2 and 4 has the row - R358's backbeat)
+            if (r671Drop)
+                mv.pulseOn = 0;
         }
         // RUNDE 338 (Tobias, after 10-02: "Strobe-lamperne var gode, men jeg
         // synes slet ikke der var nogle hurtige strob (igen ingen variation)").
@@ -20802,6 +20990,7 @@ TrackMove TrackEngine::drawMove(const QString &group, int tier, bool build, qrea
                 mv.subSteps = 2;
                 mv.pulse = 0.0;
                 mv.pulseOn = 0;
+                mv.r671Up = false;   // TRACK_APP_STROBEDROP_R671
             }
         }
         // the bar flash was a hit - and a hit was the whole bank at full
