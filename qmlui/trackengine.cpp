@@ -836,6 +836,28 @@ void TrackEngine::slotPulseTimer()
                 }
             }
         }
+        // TRACK_APP_BARAND_R672: ... and on the "and" of a beat where the bar's own stab or hat plays it (tick()
+        // read it around the beat: m_r672And is its strength) - R358's groups, once a beat, on the half beat; a
+        // frame that comes late into the last quarter lets it pass. R358's own hit on this frame keeps its strength
+        // where it is the stronger
+        if (m_r672And > 0 && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
+            && key != m_compositionBase && m_groups.value(key).strobes == false
+            && m_liveMove.value(key).subSteps <= 1 && m_r672AndSeen.value(key, 0) < 2)
+        {
+            const qreal r672Within = qreal(now - m_beatStartMs) / m_beatMs;
+            if (r672Within >= 0.5)
+            {
+                m_r672AndSeen.insert(key, 2);
+                if (r672Within < 0.75)
+                {
+                    qreal st = 0.55 + 0.45 * qreal(m_r672And) / 15.0;
+                    if (m_pulseStart.value(key, -1) == now)
+                        st = qMax(st, m_pulseStrength.value(key, 0.0));
+                    m_pulseStart.insert(key, now);
+                    m_pulseStrength.insert(key, st);
+                }
+            }
+        }
         // TRACK_APP_ANDANSWER_R671: the strobe lamps' answer - their one blink of this beat, on its "and" (tick()
         // chose the beat; a frame that comes late into the last fifth of the beat lets it pass)
         if (m_r671AnsBeat >= 0 && m_r671AnsBeat == m_lastBeat && m_r671AnsStart == m_beatStartMs
@@ -894,6 +916,34 @@ void TrackEngine::slotPulseTimer()
                     {
                         m_r669AndAt = now;
                         m_r669AndSt = st;
+                    }
+                }
+            }
+        }
+        // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth,
+        // tick() read it) - R461's groups and strength, and the drop's own kick pump lifts with it (r597Pulse). The
+        // note is a short one: this hit falls in a tenth of a beat (pulseFactor), so the light is down again for
+        // the kick it leads into. A frame that comes in the beat's last tenth lets it pass: the kick is next
+        if (m_r672Pick > 0 && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
+            && (key == m_compositionBase || smallWash(key)) && m_liveMove.value(key).subSteps <= 1
+            && m_r672PickSeen.value(key, 0) < 3)
+        {
+            const qreal r672Within = qreal(now - m_beatStartMs) / m_beatMs;
+            if (r672Within >= 0.75)
+            {
+                m_r672PickSeen.insert(key, 3);
+                if (r672Within < 0.90)
+                {
+                    qreal st = 0.55 + 0.25 * qMin(1.0, qreal(m_r672Pick) / 12.0);
+                    if (m_pulseStart.value(key, -1) == now)
+                        st = qMax(st, m_pulseStrength.value(key, 0.0));
+                    m_pulseStart.insert(key, now);
+                    m_pulseStrength.insert(key, st);
+                    m_r672PickHit.insert(key, now);
+                    if (key == m_compositionBase)
+                    {
+                        m_r672PickAt = now;
+                        m_r672PickSt = st;
                     }
                 }
             }
@@ -5201,6 +5251,58 @@ int TrackEngine::r597Hits(int from, int count) const
     return hits;
 }
 
+// TRACK_APP_BARAND_R672 (Tobias 12-18: one more round of "faa lyset til at foelge musikken bedre"). Measured on
+// R671, the 14 tracks whole and ten runs at 55-100 % (ana/hook.py, ana/hookans.py): a hit between the beats is the
+// BAR's figure. The hat on the "and" comes on every beat (62 % of the strong ones) and R358 / R656 / R671 play that
+// line; a stab, a clap or a chord on the "and" (the mids: 1899 against the hats' 2821 in the grooves and drops of the
+// 14 tracks) comes on every beat for 18 % only - on every other beat or on the same beat of every bar for the rest.
+// R358's slot hears the highs as an average over the last eight beats: the bar's own stab on the "and" was answered
+// on 16 % in a groove at 55-75 % (the laser bars, on stage for 81 of the 99, on 8 %) and on 0 % in a groove at 95 %.
+// r672Bars: the quarter (of a band: 0 the lows, 1 the mids, 2 the highs) is the bar's own where the same quarter
+// plays (line+) in three of the two bars either side of this beat, or in all of the next three (the figure's first
+// bar), or in all of the last three (its last).
+bool TrackEngine::r672Bars(int band, int beat, int quarter, int line) const
+{
+    auto on = [this, band, quarter, line](int b) {
+        const int v = band == 0 ? onsetLow(b, quarter) : (band == 1 ? onsetMid(b, quarter) : onsetHigh(b, quarter));
+        return v >= line ? 1 : 0;
+    };
+    const int back = on(beat - 4) + on(beat - 8);
+    const int ahead = on(beat + 4) + on(beat + 8);
+    return back + ahead >= 3 || (ahead == 2 && on(beat + 12) == 1) || (back == 2 && on(beat - 12) == 1);
+}
+
+// The "and" of this beat is played (its strength, the onset 0-15; 0: not): the mids or the highs hit it (6+), it
+// stands out of the sixteenths either side of it (half again over them: a running sixteenth line is no "and"), and
+// it is the bar's own (r672Bars) or a hit at the top of the track's own scale (12+, the track's 90th percentile).
+int TrackEngine::r672AndHit(int beat) const
+{
+    int best = 0;
+    for (int band = 1; band <= 2; band++)
+    {
+        const int v = band == 1 ? onsetMid(beat, 2) : onsetHigh(beat, 2);
+        const int e = band == 1 ? onsetMid(beat, 1) : onsetHigh(beat, 1);
+        const int a = band == 1 ? onsetMid(beat, 3) : onsetHigh(beat, 3);
+        if (v < 6 || 2 * v < 3 * qMax(e, a))
+            continue;
+        if (v >= 12 || r672Bars(band, beat, 2, 6))
+            best = qMax(best, v);
+    }
+    return best;
+}
+
+// TRACK_APP_PICKUP_R672: the bass's pick-up note - the last sixteenth before a kick where the bass plays it (6+,
+// stronger than its "and" and its first sixteenth: R461 / R669 have the "and") as the bar's own figure (r672Bars)
+// or at the top of the track's scale (12+). Its strength (0-15), 0: none. On 8 % of the groove and drop beats of the
+// 14 tracks (7 of them: Monalisa and Ease My Mind on a quarter of their beats), answered on 0-14 % on R671.
+int TrackEngine::r672Pickup(int beat) const
+{
+    const int v = onsetLow(beat, 3);
+    if (v < 6 || v <= onsetLow(beat, 2) || v <= onsetLow(beat, 1) || r501KickAt(beat + 1, false) == 0)
+        return 0;
+    return (v >= 12 || r672Bars(0, beat, 3, 6)) ? v : 0;
+}
+
 bool TrackEngine::r671AndPlays(int beat) const
 {
     // TRACK_APP_ANDANSWER_R671: the beat's own "and" plays - a hat, a clap or a note on the half beat (R597's line)
@@ -5594,6 +5696,11 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             if (m_r669AndAt > m_r597KickAt && now >= m_r669AndAt)
                 r669Out = qMax(r669Out, (1.0 - depth) + depth * r658Peak * qBound(0.0, m_r669AndSt, 1.0)
                                                          * std::exp(-qreal(now - m_r669AndAt) / r669Tau));
+            // TRACK_APP_PICKUP_R672: ... and the bass's pick-up note (the last sixteenth) - a short one, down again
+            // for the kick
+            if (m_r672PickAt > m_r597KickAt && now >= m_r672PickAt)
+                r669Out = qMax(r669Out, (1.0 - depth) + depth * r658Peak * qBound(0.0, m_r672PickSt, 1.0)
+                                                         * std::exp(-qreal(now - m_r672PickAt) / qMax(20.0, m_beatMs * 0.10)));
             return r669Out;
         }
         return 1.0;
@@ -6835,6 +6942,9 @@ void TrackEngine::clearMusicDark()
     m_r671Line = false;
     m_r671LineHold = 0;
     m_r671RowBeat = -1;
+    m_r672And = 0;                       // TRACK_APP_BARAND_R672
+    m_r672Pick = 0;                      // TRACK_APP_PICKUP_R672
+    m_r672PickAt = -1;
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -8179,6 +8289,11 @@ void TrackEngine::r670StrobeMove(const QString &key, TrackMove &mv, int tier, bo
         || (loose && (mv.pattern == ENGINE_PAT_CHASE || mv.pattern == ENGINE_PAT_SPARKLE)))
     {
         mv.width = qMin(2, qMax(1, mv.width));
+        // TRACK_APP_ROWTAIL_R672: ... and nothing behind it. The drop's contour un-bares a walk from the drop's
+        // fifth bar, and an un-bared one-way chase drags a tail lamp at 30 % (patternMask): the pair and the tail
+        // were three of the six lamps lit - 16 of 702 drop beats with the row on a one-way lamp a beat on R671,
+        // 55 of 527 in R672's own runs (the drops that drew the other walks)
+        mv.bare = true;
         return;
     }
     mv.pattern = ENGINE_PAT_PINGPONG;
@@ -17288,6 +17403,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_andBass = true;
         }
     }
+    // TRACK_APP_PICKUP_R672: ... and the bass's pick-up note into the next kick (the last sixteenth) - R461's gates
+    m_r672Pick = 0;
+    m_r672PickSeen.clear();
+    m_r672PickHit.clear();
+    if (m_onsetLow.isEmpty() == false && isBuild == false && isBreak == false && fader >= 0.45
+        && isCalm == false && still == false && m_mixing == false && preDrop == false)
+        m_r672Pick = r672Pickup(beat);
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): a break's melody pattern - the same
     // quarter hit (6+ in the mids) on 6 of the last 8 beats. The mids, not the
     // highs: the hats that stay when the kick goes gave half of all break beats.
@@ -17383,6 +17505,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
 
+    // TRACK_APP_BARAND_R672: the bar's own "and" - is this beat's half beat one the effects play (slotPulseTimer)?
+    // R358's sections (not a build, a break, the pre-drop, CALM, STILL, a mix), from R666's 55 %
+    m_r672And = 0;
+    m_r672AndSeen.clear();
+    if (m_onsetMid.isEmpty() == false && m_onsetHigh.isEmpty() == false && isBuild == false && isBreak == false
+        && fader >= 0.55 - 1e-9 && isCalm == false && still == false && m_mixing == false && preDrop == false)
+        m_r672And = r672AndHit(beat);
     // TRACK_APP_ANDANSWER_R671: is the track inside a steady line on the "and" - a hat or a stab on the half beat of
     // (nearly) every beat? The track is known ahead, so the line is read ahead. It STARTS on a beat whose "and"
     // plays, where it plays on 14 of the 16 beats from this one (3 of the first 4) and stands out of the sixteenths
@@ -20405,6 +20534,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_backbeat) ev << "backbeat";
         if (m_r671AnsBeat == beat) ev << "and-answer";   // TRACK_APP_ANDANSWER_R671
         else if (m_r671RestBeat == beat) ev << "and-rest";
+        if (m_r672And > 0 && ((m_grooveSlots & 4) == 0 || onsetHigh(beat, 2) < 4)) ev << "bar-and";   // TRACK_APP_BARAND_R672
+        if (m_r672Pick > 0) ev << "pickup";   // TRACK_APP_PICKUP_R672
         if (m_r657TurnBeat == beat && m_r575RedrawBeat == beat) ev << "turn-look";   // TRACK_APP_TURNS_R657 (R658: drawn)
         if (m_r670Said.isEmpty() == false) ev << m_r670Said;   // TRACK_APP_VOICES_R670
         if (m_r657ColourBeat == beat && changeColour) ev << "turn-colour";
@@ -21885,6 +22016,11 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             qreal tau = r647Fast ? qMax(20.0, 0.22 * qreal(r647Gap))
                       : pg.strobes ? qMax(20.0, m_beatMs * 0.09)
                                    : qMax(40.0, m_beatMs * 0.25);
+            // TRACK_APP_PICKUP_R672: the hit on the bass's pick-up note falls in a tenth of a beat - with the wash's own
+            // quarter the light still stood at 36-38 % of its top when the kick came (3 % on any other beat), and
+            // the kick's own jump was half of what it is
+            if (m_r672PickHit.contains(group) && m_pulseStart.value(group, -1) == m_r672PickHit.value(group))
+                tau = qMin(tau, qMax(20.0, m_beatMs * 0.10));
             // TRACK_APP_DEEPPUMP_R655: the moving heads beside another lamp type - the fall goes to about 1 %,
             // and every hit comes up (a soft kick is not a half room when the floor is nought)
             // TRACK_APP_FIXROUND_R658: where the drop's own kick pump runs for this group (R597: the base, its

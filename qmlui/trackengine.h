@@ -2243,6 +2243,19 @@ protected:
     int r671AndCount(int from, int count) const;
     bool r671AndStands(int from, int count) const;
     bool r671AndStays(int beat) const;
+    // TRACK_APP_BARAND_R672: the effects play the bar's own "and" - a stab or a hat on the half beat that the track
+    // repeats bar after bar (the mids or the highs, read around the beat; R358's slot is the highs' average)
+    int m_r672And = 0;                   // this beat's "and" is played: its strength (the onset, 0-15), 0 none
+    QHash<QString, int> m_r672AndSeen;   // ... the groups that have passed it this beat
+    bool r672Bars(int band, int beat, int quarter, int line) const;   // the quarter is the bar's own (0 low, 1 mid, 2 high)
+    int r672AndHit(int beat) const;
+    // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth)
+    int m_r672Pick = 0;                  // this beat has it: its strength (the onset, 0-15), 0 none
+    QHash<QString, int> m_r672PickSeen;  // ... the groups that have passed it this beat
+    QHash<QString, qint64> m_r672PickHit;   // ... and when each hit on it: that hit falls fast (pulseFactor)
+    qint64 m_r672PickAt = -1;            // the base's hit on it - for the drop's own kick pump (r597Pulse)
+    qreal m_r672PickSt = 0.0;            // ... and its strength
+    int r672Pickup(int beat) const;
     bool canOwnDimmers(const TrackFuncInfo &info, bool onBase) const;
     bool baseCovered() const;                // runde 260: another lit lamp group runs beside the base
     /** Does this function write a colour of its own? A chase that only moves
