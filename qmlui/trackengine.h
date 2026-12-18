@@ -2945,6 +2945,12 @@ private:
     QVector<quint8> m_audHigh;
     bool m_autoDark = false;
     bool m_hardStart = false;            // runde 356: this tick starts out of the dark
+    // TRACK_APP_KICKSTART_R673: a programme that starts on a kick starts without its fade-in
+    bool m_r673KickStart = false;        // this beat carries a kick in a groove, a drop or a build with a bottom
+    bool m_r673Mot = false;              // run() is starting a wash or a strobe group's programme (mot:)
+    QList<quint32> m_r673Hard;           // the programmes started so: their own fades are back from the next beat
+    int m_r673HardBeat = -1;             // ... the beat they started on
+    bool m_r673BuildDeep = false;        // TRACK_APP_BUILDKICK_R673: this build beat's base pumps the whole way down
     bool m_silenceDark = false;
     QTimer m_chopTimer;
     QVector<QPair<qint64, qint64> > m_chopPlan;

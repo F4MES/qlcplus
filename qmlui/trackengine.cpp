@@ -12909,6 +12909,19 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         return;
     }
     m_hardStart = m_autoDark;    // runde 356: the light is dark as this beat begins
+    // TRACK_APP_KICKSTART_R673: a programme started without its fade-in on an earlier beat (below) has its own
+    // fades back - the override is lifted, its later steps fade as they were drawn
+    if (m_r673Hard.isEmpty() == false && beat != m_r673HardBeat)
+    {
+        foreach (quint32 r673Fid, m_r673Hard)
+        {
+            Function *r673Fn = m_doc != nullptr ? m_doc->function(r673Fid) : nullptr;
+            if (r673Fn != nullptr && r673Fn->overrideFadeInSpeed() == 0)
+                r673Fn->setOverrideFadeInSpeed(Function::defaultSpeed());
+        }
+        m_r673Hard.clear();
+    }
+    m_r673KickStart = false;
     r493GenreBeat(bpm);          // R493_A2_G_BEAT: the track's genre profile, once per track
     m_curBeat = beat;            // runde 357
     lastTrackBeat(state, beat, secStart, bpm);      // R458_LAST_TRACK: armed, outro, or its end
@@ -18275,6 +18288,17 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             logSignal(m_r580Bottom ? QStringLiteral("sig:build-bottom") : QStringLiteral("sig:build-bottom-off"));
         m_r580Seen.clear();
     }
+    // TRACK_APP_KICKSTART_R673 (Tobias 12-18: "Hvad med kicks, bas osv.?"). Measured on R672 (23 runs, 55-100 %;
+    // ana/landing.py, ana/lookstart.py): against the same lamps' kicks 5-8 the wash heads' light on a section's FIRST
+    // kick was under half on 40 % of the grooves that start after a break (weak on 22 % more), 42 % of the grooves
+    // after a drop, 27 % of the drops after a break and 16 % of the drops after a groove - full again on the second
+    // or third. It is the programme: where a group's programme changes on a kick the heads miss that kick on 58-66 %
+    // and the strobe lamps on 79 %, where only the colour scene changes on 0-2 %. A programme starts with its steps'
+    // own fade-in (runde 356 took it away out of the dark, m_hardStart), and the kick's pulse is over before the fade
+    // is. On a beat with a kick, in a groove, a drop or a build with a bottom, a wash or a strobe group's programme
+    // starts without it (run() / startFunction()); from the next beat its own fades are back. Not CALM or STILL
+    m_r673KickStart = (isDrop || (isBreak == false && isBuild == false) || m_r580Bottom) && isCalm == false
+                      && still == false && r501KickAt(beat, false) == 1;
     if (hold == false && isCalm == false && preDrop == false && r534MusicBeat(beat, isBuild) == 0)
     {
         m_r534Empty++;
@@ -19483,7 +19507,20 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             {
                 // TRACK_APP_FIXROUND_R658: not under LAST TRACK, not a pulse that comes once a bar, not the kick wave's
                 // group (R507 draws the wave from the move's own depth), not while the melody lift runs (R597, 11)
-                const bool r658Off = isBreak || isCalm || isBuild || preDrop || darkGroups.contains(key)
+                // TRACK_APP_BUILDKICK_R673 (Tobias 12-18: "Hvad med kicks, bas osv.?"; 11-09: a build with a kick or
+                // bass follows them; 11-30: the heads go to 1 % "naar de ikke staar alene (hvis du kan regne det,
+                // ellers bare i drops og i groove)" - not alone is the rule, the sections were the fallback). Measured
+                // on R672: in a build with a kick at 55-75 % the wash heads jumped on 67 % of its kicks - their pump
+                // 30 % deep with the strobe lamps or the Minis beside them, 65 % beside the bars, against 96 % in the
+                // groove before it - and no lamp at all on 12 % (89 of 755). In a build with a bottom (R580: its kick
+                // or bass runs on) the base's pump goes the whole way down beside another lamp type, as in a groove;
+                // where the bottom leaves (the last bars) the build's own ramp as before. R667's gates
+                const bool r673Build = isBuild && m_r580Bottom && key == base && ambientBase(key) && mv.bare == false
+                                       && m_mixing == false && m_blackout == false && savedActive() == false
+                                       && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false;
+                if (key == base)
+                    m_r673BuildDeep = r673Build;
+                const bool r658Off = isBreak || isCalm || (isBuild && r673Build == false) || preDrop || darkGroups.contains(key)
                                   || m_lastStage != 0   // TRACK_APP_FIXROUND_R659: a once-a-bar pulse - see m_r658Gap
                                   || (m_r507WaveOn && key == m_r507WaveKey)
                                   || (m_r597Melody && key == m_compositionBase);
@@ -20579,6 +20616,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if ((m_fallFrom >= 0 && beat >= m_fallFrom && beat < m_fallFrom + m_fallLen) || m_fallAheadMul < 1.0) ev << "fall";
         if (m_musicDarkEvent.isEmpty() == false) ev << m_musicDarkEvent;   // runde 356
         if (m_hardStart && sectionChanged) ev << "land-hard";
+        if (m_r673HardBeat == beat && m_r673Hard.isEmpty() == false) ev << "kick-start";   // TRACK_APP_KICKSTART_R673
+        if (m_r673BuildDeep && isBuild && m_r655K.value(m_compositionBase, 0.0) > 0.0) ev << "build-deep";   // TRACK_APP_BUILDKICK_R673
         if (kickBack && m_kickBackLast == beat) ev << "kick-back-hit";   // runde 357
         if (landBurstNow()) ev << "strobe-land";
         m_logEvent = ev.join('+');
@@ -20586,6 +20625,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     logBeat(state, beat, level, energy, sectionEnergy);
     qualityBeat();
     m_hardStart = false;                 // runde 356: only this tick's own starts
+    m_r673KickStart = false;             // TRACK_APP_KICKSTART_R673
+    m_r673BuildDeep = false;             // TRACK_APP_BUILDKICK_R673
     m_report = QString("%1  |  %2%3  |  %4%5%6%7")
         .arg(moveNames.isEmpty() ? (silent ? tr("(silence)") : tr("(no groups)"))
                                  : moveNames.join(" + "))
@@ -26678,6 +26719,9 @@ static void followPace(Function *func, const QString &slot, int division, qreal 
 
 void TrackEngine::run(const QString &slot, quint32 fid, qreal level, int division, bool hard)
 {
+    // TRACK_APP_KICKSTART_R673: a wash or a strobe group's programme (startFunction reads it) - not the lasers
+    m_r673Mot = slot.startsWith(QStringLiteral("mot:")) && m_groups.value(slotGroup(slot)).lasers == false
+                && m_groups.value(slotGroup(slot)).patternDevice == false;
     if (fid == Function::invalidId())
     {
         stopSlot(slot, hard);
@@ -26939,7 +26983,10 @@ void TrackEngine::startFunction(Function *func, int division, bool glide)
     // nothing, and with the room black there is no old look under it to
     // carry the beat: in the harness every drop landed at a third and
     // reached full a beat late (93 of 255 on the landing, 218 on the next).
-    const uint fadeIn = m_hardStart ? 0
+    // TRACK_APP_KICKSTART_R673: ... and a programme that starts on a kick: its first step is there on the kick
+    // (never an aim or a figure - they glide). tick() lifts the override again from the next beat
+    const bool r673Hard = m_r673KickStart && m_r673Mot && glide == false && m_hardStart == false;
+    const uint fadeIn = (m_hardStart || r673Hard) ? 0
                       : (division > 0 && glide) ? paceDuration(func, division, m_beatMs)
                       : Function::defaultSpeed();
     if (division > 0)
@@ -26948,10 +26995,16 @@ void TrackEngine::startFunction(Function *func, int division, bool glide)
                     glide ? paceDuration(func, division, m_beatMs) : Function::defaultSpeed(),
                     paceDuration(func, division, m_beatMs),
                     inMs ? Function::Time : Function::Beats);
-    else if (m_hardStart)
+    else if (m_hardStart || r673Hard)
         func->start(m_doc->masterTimer(), FunctionParent::track(), 0, 0);
     else
         func->start(m_doc->masterTimer(), FunctionParent::track());
+    if (r673Hard)
+    {
+        if (m_r673Hard.contains(func->id()) == false)
+            m_r673Hard.append(func->id());
+        m_r673HardBeat = m_curBeat;
+    }
 }
 
 void TrackEngine::stopSlot(const QString &slot, bool hard)
