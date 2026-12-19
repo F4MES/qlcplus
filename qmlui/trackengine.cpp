@@ -18426,6 +18426,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     r507SafeHandover(castSet);           // R507_SAFE_HANDOVER_CALL: the outgoing laser type cut before anything lights
     bool anyPulse = !m_sequenceGroups.isEmpty() || m_r597Drop || m_r597Melody;   // TRACK_APP_MUSIC_R597
     bool moveHit = false;
+    bool r674Moved = false;              // TRACK_APP_GROOVEKICK_R674: log only a delivered pulse
     // runde 153: did a strobe group draw one of the show's chases this beat?
     // On the log so the trial can be measured instead of remembered.
     bool strobeChase = false;
@@ -19702,6 +19703,54 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 if (depth > 0.60 || r667Pump || (m_r655K.value(key, 0.0) > 0.5 && mv.pulseOn != 3))   // R659: not a once-a-bar pulse
                     strength = qMax(strength, 0.90);
             }
+            // TRACK_APP_GROOVEKICK_R674 (Tobias 12-19: follow the music at low ENERGY).
+            // In 522 normal bars on 14 tracks, 65 had kicks on 1 and 3 at least
+            // 51/255 apart. The stronger kick got the stronger pulse in 16 of 65
+            // on R673, 64 at 15% and 65 at 25% here (isolated timing and strength
+            // test, fixed 1+3 and 0.40 depth, no deep pump, not DMX).
+            // Only one bar needed a timing change. If the drawn 1 or 1+3 missed
+            // a kick, use the first definite kick in that same bar or half-bar.
+            // No pending state across seeks or loops. Regular four-on-the-floor
+            // keeps its rhythm. Leave deep pumps, special looks and his hand alone.
+            bool r674Shift = false;
+            // R670 takes the half-bar rhythm to every beat above half deep-pump
+            // mix. A once-a-bar pulse never joins that mix (R659).
+            const qreal r674Deep = mv.pulseOn == 1 ? m_r655K.value(key, 0.0) : 0.0;
+            if (key == base && (mv.pulseOn == 1 || mv.pulseOn == 3) && depth > 0.0 && depth <= 0.60
+                && fader < 0.55 && still == false && tier == 1 && isBuild == false && preDrop == false
+                && hold == false && isCalm == false && m_mixing == false && m_blackout == false
+                && m_lastStage == 0 && m_floorRound == false && m_hitReturning == false && m_hitZero == false
+                && m_r597Melody == false && m_r507WaveOn == false && mv.bare == false && ambientBase(key)
+                && r674Deep < 0.50 && m_flash == false && m_flashHeld.contains(key) == false
+                && m_padFlash.contains(key) == false && savedActive() == false
+                && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false
+                && silent == false && silenceNow == false && kick >= 0.20 && r501KickAt(beat, false) == 1)
+            {
+                const int anchor = beat - (mv.pulseOn == 3 ? beatInBar : beatInBar % 2);
+                if (pulseBeat == false && beat > anchor && r501KickAt(anchor, false) == 0 && r501KickAt(beat, true) == 1)
+                {
+                    r674Shift = true;
+                    for (int b = anchor; b < beat; ++b)
+                    {
+                        if (r501KickAt(b, true) == 1 || (fader >= R655_FROM - 1e-9 && r669StrongHit(b)))
+                            r674Shift = false;
+                    }
+                    pulseBeat = r674Shift;
+                }
+                // Give this beat's own attack a say alongside the smoothed kick.
+                // Only change the hit, never the floor or the faders. A displaced
+                // pulse starts gently and fades out before the upper range.
+                if (pulseBeat)
+                {
+                    const qreal rise = qBound(0.0, (fader - 0.03) / 0.27, 1.0);
+                    const qreal fade = qBound(0.0, (0.55 - fader) / 0.10, 1.0) * (1.0 - 2.0 * r674Deep);
+                    const qreal attack = 0.5 + 0.5 * (m_audKick.at(beat - 1) / 255.0);
+                    const qreal detail = (0.25 + 0.50 * rise) * (r674Shift ? 1.0 : fade);
+                    strength += (attack - strength) * detail;
+                    if (r674Shift)
+                        strength *= (0.40 + 0.45 * rise) * fade;
+                }
+            }
             // A fixture whose dimmer is a switch is driven by a square gate,
             // and a square gate stays SHUT until something re-opens it. On a
             // beat that carries no pulse - an off-beat, or one the analysis
@@ -19834,6 +19883,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             }
             if (depth > 0.0 && pulseBeat)
             {
+                if (r674Shift)
+                    r674Moved = true;
                 m_pulseStart.insert(key, m_clock.elapsed());
                 m_pulseStrength.insert(key, strength);
                 m_subStepSeen.insert(key, 0);
@@ -20618,6 +20669,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_hardStart && sectionChanged) ev << "land-hard";
         if (m_r673HardBeat == beat && m_r673Hard.isEmpty() == false) ev << "kick-start";   // TRACK_APP_KICKSTART_R673
         if (m_r673BuildDeep && isBuild && m_r655K.value(m_compositionBase, 0.0) > 0.0) ev << "build-deep";   // TRACK_APP_BUILDKICK_R673
+        if (r674Moved) ev << "groove-kick-shift";   // TRACK_APP_GROOVEKICK_R674
         if (kickBack && m_kickBackLast == beat) ev << "kick-back-hit";   // runde 357
         if (landBurstNow()) ev << "strobe-land";
         m_logEvent = ev.join('+');
