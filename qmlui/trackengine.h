@@ -300,6 +300,7 @@ struct TrackMove
     int formMask = 0;         // R488_DX_MASK_FIELD: a drop form's own picture (dropforms.inc.cpp), 0 none
     qreal drawnE = -1.0;      // the energy this move was drawn at (-1 = m_movesEnergy's) - runde 264
     bool r671Up = false;      // TRACK_APP_STROBEDROP_R671: a drop's strobe walk brought up to a lamp a beat (not kept in a saved look)
+    qreal sway = 0.0;        // R675: live soft halves/odd-even contrast, independent of pulse depth
 };
 
 /** A figure for a group of moving heads: a hidden EFX run RELATIVE to the
