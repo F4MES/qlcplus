@@ -17492,6 +17492,19 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (around >= 4 || (onsetLow(beat, 2) >= 9 && r669And(beat)))
                 m_andBass = true;
         }
+        // TRACK_APP_BARBASS_R676: a bass on the same "and" once a bar
+        // misses the four-in-eight rule. Use R672's bar and contrast tests
+        // from the drop line, with this beat's own kick and bass. Never
+        // fill a rest from neighbouring bars or crowd a later pickup.
+        if (!m_andBass && r675Auto && fader >= ENGINE_DROP_SHOW && !silenceNow
+            && !m_flash && m_flashHeld.isEmpty() && m_padFlash.isEmpty() && !r509PauseOn()
+            && r501KickAt(beat, false) == 1)
+        {
+            const int v = onsetLow(beat, 2);
+            if (v >= 6 && 2 * v >= 3 * qMax(onsetLow(beat, 1), onsetLow(beat, 3))
+                && r672Bars(0, beat, 2, 6))
+                m_andBass = true;
+        }
     }
     // TRACK_APP_PICKUP_R672: ... and the bass's pick-up note into the next kick (the last sixteenth) - R461's gates
     m_r672Pick = 0;
