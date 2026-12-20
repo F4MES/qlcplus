@@ -18715,6 +18715,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (r682Wash && !isIntro && !isOutro && !djLoopOn() && r680Base.hasDimmer
         && (isDrop || state == QStringLiteral("normal") || state == QStringLiteral("drive") || dropHidden))
     {
+        // A running wash figure has one beat to draw in and open on
+        // the next accent. Never borrow the first bar of a drop.
+        if (fader >= 0.55 && bpm >= 75 && bpm <= 160 && m_speed == 0
+            && !sectionChanged && !redraw && !faderJump && !m_hold && !m_autoFade && !m_mixGlide
+            && m_r493MelW <= 0.0 && m_r493MelWTo <= 0.0 && !positionHeld(m_compositionBase))
+            r683HeadReturn(beat, isDrop ? secStart + 4 : secStart, secEnd, fader);
+
         // Stay in this section even after a seek. Compare only definite
         // kicks, never a clap or the first beat of the following break.
         if (m_audPump.count() == m_audKick.count() && r501KickAt(beat, true) == 1)
@@ -41721,6 +41728,77 @@ static inline qreal r493A3Smooth(qreal u)
     return u * u * (3.0 - 2.0 * u);
 }
 
+// TRACK_APP_HEADRETURN_R683. Keep the existing EFX clock and trajectory.
+// Only shrink a settled figure, with the original reach on the next kick.
+// Budget the peak slope of both smoothsteps against R572's path estimate.
+static int r683Pull(int width, int height, int loops, int period, int ms, qreal fader, bool gap)
+{
+    if (width < 12 || height < 8 || period <= 0 || ms <= 0 || fader < 0.55)
+        return 0;
+    const qreal spare = 130.0 - 4000.0 * (width + height) * loops / period;
+    const qreal mix = qBound(0.0, (fader - 0.55) / 0.45, 1.0);
+    const int size = width + height;
+    const int budget = int(qMax(0.0, spare) * ms / 3000.0);
+    const int wanted = int(size * (gap ? 0.20 : 0.14) * (0.40 + 0.60 * mix));
+    return qMin(budget, qMin(wanted, gap ? 14 : 10));
+}
+
+void TrackEngine::r683HeadReturn(int beat, int start, int end, qreal fader)
+{
+    const QString &key = m_compositionBase;
+    if (!m_doc || !m_showOnNow || !m_r493EaseOn || !m_r493EaseGroups.contains(key)
+        || m_r493EfxRamp.contains(key) || beat < start || beat + 1 >= end
+        || m_sweepDrawn.value(key, beat) >= beat || !m_sweepShown.contains(key))
+        return;
+    // At most one accent in four beats. A returning kick takes priority
+    // over a rebound from a softer kick. Ties go to the earlier beat.
+    auto score = [&](int b) {
+        if (b < 2 || b <= start || b >= end || r501KickAt(b, true) != 1)
+            return 0;
+        const int low = onsetLow(b, 0);
+        const int prev = m_audKick.at(b - 2);
+        const int rise = int(m_audKick.at(b - 1)) - prev;
+        if (low < 6 || (prev >= 51 && (rise < 80 || low < 9)))
+            return 0;
+        return rise + 4 * low + (prev < 51 ? 320 : 0);
+    };
+    const int hit = beat + 1;
+    const int weight = score(hit);
+    if (!weight)
+        return;
+    for (int d = 1; d <= 3; ++d)
+        if (score(hit - d) >= weight || score(hit + d) > weight)
+            return;
+
+    const quint32 fid = m_sweepFunc.value(key, Function::invalidId());
+    if (fid == Function::invalidId() || m_active.value(QStringLiteral("efx:") + key, Function::invalidId()) != fid)
+        return;
+    EFX *efx = qobject_cast<EFX *>(m_doc->function(fid));
+    const TrackSweep &sw = m_sweepShown.value(key);
+    if (!efx || !efx->isRunning() || efx->stopped() || sw.shape < 0 || sw.spread == 2
+        || sw.shape == int(EFX::Line2) || sw.shape == int(EFX::SquareTrue) || sw.shape == int(EFX::SquareChoppy)
+        || efx->runOrder() != Function::Loop || !(sw == m_sweep.value(key)))
+        return;
+    foreach (quint32 id, m_r493EaseGroups.value(key))
+        if (m_r493Yield.contains(id))
+            return;
+
+    R493EfxRamp r;
+    r.t0 = m_beatStartMs;
+    r.ms = int(m_beatMs) - 20;  // leave a timer tick to settle
+    r.w1 = int(efx->width());
+    r.h1 = int(efx->height());
+    const int loops = sw.shape == int(EFX::Lissajous) ? qMax(1, qMax(sw.fx, sw.fy)) : 1;
+    const int pull = r683Pull(r.w1, r.h1, loops, int(efx->duration()), r.ms, fader, m_audKick.at(beat - 1) < 51);
+    if (pull < 3)
+        return;
+    const int pan = int(qRound(qreal(pull) * r.w1 / (r.w1 + r.h1)));
+    r.w0 = r.w1 - pan;
+    r.h0 = r.h1 - (pull - pan);
+    r.returnOnKick = true;
+    m_r493EfxRamp.insert(key, r);
+}
+
 void TrackEngine::r493EnsureEase()
 {
     if (m_doc == nullptr)
@@ -41974,8 +42052,21 @@ void TrackEngine::r493EaseTick()
             }
             else
             {
+                // On manual takeover, ease back from the actual size.
+                // Never finish the inward leg after the operator takes over.
+                if (rit->returnOnKick && (!m_fullAuto || m_hold || lightsOut() || savedActive()
+                    || positionHeld(key) || m_mixing || m_flash || !m_padFlash.isEmpty() || !m_flashHeld.isEmpty()))
+                {
+                    rit->returnOnKick = false;
+                    rit->w0 = int(efx->width());
+                    rit->h0 = int(efx->height());
+                    rit->ms = qMax(100, rit->ms / 2);
+                    rit->t0 = now;
+                }
                 const qreal u = rit->ms > 0 ? qreal(now - rit->t0) / qreal(rit->ms) : 1.0;
-                const qreal s = r493A3Smooth(u);
+                // Ordinary starts and fader changes are one-way. Only
+                // R683 starts and ends at the full, already limited size.
+                const qreal s = r493A3Smooth(rit->returnOnKick ? qAbs(2.0 * u - 1.0) : u);
                 const int w = u >= 1.0 ? rit->w1 : int(qRound(rit->w0 + (rit->w1 - rit->w0) * s));
                 const int h = u >= 1.0 ? rit->h1 : int(qRound(rit->h0 + (rit->h1 - rit->h0) * s));
                 if (int(efx->width()) != w)

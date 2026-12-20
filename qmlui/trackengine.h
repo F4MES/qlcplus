@@ -3225,7 +3225,13 @@ public:
         bool on = false;                  // the layer holds the head
         bool easing = false;              // a step is being shaped
     };
-    struct R493EfxRamp { int w0 = 0, h0 = 0, w1 = 0, h1 = 0; qint64 t0 = 0; int ms = 0; };
+    struct R493EfxRamp {
+        int w0 = 0, h0 = 0, w1 = 0, h1 = 0;
+        qint64 t0 = 0;
+        int ms = 0;
+        bool returnOnKick = false;
+    };
+    void r683HeadReturn(int beat, int start, int end, qreal fader);
     struct R493EaseClock { quint32 chaser = 0xFFFFFFFFu; int index = -1; qint64 t0 = 0; qint64 lastPoll = -1; bool known = false; bool layered = false; };
     QMap<QString, R493EaseClock> m_r493EaseClock;     // head group -> its figure step's own clock
     QMap<quint32, R493EaseHead> m_r493Ease;            // wash head (fixture id) -> its layer
