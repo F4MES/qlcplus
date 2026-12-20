@@ -4948,6 +4948,95 @@ void TrackEngine::r651Section(int secStart, int secEnd)
         logSignal(QStringLiteral("sig:break-hits:%1:%2@%3").arg(hits).arg(big).arg(secStart));
 }
 
+// TRACK_APP_BREAKRIFF_R678: keep Positive's quiet-break map exactly as
+// drawn. Elsewhere the local average in R651 can hide the very notes that
+// repeat. Look for a short rise AND fall in the mids (BLT's stabMid), with
+// a distinct attack. Only the single-lamp stab gets these extra notes.
+void TrackEngine::r678BreakRiff(int secStart, int secEnd)
+{
+    if (m_r536Active)
+        return;
+    m_r536Map.clear();  // discard a lone R536 seed that never qualified
+    const int n = int(m_audLevel.count());
+    if (n == 0 || m_r493StabMid.count() != n || m_audKick.count() != n
+        || m_audMid.count() != n || m_audHigh.count() != n || m_onsetLow.count() != n
+        || m_onsetMid.count() != n || m_onsetHigh.count() != n)
+        return;
+    const int a = qBound(1, secStart, n);
+    const int e = qBound(a + 1, secEnd > secStart ? secEnd : a + 64, n + 1);
+    const auto sung = [this](int b) {
+        return m_audMid.at(b - 1) >= 0.55 * 255.0 && m_audKick.at(b - 1) < R618_KICK
+               && m_audHigh.at(b - 1) < 128 && m_audLevel.at(b - 1) >= 0.15 * 255.0;
+    };
+    int voices = 0, kicks = 0;
+    for (int b = a; b < e; ++b)
+    {
+        if (sung(b))
+            ++voices;
+        if (m_audKick.at(b - 1) >= R618_KICK)
+            ++kicks;
+    }
+    if (voices > R536_VOCAL_MAX * (e - a) || 4 * kicks > e - a)
+        return;
+
+    // At least three beats in a two-bar radius. Follow the recurring
+    // subdivision, allowing a top-decile stab to vary the phrase.
+    QHash<int, int> notes;
+    for (int b = a + R618_SKIP; b < e; ++b)
+    {
+        if (sung(b) || m_audKick.at(b - 1) >= R618_KICK)
+            continue;
+        int bits = 0;
+        for (int q = 0; q < 4; ++q)
+        {
+            const int mid = onsetMid(b, q), high = onsetHigh(b, q);
+            if (stabMid(b, q) >= 8 && mid >= 7 && mid + high >= 12 && mid > onsetLow(b, q))
+                bits |= 1 << q;
+        }
+        if (bits)
+            notes.insert(b, bits);
+    }
+    const auto occupied = [this](int b) {
+        return m_r651Map.value(b, 0) | m_r618Kick.value(b, 0);
+    };
+    for (int b = a + R618_SKIP; b < e; ++b)
+    {
+        if (!notes.contains(b))
+            continue;
+        int beats = 0, repeat = 0;
+        for (int p = qMax(a, b - 8); p <= qMin(e - 1, b + 8); ++p)
+        {
+            if (!notes.contains(p))
+                continue;
+            ++beats;
+            const int d = qAbs(b - p);
+            if (d == 1 || d == 2 || d == 4 || d == 8)
+                repeat |= notes.value(p, 0);
+        }
+        if (beats < 3)
+            continue;
+        // Keep half a beat clear of other hits, even across a beat line.
+        // Never displace a kick or a full-row accent from R651.
+        const int taken = occupied(b);
+        int skip = taken | (taken << 1) | (taken >> 1)
+                 | ((occupied(b - 1) | m_r536Map.value(b - 1, 0)) >> 3)
+                 | ((occupied(b + 1) & 1) << 3);
+        int bits = 0;
+        for (int q = 0; q < 4; ++q)
+        {
+            const int bit = 1 << q;
+            if ((notes.value(b, 0) & bit) && !(skip & bit)
+                && ((repeat & bit) || stabMid(b, q) >= 12))
+            {
+                bits |= bit;
+                skip |= bit << 1;
+            }
+        }
+        if (bits)
+            m_r536Map.insert(b, bits);
+    }
+}
+
 void TrackEngine::r651Fire(qint64 now)
 {
     // this frame's hit, if a quarter with one has just begun (none late)
@@ -15313,7 +15402,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r533BaseOutNow = false;        // his hit landed later in a drop that had the base out (a DARK's owed kick)
     // R536_DECIDE: a quiet break's stabs, measured on its first beat (and again when the switch moves); the
     // strobes join the break outside the budget only where it has them, from 80 % on the slider
-    if (sectionChanged || secStart != m_r536For)
+    const bool r678Refresh = sectionChanged || secStart != m_r536For;
+    if (r678Refresh)
     {
         m_r536For = secStart;
         if (isBreak && breakStabs())
@@ -15348,6 +15438,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_r651BigQ.clear();
         }
     }
+    if (r678Refresh && isBreak && breakStabs())
+        r678BreakRiff(secStart, secEnd);
     m_r651BreakHigh = isBreak && m_faderReal >= R651_FADER - 1e-9 && hold == false && isCalm == false && still == false;
     {
         const bool was = m_r651Live;
@@ -15380,7 +15472,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                  && landBurstNow() == false && dropBar >= 2 && hold == false && isCalm == false && still == false
                  && m_mixing == false && m_blackout == false && m_flash == false && m_r536Key.isEmpty() == false
                  && m_groupOff.contains(m_r536Key) == false;
-    const bool r536Want = m_lastStage == 0 && m_r536Active && isBreak && breakStabs()   // TRACK_APP_FIXROUND_R658
+    // R678: an additional riff only takes the row on its own beats. Keep
+    // R651 live for the heads, the bars and the other break accents.
+    const bool r678Note = !m_r536Active && m_r536Map.contains(beat) && !preDrop && !m_mixing
+                       && !savedActive() && !m_flash && !m_flashHeld.contains(m_r536Key)
+                       && !m_padFlash.contains(m_r536Key) && !r509PauseOn()
+                       && !(m_forceOn && (beat >= m_forceFrom || state == m_forceSection));
+    const bool r536Want = m_lastStage == 0 && (m_r536Active || r678Note) && isBreak && breakStabs()   // TRACK_APP_FIXROUND_R658
                        && m_faderReal >= (m_r536Silent ? R536_SILENT_FADER : R536_FADER) - 1e-9   // TRACK_APP_STABSILENT_R616
                        && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key) && m_groupOff.contains(m_r536Key) == false
                        && hold == false && isCalm == false && still == false && (m_mixing == false || r646MixQuietIn())   // R646
@@ -17518,6 +17616,44 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (m_onsetLow.isEmpty() == false && isBuild == false && isBreak == false && r675Bass
         && isCalm == false && still == false && m_mixing == false && preDrop == false)
         m_r672Pick = r672Pickup(beat);
+    // TRACK_APP_BASSPHRASE_R678: a bass figure every two or four bars
+    // can miss both the eight-beat window and the one-bar test. Require
+    // four consecutive plays at that spacing, including this beat. Only
+    // fill an empty response, never put a second note beside an existing one.
+    if (r675Auto && fader >= ENGINE_DROP_SHOW && !preDrop && !silenceNow
+        && !m_flash && m_flashHeld.isEmpty() && m_padFlash.isEmpty() && !r509PauseOn()
+        && m_r672Pick == 0 && !m_onsetLow.isEmpty() && r501KickAt(beat, false) == 1)
+    {
+        const int half = onsetLow(beat, 2);
+        const int last = onsetLow(beat, 3);
+        const int q = half > last ? 2 : 3;
+        const int v = qMax(half, last);
+        if (!(m_andBass && half >= 5) && v >= 6
+            && 2 * v >= 3 * qMax(onsetLow(beat, 1), qMin(half, last))
+            && (q == 2 || r501KickAt(beat + 1, false) == 1))
+        {
+            auto plays = [this, q](int b) {
+                const int hit = onsetLow(b, q);
+                return hit >= 6 && hit > qMax(onsetLow(b, 1), onsetLow(b, q == 2 ? 3 : 2));
+            };
+            for (int step = 8; step <= 16; step *= 2)
+            {
+                int count = 1;
+                for (int b = beat - step; count < 4 && plays(b); b -= step)
+                    ++count;
+                for (int b = beat + step; count < 4 && plays(b); b += step)
+                    ++count;
+                if (count == 4)
+                {
+                    if (q == 2)
+                        m_andBass = true;
+                    else
+                        m_r672Pick = v;
+                    break;
+                }
+            }
+        }
+    }
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): a break's melody pattern - the same
     // quarter hit (6+ in the mids) on 6 of the last 8 beats. The mids, not the
     // highs: the hats that stay when the kick goes gave half of all break beats.
@@ -20746,6 +20882,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_hatsOut) ev << "hats-out";
         if (closing < 1.0) ev << "closing";
         if (m_kickGone >= 4 && isBreak == false) ev << "kick-gone";
+        if (m_r536Live && m_r618StabsOk && r678Note)
+            ev << "break-riff";
         if (m_r536Live && m_r618StabsOk && m_r536Map.contains(beat))   // R536_EV: this beat's break stabs (bits 0-3)
             ev << QString("stab%1").arg(m_r536Map.value(beat));
         if (m_r653FiredBeat == beat)     // TRACK_APP_DROPHITS_R653: a burst that starts on one of the drop's hits

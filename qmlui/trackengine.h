@@ -1333,6 +1333,7 @@ public:
     void setBreakStabs(bool on);
     QString r536StrobeKey() const;
     void r536Section(int secStart, int secEnd);
+    void r678BreakRiff(int secStart, int secEnd);
     bool r536Owns(const QString &key) const { return m_r536Live && key == m_r536Key && heldFull(key) == false; }   // TRACK_APP_FIX_R574
     qreal r536PartOut(const QString &group, int index) const;
     bool r536StabFrame(qint64 now);
