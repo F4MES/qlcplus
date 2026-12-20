@@ -2251,6 +2251,7 @@ protected:
     QHash<QString, int> m_r672AndSeen;   // ... the groups that have passed it this beat
     bool r672Bars(int band, int beat, int quarter, int line) const;   // the quarter is the bar's own (0 low, 1 mid, 2 high)
     int r672AndHit(int beat) const;
+    int m_r680Early = 0;                 // repeated bass on the second sixteenth, main wash only
     // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth)
     int m_r672Pick = 0;                  // this beat has it: its strength (the onset, 0-15), 0 none
     QHash<QString, int> m_r672PickSeen;  // ... the groups that have passed it this beat
@@ -3126,7 +3127,7 @@ public:
                         const QVariantList &stabMid);   // TrackManager: the track event's r493 fields
     int stabMid(int beat, int quarter) const;          // 0-15, or -1 without data
     void r493GrooveBeat(int beat, int secStart, qreal fader, bool isDrop, bool isBuild, bool isBreak,
-                        bool isCalm, bool hold, bool still, bool preDrop, bool landing);
+                        bool isCalm, bool hold, bool still, bool preDrop, bool landing, int riffEnd = 0);
     qreal r493SwingDelay(int subSteps, qreal depth) const;
     qreal r493SwingWithin(const QString &key, const TrackMove &mv, qreal within) const;
     bool r493StabWanted() const;

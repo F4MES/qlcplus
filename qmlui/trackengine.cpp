@@ -4406,6 +4406,7 @@ void TrackEngine::setTrackOnsets(const QVariantList &onsetLow, const QVariantLis
     // R461_ONSETS (Tobias 10-15, ideas 2 + 3): beat for beat with the waveform, or not at all
     m_onsetLow.clear();
     m_onsetMid.clear();
+    m_r680Early = 0;
     m_andBass = false;
     m_pluckSlots = 0;
     if (m_audLevel.isEmpty() == false && onsetLow.count() == m_audLevel.count())
@@ -5739,6 +5740,36 @@ static qreal r675Answer(qreal pulse, qreal depth, qreal peak, qreal fader,
     return pulse + mix * qMax(0.0, 1.0 - depth + depth * peak * answer - pulse);
 }
 
+// TRACK_APP_RIFFSTART_R680. Read a repeated figure in both directions,
+// including its first and last occurrence. The current note must exist,
+// as must two more at the same spacing, all inside this section.
+template<class Plays>
+static bool r680Figure(int beat, int start, int end, const Plays &plays)
+{
+    auto hit = [&](int b) { return b >= start && b < end && plays(b); };
+    if (!hit(beat))
+        return false;
+    for (int d = 1; d <= 16; d *= 2)
+    {
+        const bool left = hit(beat - d);
+        const bool right = hit(beat + d);
+        if ((left && right) || (left && hit(beat - 2 * d)) || (right && hit(beat + 2 * d)))
+            return true;
+    }
+    return false;
+}
+
+// TRACK_APP_EARLYBASS_R680. A separate shoulder on a decaying wash
+// kick, not a pump restart. Back to the original curve by the offbeat.
+static qreal r680Shoulder(qreal pulse, qreal depth, qreal peak, int note, qreal within)
+{
+    if (note < 6 || within <= 0.25 || within >= 0.50)
+        return pulse;
+    const qreal mix = within < 0.30 ? (within - 0.25) / 0.05 : (0.50 - within) / 0.20;
+    const qreal level = 0.55 + 0.20 * qMin(1.0, note / 12.0);
+    return pulse + qBound(0.0, mix, 1.0) * qMax(0.0, 1.0 - depth + depth * peak * level - pulse);
+}
+
 qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
 {
     // TRACK_APP_MUSIC_R597: this frame's factor for one group - 1.0 where no layer is the group's
@@ -5823,6 +5854,10 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             if (m_r672PickAt > m_r597KickAt && now >= m_r672PickAt)
                 r669Out = qMax(r669Out, (1.0 - depth) + depth * r658Peak * qBound(0.0, m_r672PickSt, 1.0)
                                                          * std::exp(-qreal(now - m_r672PickAt) / qMax(20.0, m_beatMs * 0.10)));
+            if (m_r680Early && !g.lasers && !g.patternDevice && !g.strobes
+                && m_r597KickAt == m_r597BeatAt && m_liveMove.value(group).subSteps <= 1)
+                r669Out = r680Shoulder(r669Out, depth, r658Peak, m_r680Early,
+                                       qreal(now - m_beatStartMs) / m_beatMs);
             return r669Out;
         }
         return 1.0;
@@ -7065,6 +7100,7 @@ void TrackEngine::clearMusicDark()
     m_r671LineHold = 0;
     m_r671RowBeat = -1;
     m_r672And = 0;                       // TRACK_APP_BARAND_R672
+    m_r680Early = 0;
     m_r672Pick = 0;                      // TRACK_APP_PICKUP_R672
     m_r672PickAt = -1;
     m_pumpNow = -1.0;                    // runde 359
@@ -17619,6 +17655,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // R461_AND_BASS (Tobias 10-15, idea 2): the bass on the "and" - its onset on the
     // half beat a real one (5+) and the strongest between the beats, on 4 of the
     // last 8 groove beats. In a groove or a drop only (the groove rule's own gates).
+    m_r680Early = 0;
     m_andBass = false;
     m_andSeen.clear();
     if (m_onsetLow.isEmpty() == false && isBuild == false && isBreak == false && r675Bass
@@ -18641,7 +18678,27 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     }
     // R493_A1_TICK (runde 493, A1): this beat's swing and chord stabs (r493_groove.inc.cpp) - ends
     // a running stab blink before the beat's colour is drawn
-    r493GrooveBeat(beat, secStart, fader, isDrop, isBuild, isBreak, isCalm, hold, still, preDrop, landing);
+    const TrackGroup &r680Base = m_groups.value(m_compositionBase);
+    const bool r680Live = r679Live && !landing && !m_labActive && !m_startScene && !lightsOut()
+        && m_r493DiscoPhase == 0 && !m_r597Melody && !m_vocalNow && !m_dropVocal
+        && fader >= 0.45 && r680Base.heads && !r680Base.lasers && !r680Base.patternDevice
+        && !r680Base.strobes && !m_groupOff.contains(m_compositionBase)
+        && !darkGroups.contains(m_compositionBase);
+    if (r680Live && m_r672Pick == 0)
+    {
+        // Only a distinct bass attack after the kick. Ignore a weak tail
+        // under half of the downbeat and leave both later slots clear.
+        auto early = [this](int b) {
+            const int v = onsetLow(b, 1);
+            const int rest = qMax(onsetLow(b, 2), onsetLow(b, 3));
+            return v >= 6 && 2 * v >= onsetLow(b, 0) && rest < 5
+                && 2 * v >= 3 * rest && r501KickAt(b, false) == 1;
+        };
+        if (r680Figure(beat, secStart, secEnd, early))
+            m_r680Early = onsetLow(beat, 1);
+    }
+    r493GrooveBeat(beat, secStart, fader, isDrop, isBuild, isBreak, isCalm, hold, still, preDrop, landing,
+                   r680Live ? secEnd : 0);
     // r162: an occasional three-group conversation within the chosen cast.
     // Only intensity is shaped: no extra fixtures, colour or laser aiming.
     // Runde 262: and not in the bar before a drop - that bar pulls the cast IN
@@ -21039,6 +21096,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_r671AnsBeat == beat) ev << "and-answer";   // TRACK_APP_ANDANSWER_R671
         else if (m_r671RestBeat == beat) ev << "and-rest";
         if (m_r672And > 0 && ((m_grooveSlots & 4) == 0 || onsetHigh(beat, 2) < 4)) ev << "bar-and";   // TRACK_APP_BARAND_R672
+        if (m_r680Early > 0) ev << "early-bass";
         if (m_r672Pick > 0) ev << "pickup";   // TRACK_APP_PICKUP_R672
         if (m_r657TurnBeat == beat && m_r575RedrawBeat == beat) ev << "turn-look";   // TRACK_APP_TURNS_R657 (R658: drawn)
         if (m_r670Said.isEmpty() == false) ev << m_r670Said;   // TRACK_APP_VOICES_R670
@@ -22558,6 +22616,14 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                 && (group == m_compositionBase || smallWash(group)) && m_liveMove.value(group).subSteps <= 1)
                 pulsed = r675Answer(pulsed, depth, 1.0, m_faderNow, qreal(now - m_beatStartMs) / m_beatMs,
                                     m_andBass ? onsetLow(m_lastBeat, 2) : 0, m_r672Pick, tau / m_beatMs);
+            // The drop's own kick pump above uses its own wave and depth.
+            // Otherwise follow only a hit the main wash actually played.
+            if (m_r680Early && !r658Wash && pg.heads && !pg.lasers && !pg.strobes
+                && group == m_compositionBase && m_beatMs > 0.0
+                && m_pulseStart.value(group, -1) >= m_beatStartMs && m_liveMove.value(group).subSteps <= 1
+                && !m_flashHeld.contains(group) && !m_padFlash.contains(group))
+                pulsed = r680Shoulder(pulsed, depth, strength, m_r680Early,
+                                      qreal(now - m_beatStartMs) / m_beatMs);
             // R506_HOLD_RISE: a beat with no hit under music as loud holds the light up - it opens
             // to full over half a beat from where the last hit left it (no step, no new blink)
             if (m_r506HoldStart.contains(group) && pg.strobes == false && m_beatMs > 0.0)
@@ -25810,6 +25876,7 @@ void TrackEngine::release()
     m_forceNext = false;
     nextForget();                // R483_NEXT_RELEASE: the looks NEXT threw away go with the show
     m_nextSkipped.clear();       // R487_B4_SKIP_RESET: and its look-skip line (else on the next SHOW ON)
+    m_r680Early = 0;
     m_andBass = false;           // R463_PLUCK_RESET
     m_pluckSlots = 0;
     // the opening picture goes with everything else - and its tile with it:
@@ -26208,6 +26275,7 @@ void TrackEngine::idle()
     }
     m_sequenceGroups.clear();
     m_restUntil = -1;
+    m_r680Early = 0;
     m_andBass = false;                   // R463_PLUCK_RESET
     m_pluckSlots = 0;
     if (m_doc == nullptr)
@@ -28051,6 +28119,7 @@ void TrackEngine::stopAll()
     m_r653At = -1;
     m_pulseTimer.stop();
     stopEcho();
+    m_r680Early = 0;
     m_andBass = false;           // R463_PLUCK_RESET
     m_pluckSlots = 0;
     m_flash = false;
@@ -40375,7 +40444,7 @@ int TrackEngine::stabMid(int beat, int quarter) const
 
 void TrackEngine::r493GrooveBeat(int beat, int secStart, qreal fader, bool isDrop, bool isBuild,
                                  bool isBreak, bool isCalm, bool hold, bool still, bool preDrop,
-                                 bool landing)
+                                 bool landing, int riffEnd)
 {
     // a blink never crosses a beat line: the beat's own colour is drawn after this
     r493StabEnd();
@@ -40450,15 +40519,52 @@ void TrackEngine::r493GrooveBeat(int beat, int secStart, qreal fader, bool isDro
             }
         }
     }
+    int riffQ = 0;
     if (passage < 3)
-        return;
+    {
+        // R680: the old trailing window missed the start of a riff and
+        // chords once a bar. Add only its strongest verified offbeat.
+        // Keep all the colour ownership and blink timing checks below.
+        if (riffEnd <= beat)
+            return;
+        auto clearChord = [&](int b, int q) {
+            const int mid = onsetMid(b, q);
+            return stabAt(b, q) >= 8 && mid >= 7 && mid > onsetLow(b, q)
+                && mid + onsetHigh(b, q) >= 11;
+        };
+        int best = 0;
+        for (int q = 1; q < 4; ++q)
+        {
+            auto chord = [&](int b) { return clearChord(b, q); };
+            const int value = stabAt(beat, q);
+            if (value <= best || !chord(beat))
+                continue;
+            // A varied opening can alternate offbeats. Require two other
+            // distinct beats in the next seven and a return to this slot.
+            int upcoming = 0;
+            bool returns = false;
+            for (int b = beat + 1; b < riffEnd && b <= beat + 7; ++b)
+            {
+                if (clearChord(b, 1) || clearChord(b, 2) || clearChord(b, 3))
+                    ++upcoming;
+                returns = returns || chord(b);
+            }
+            if ((returns && upcoming >= 2) || r680Figure(beat, secStart, riffEnd, chord))
+            {
+                riffQ = q;
+                best = value;
+            }
+        }
+        if (!riffQ)
+            return;
+    }
     // this beat's: the strongest first, never two closer than half a beat
     int order[3] = { 1, 2, 3 };
     std::sort(order, order + 3, [&](int a, int b) { return stabAt(beat, a) > stabAt(beat, b); });
     int mask = 0;
     for (int q : order)
     {
-        if (stabAt(beat, q) <= 0)
+        if ((riffQ && q != riffQ) || stabAt(beat, q) <= 0)
             continue;
         bool room = true;
         for (int o = 1; o < 4; o++)
