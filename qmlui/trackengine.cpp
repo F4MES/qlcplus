@@ -5629,19 +5629,24 @@ static qreal r675Answer(qreal pulse, qreal depth, qreal peak, qreal fader,
     if (fader <= 0.25 || fader >= 0.45 || within < 0.50 || within >= 1.0)
         return pulse;
     const qreal mix = (fader - 0.25) / 0.20;
-    const qreal rise = 0.12 * (1.0 - mix);
+    // TRACK_APP_BASSATTACK_R677: the short pickup was already decaying
+    // while it rose. At 30% ENERGY its peak came down to ~40% of the
+    // intended note even before the fader mix. Give both bass notes a
+    // shorter rounded attack, then catch up with the original decay by
+    // 0.15 beats. Leave the last tenth before the next note/kick intact.
+    const qreal rise = 0.06 * (1.0 - mix);
+    auto bassNote = [rise](int hit, qreal t, qreal tau) {
+        const qreal strength = 0.55 + 0.25 * qMin(1.0, hit / 12.0);
+        if (t < rise)
+            return strength * (t / rise);
+        const qreal age = t < 0.15 ? (t - rise) * 0.15 / (0.15 - rise) : t;
+        return strength * std::exp(-age / tau);
+    };
     qreal answer = 0.0;
     if (offbeat >= 5)
-    {
-        const qreal t = within - 0.50;
-        answer = (0.55 + 0.25 * qMin(1.0, offbeat / 12.0)) * qMin(1.0, t / rise) * std::exp(-t / decay);
-    }
+        answer = bassNote(offbeat, within - 0.50, decay);
     if (pickup >= 6 && within >= 0.75)
-    {
-        const qreal t = within - 0.75;
-        const qreal note = (0.55 + 0.25 * qMin(1.0, pickup / 12.0)) * qMin(1.0, t / rise) * std::exp(-t / 0.10);
-        answer = qMax(answer, note);
-    }
+        answer = qMax(answer, bassNote(pickup, within - 0.75, 0.10));
     return pulse + mix * qMax(0.0, 1.0 - depth + depth * peak * answer - pulse);
 }
 
