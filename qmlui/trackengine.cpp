@@ -40555,6 +40555,50 @@ void TrackEngine::r493GrooveBeat(int beat, int secStart, qreal fader, bool isDro
                 best = value;
             }
         }
+        // TRACK_APP_RIFFANSWER_R681. Only fill an unanswered beat. R680
+        // can see the start of a varied phrase and the trailing window
+        // sees its end, but the middle chord has only one neighbour on
+        // each side. Require three distinct beats in eight, with this
+        // offbeat repeated, or three plays in four cycles with one rest.
+        if (!riffQ)
+        {
+            auto anyChord = [&](int b) {
+                return clearChord(b, 1) || clearChord(b, 2) || clearChord(b, 3);
+            };
+            auto answer = [&](int q) {
+                for (int l = beat - 1; l >= secStart && l >= beat - 6; --l)
+                {
+                    if (!anyChord(l))
+                        continue;
+                    for (int r = beat + 1; r < riffEnd && r <= l + 7; ++r)
+                        if (anyChord(r) && (clearChord(l, q) || clearChord(r, q)))
+                            return true;
+                }
+                for (int step = 2; step <= 16; step *= 2)
+                {
+                    auto plays = [&](int offset) {
+                        const int b = beat + offset * step;
+                        return b >= secStart && b < riffEnd && clearChord(b, q);
+                    };
+                    // Three consecutive plays already passed r680Figure.
+                    // The two outer notes are three cycles apart.
+                    if ((plays(-3) && (plays(-2) || plays(-1)))
+                        || (plays(-2) && plays(1)) || (plays(-1) && plays(2))
+                        || (plays(3) && (plays(1) || plays(2))))
+                        return true;
+                }
+                return false;
+            };
+            for (int q = 1; q < 4; ++q)
+            {
+                const int value = stabAt(beat, q);
+                if (value > best && clearChord(beat, q) && answer(q))
+                {
+                    riffQ = q;
+                    best = value;
+                }
+            }
+        }
         if (!riffQ)
             return;
     }
