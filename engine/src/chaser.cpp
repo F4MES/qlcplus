@@ -527,6 +527,13 @@ void Chaser::tap()
         m_runner->tap();
 }
 
+void Chaser::setTrackStepCue(const TrackStepCue &cue)
+{
+    QMutexLocker runnerLocker(&m_runnerMutex);
+    if (m_runner != NULL)
+        m_runner->setTrackStepCue(cue); // no startup action, never persisted
+}
+
 void Chaser::setAction(const ChaserAction &action)
 {
     QMutexLocker runnerLocker(&m_runnerMutex);

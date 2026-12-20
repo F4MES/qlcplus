@@ -8139,6 +8139,9 @@ TrackBarCoverage TrackEngine::barCoverageOf(Function *func, const QSet<quint32> 
             // eight zero eyes is DARK, never "eight eyes" (old beamShare bug).
             lit.push_back(trackBarEyes(dim.value(fid, 255), wheel.contains(fid),
                                        wheel.value(fid, -1), eyeCount.value(fid, 0)));
+            // Preserve authored dimmer envelopes, even if the mask stays full.
+            if (lit.back() > 0 && dim.value(fid, 255) != 255)
+                out.balanced = false;
             masks.push_back(lit.back() == 0 ? 0u : (lit.back() == 8 ? 255u : eyeMasks.value(fid)));
         }
         out.add(lit);
@@ -12961,6 +12964,61 @@ quint32 TrackEngine::flashFunction(const QSet<QString> &cast, const QString &col
 /*********************************************************************
  * The engine
  *********************************************************************/
+
+// TRACK_APP_BARSTEPS_R679. Mids on a four-on-the-floor track can be
+// strong on EVERY beat. Require a local rise or a short chord above the
+// bass, and a separate transient for a half-beat. Never create a step.
+static int r679BarNote(const TrackBarCoverage &shape, int mid, int low, int stab,
+                       int before, int after, int prior, int lastStep, bool half)
+{
+    if (mid < 0 || low < 0 || prior < 0 || before < 0 || after < 0)
+        return TrackStepCue::Walk;
+    const bool chord = stab >= 8 && mid >= 7 && mid > low;
+    const bool attack = mid >= 9 && mid >= prior + 3 && mid + 1 >= low;
+    if ((chord || attack) && mid >= qMax(before, after) + (half ? 3 : 1))
+        return shape.opens() ? shape.outside : int(TrackStepCue::Stride);
+    if (shape.opens() && lastStep >= 10 && mid <= lastStep - 5)
+        return shape.inside;
+    return TrackStepCue::Walk;
+}
+
+// TRACK_APP_ZOOM_R679. One pulse at most per bar. Give beat one a small
+// tie-break, but let a stronger kick or a return after a gap move it.
+// Leave a beat for the motor to return before another downbeat.
+static int r679Zoom(int baseline, int mode, int original, int phase, double fader,
+                    const int kick[5], const int low[4], int following)
+{
+    int best = -1, score = 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        const int k = kick[i + 1];
+        if (k < 0 || low[i] < 0)
+            return original;
+        if (k < 51 || (i == 3 && following >= 51))
+            continue;
+        const bool back = kick[i] >= 0 && kick[i] < 51;
+        const int strength = k + 5 * low[i] + (i == 0 ? 32 : 0) + (back ? 40 : 0);
+        if (mode == 0)
+        {
+            // Held looks only breathe on a distinct accent, not a level kick train.
+            const int other = (kick[1] + kick[2] + kick[3] + kick[4] - k) / 3;
+            const int margin = fader < 0.65 ? 64 : 40;
+            if (k < 115 || (!back && (k < other + margin || low[i] < 7)))
+                continue;
+        }
+        if (strength > score)
+        {
+            best = i;
+            score = strength;
+        }
+    }
+    if (mode == 1)
+        return phase == best ? 8 : 0;
+    if (mode != 0 || phase != best)
+        return original;
+    const int amount = fader >= 0.85 ? 4 : (fader >= 0.65 ? 3 : 2);
+    return baseline <= 4 ? baseline + amount : baseline - amount;
+}
 
 void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                        qreal energy, qreal sectionEnergy, int division, bool sectionChanged,
@@ -18260,6 +18318,11 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             darkGroups.insert(key);              // a lift is a reposition: dark (runde 303)
     }
 
+    const bool r679Live = r675Auto && r670Live && !preDrop && !loopRepeat && !dropWaiting
+        && !silenceNow && !m_flash && m_flashHeld.isEmpty() && m_padFlash.isEmpty()
+        && !r509PauseOn() && !m_floorRound && !m_r507WaveOn && !m_r493RoofOn
+        && !m_barsAloneNow && m_formNow == 0 && (!isDrop || dropBar > 0)
+        && beat >= secStart && beat < secEnd && r501KickAt(beat, false) >= 0;
     /* ---- zoom: a move of its own on the heads. Wide in a break, mid in
      *      the groove, by the drop's character in a drop, tightening through
      *      a build - and wide for the first bar when a drop lands ---- */
@@ -18402,6 +18465,25 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             idx = beatInBar == 0 ? 8 : 0;
         else if (mode == 2 && isCalm == false && still == false)
             idx = (bar % 2) == 0 ? 9 : 10;
+        // Change only the worn scene. The drawn look, saved zoom, alternating
+        // pairs, programme-owned zoom and the first drop bar stay intact.
+        const int first = beat - beatInBar;
+        if (r679Live && fader >= 0.45 && bpm > 0 && bpm <= 190 && (mode == 0 || mode == 1)
+            && !m_vocalNow && !m_r597Melody && !positionHeld(key)
+            && m_groups.value(key).heads && !darkGroups.contains(key)
+            && first >= 1 && first + 3 < secEnd && first + 3 <= m_audKick.count())
+        {
+            int kicks[5] = { first > secStart && first > 1 ? int(m_audKick.at(first - 2)) : -1 };
+            int lows[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                kicks[i + 1] = m_audKick.at(first + i - 1);
+                lows[i] = onsetLow(first + i, 0);
+            }
+            const int following = first + 4 < secEnd && first + 4 <= m_audKick.count()
+                ? int(m_audKick.at(first + 3)) : 255;
+            idx = r679Zoom(want, mode, idx, beatInBar, fader, kicks, lows, following);
+        }
         // R479_LOOP_ZOOM_3: the pulse (wide on the one) and the alternating
         // heads read the beat number, and a loop under a bar plays 320, 321,
         // 320, 321 - Wide/Narrow on every tick: 65 zoom moves in 18 s at
@@ -19764,6 +19846,55 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 const qreal motLevel = (g.lasers && darkGroups.contains(key)) ? 0.0
                                      : (mayOwn ? glBase : 1.0);
                 run("mot:" + key, mf, motLevel, motionDivision, hard || motColourCut);
+                // Phrase the actual scenes of an already running AUTO Bars
+                // loop. No added ticks, new masks, colour writes or aim changes.
+                const TrackBarCoverage &shape = mi.barCoverage;
+                if (g.lasers && !g.patternDevice && !mi.aims && !mi.oneShot && shape.canPhrase()
+                    && mi.name.startsWith(QStringLiteral("AUTO Bars "))
+                    && mi.type == int(Function::ChaserType) && mfunc && mfunc->isRunning())
+                {
+                    Chaser *chase = qobject_cast<Chaser *>(mfunc);
+                    TrackStepCue cue;
+                    if (chase && r679Live && fader >= 0.55 && shape.allows(fader, isDrop)
+                        && !impactNow && !r552Engaged() && !darkGroups.contains(key)
+                        && mf != formMf && mf != kickMf && !m_halfTime && !m_speed
+                        && division <= 0 && motionDivision >= 500 && motLevel > 0
+                        && m_active.value("mot:" + key, Function::invalidId()) == mf
+                        && !mi.name.contains(QStringLiteral("Storm"), Qt::CaseInsensitive)
+                        && !mi.name.contains(QStringLiteral("Climb"), Qt::CaseInsensitive)
+                        && !mi.name.contains(QStringLiteral("Kick"), Qt::CaseInsensitive))
+                    {
+                        cue.count = shape.steps;
+                        cue.travelling = !shape.opens();
+                        auto note = [&](int b, int q, int releaseFrom) {
+                            if (b <= secStart || b >= secEnd)
+                                return int(TrackStepCue::Walk);
+                            return r679BarNote(shape, onsetMid(b, q), onsetLow(b, q),
+                                stabMid(b, q), q ? onsetMid(b, 1) : onsetMid(b - 1, 3),
+                                onsetMid(b, q + 1), onsetMid(b - 1, q), releaseFrom, q != 0);
+                        };
+                        // Allow either timer/beat packet order. The previous
+                        // tick already queued the next downbeat, never
+                        // crossing the section boundary.
+                        for (int i = 0; i < 3; ++i)
+                        {
+                            const int b = beat + i / 2;
+                            const int q = i == 1 ? 2 : 0;
+                            if (b >= secEnd || b <= secStart || (q && motionDivision != 500))
+                                continue;
+                            // Only fold after an actual accent. With eighths
+                            // a regular kick and empty offbeat must not pump.
+                            const int prevBeat = motionDivision == 500
+                                ? (q ? b : b - 1) : b - motionDivision / 1000;
+                            const int prevQ = motionDivision == 500 && !q ? 2 : 0;
+                            const int release = shape.opens() && note(prevBeat, prevQ, -1) == shape.outside
+                                ? onsetMid(prevBeat, prevQ) : -1;
+                            cue.target[i] = note(b, q, release);
+                        }
+                    }
+                    if (chase)
+                        chase->setTrackStepCue(cue);
+                }
                 m_recentUse.insert(mf, m_clock.elapsed());     // the cooldown starts from its last beat
                 if (!mi.outputKey.isEmpty())
                     m_recentOutput.insert(mi.outputKey, m_clock.elapsed());

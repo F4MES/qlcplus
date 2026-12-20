@@ -27,6 +27,12 @@ struct TrackBarCoverage
     int peakEyes = 0;            // simultaneous eyes, not the union over the chase
     int minTotalEyes = std::numeric_limits<int>::max();
 
+    // Per-step geometry in the original programme order. Only symmetrical
+    // pairs have an unambiguous centre and outside on a single bar.
+    int steps = 0, firstLit = 0, inside = -1, outside = -1;
+    int minSpread = 0, maxSpread = 0;
+    bool balanced = true, symmetric = true;
+
     void add(const std::vector<int> &lit)
     {
         known = true;
@@ -49,17 +55,38 @@ struct TrackBarCoverage
     {
         if (!previousMasks.empty() && previousMasks != masks) moving = true;
         previousMasks = masks;
+        int spread = 0, lit = 0;
         for (unsigned mask : masks)
         {
             if (mask == 0) continue;
             int count = 0, edges = 0;
             for (int i = 0; i < 8; ++i)
             {
-                count += (mask >> i) & 1u;
+                const int on = (mask >> i) & 1u;
+                count += on;
+                symmetric = symmetric && on == int((mask >> (7 - i)) & 1u);
+                spread += on * (i < 4 ? 7 - 2 * i : 2 * i - 7);
                 edges += ((mask >> i) & 1u) != ((mask >> ((i + 1) % 8)) & 1u);
             }
             compact = compact && count >= 2 && count <= 4 && edges == 2;
+            lit += count;
         }
+        if (!steps) firstLit = lit;
+        balanced = balanced && lit > 0 && lit == firstLit;
+        if (!steps || spread < minSpread) { minSpread = spread; inside = steps; }
+        if (!steps || spread > maxSpread) { maxSpread = spread; outside = steps; }
+        ++steps;
+    }
+
+    bool canPhrase() const
+    {
+        return known && moving && !shutter && balanced && minEyes >= 2
+            && steps >= 3 && (whole || minTotalEyes >= 10);
+    }
+
+    bool opens() const
+    {
+        return symmetric && maxSpread - minSpread >= 2 * firstLit;
     }
 
     bool denseChase() const

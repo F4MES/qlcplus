@@ -888,6 +888,11 @@ bool ChaserRunner::write(MasterTimer *timer, QList<Universe *> universes)
     if (m_chaserChanged.testAndSetAcquire(1, 0))
         applyChaserChange();
 
+    if (m_trackCue.count && (m_pendingAction.m_action != ChaserNoAction
+        || !timer->linkEnabled() || !std::isfinite(timer->linkBeat())
+        || !m_trackCue.align(timer->linkBeat())))
+        m_trackCue = TrackStepCue();
+
     switch (m_pendingAction.m_action)
     {
         case ChaserNextStep:
@@ -1066,6 +1071,7 @@ bool ChaserRunner::write(MasterTimer *timer, QList<Universe *> universes)
                 qreal behind = timer->linkBeat() - next;
                 if (behind >= spacing)
                 {
+                    m_trackCue = TrackStepCue(); // clock jump: keep the original catch-up
                     // behind/spacing >= 1, so truncation == floor
                     qint64 lost = qint64(behind / spacing);
                     next += qreal(lost) * spacing;
@@ -1128,7 +1134,19 @@ bool ChaserRunner::write(MasterTimer *timer, QList<Universe *> universes)
 
     if (m_runnerSteps.isEmpty())
     {
+        const int previous = m_lastRunStepIdx;
         m_lastRunStepIdx = getNextStepIndex();
+        // Keep the existing step duration, blend, intensity and grid. No
+        // change to first steps, manual controls, other sources or time chases.
+        if (m_trackCue.count && m_nextLinkBeatStart >= 0 && m_chaser->startedByTrackEngine()
+            && m_chaser->tempoType() == Function::Beats && !m_chaser->overlapMode()
+            && m_chaser->runOrder() == Function::Loop && m_direction == Function::Forward)
+        {
+            const int count = m_chaser->stepsCount();
+            const int idx = m_trackCue.selectStep(m_nextLinkBeatStart, previous, m_lastRunStepIdx, count);
+            m_lastRunStepIdx = m_trackCue.travelling
+                ? m_trackStride.advance(m_lastRunStepIdx, idx, count) : idx;
+        }
         if (m_lastRunStepIdx != -1)
         {
             int blend = m_pendingAction.m_action == ChaserNoAction ? Chaser::FromFunction : m_pendingAction.m_fadeMode;

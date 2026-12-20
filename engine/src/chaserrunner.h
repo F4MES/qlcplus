@@ -29,6 +29,69 @@
 #include "function.h"
 #include "chaseraction.h"
 
+// TRACK_APP_BARSTEPS_R679. A short score for a live beat chaser. Only
+// consulted at natural Link boundaries, never a request to start a step.
+struct TrackStepCue
+{
+    enum { Walk = -1, Stride = -2 };
+    qreal anchor = -1;
+    int count = 0;
+    bool travelling = false;
+    int target[3] = { Walk, Walk, Walk }; // beat, "and", next beat
+
+    // Called on the timer thread only: Link's cached beat belongs there.
+    bool align(qreal now)
+    {
+        if (anchor < 0)
+        {
+            anchor = qRound64(now);
+            return anchor >= 0 && qAbs(now - anchor) <= 0.20;
+        }
+        return now >= anchor - 0.25 && now <= anchor + 1.25;
+    }
+
+    int selectStep(qreal boundary, int previous, int natural, int steps) const
+    {
+        if (anchor < 0 || count != steps || steps < 3 || previous < 0 || natural < 0)
+            return natural;
+        for (int i = 0; i < 3; ++i)
+        {
+            if (!(qAbs(boundary - (anchor + 0.5 * i)) < 0.00001))
+                continue;
+            const int idx = target[i] == Stride ? (natural + 1) % steps : target[i];
+            if (idx >= 0 && idx < steps && idx != previous)
+                return idx;
+        }
+        return natural;
+    }
+};
+
+// Do not skip the same fixture on every lap of a repeating riff.
+struct TrackStride
+{
+    int remaining = 0;
+    int skipped = -1;
+
+    int advance(int natural, int candidate, int steps)
+    {
+        if (remaining > 0)
+        {
+            --remaining;
+            return natural;
+        }
+        if (candidate == natural)
+            return natural;
+        if (natural == skipped)
+        {
+            skipped = -1;
+            return natural;
+        }
+        skipped = natural;
+        remaining = steps - 2;
+        return candidate;
+    }
+};
+
 class QElapsedTimer;
 class FadeChannel;
 class ChaserStep;
@@ -108,6 +171,7 @@ private:
      ************************************************************************/
 public:
     void setAction(const ChaserAction &action);
+    void setTrackStepCue(const TrackStepCue &cue) { m_trackCue = cue; }
 
     /**
      * Produce a tap event to the runner, possibly producing a next() call.
@@ -168,6 +232,8 @@ signals:
     void currentStepChanged(int stepNumber);
 
 private:
+    TrackStepCue m_trackCue;
+    TrackStride m_trackStride;
     Function::Direction m_direction;        //! Run-time direction (reversed by ping-pong)
     QList <ChaserRunnerStep *> m_runnerSteps;  //! Queue of the currently running steps
     quint32 m_startOffset;                  //! Start step offset time in milliseconds

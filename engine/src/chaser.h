@@ -239,6 +239,7 @@ public:
      *  Depending on the action type, it might be applied immediately
      *  or deferred to the next write() call */
     void setAction(const ChaserAction &action);
+    void setTrackStepCue(const TrackStepCue &cue);
 
     /** Get the current step number */
     int currentStepIndex() const;
