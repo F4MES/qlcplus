@@ -2252,6 +2252,7 @@ protected:
     bool r672Bars(int band, int beat, int quarter, int line) const;   // the quarter is the bar's own (0 low, 1 mid, 2 high)
     int r672AndHit(int beat) const;
     int m_r680Early = 0;                 // repeated bass on the second sixteenth, main wash only
+    qreal m_r682Shape = 0.0;             // measured kick decay, current beat only
     // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth)
     int m_r672Pick = 0;                  // this beat has it: its strength (the onset, 0-15), 0 none
     QHash<QString, int> m_r672PickSeen;  // ... the groups that have passed it this beat
