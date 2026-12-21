@@ -1616,7 +1616,7 @@ public:
     /** Runde 359 (R359_PUMP): per beat how far the sound falls between two
      *  kicks - 1 - (the quietest stretch after the first quarter of the beat
      *  / the beat's attack), 0-255. */
-    void setTrackPump(const QVariantList &pumpRaw);
+    void setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail = QVariantList());
     /** Runde 358 (R358_BRAKE): the deck's effective tempo from every status
      *  BLT sends - a brake shows as the tempo falling away under the grid's. */
     void setDeckTempo(qreal bpm);
@@ -3803,6 +3803,7 @@ private:
     QHash<QString, int> m_grooveSeen;    // the quarter each group last re-hit on
     // ---- runde 359 ----
     QVector<quint8> m_audPump;           // R359_PUMP: the fall between the kicks, beat for beat
+    QVector<int> m_kickTail;             // R684: second quarter / attack, scaled by 200, -1 if missing
     qreal m_pumpNow = -1.0;              // its mean over the next eight kicked beats, -1 none
     int m_density = 0;                   // R359_DENSITY: +1 busy percussion, -1 sparse, 0 between
     qreal riserAt(int at, int from, int to) const;   // R359_RISER: the build's measured climb, -1 none

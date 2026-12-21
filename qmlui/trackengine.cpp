@@ -4336,13 +4336,24 @@ qreal TrackEngine::dropSizeAt(int beat) const
 }
 
 /* ---- runde 359 ---- */
-void TrackEngine::setTrackPump(const QVariantList &pumpRaw)
+void TrackEngine::setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail)
 {
     m_audPump.clear();
+    m_kickTail.clear();
     if (m_audLevel.isEmpty() == false && pumpRaw.count() == m_audLevel.count())
     {
         for (const QVariant &v : pumpRaw)
             m_audPump.append(quint8(qBound(0, v.toInt(), 255)));
+        if (kickTail.count() == pumpRaw.count())
+        {
+            m_kickTail.reserve(kickTail.count());
+            for (const QVariant &v : kickTail)
+            {
+                bool ok = false;
+                const int tail = v.toInt(&ok);
+                m_kickTail.append(ok && tail >= 0 && tail <= 255 ? tail : -1);
+            }
+        }
     }
 }
 
@@ -6921,6 +6932,7 @@ void TrackEngine::setTrackAudio(const QVariantList &level, const QVariantList &k
 {
     m_audLevel.clear();
     m_audKick.clear();
+    m_kickTail.clear();
     m_audHigh.clear();
     m_dropVocalSec = -1;                 // R460: (R464_RESEND_FALL: the fall is reset in trackLoaded())
     m_dropVocalRun = 0;
@@ -18726,17 +18738,31 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // kicks, never a clap or the first beat of the following break.
         if (m_audPump.count() == m_audKick.count() && r501KickAt(beat, true) == 1)
         {
-            int sum = 0, count = 0;
+            // TRACK_APP_KICKTAIL_R684. The deepest dip may be late.
+            // Compare like with like, or keep the entire R682 window.
+            bool useTail = m_kickTail.count() == m_audPump.count() && m_kickTail.at(beat - 1) >= 0;
+            int sum = 0, tailSum = 0, count = 0;
             for (int b = qMax(secStart, beat - 4); b < secEnd && b <= beat + 4; ++b)
             {
                 if (b != beat && r501KickAt(b, true) == 1)
                 {
                     sum += m_audPump.at(b - 1);
+                    if (useTail)
+                    {
+                        const int tail = m_kickTail.at(b - 1);
+                        useTail = tail >= 0;
+                        tailSum += tail;
+                    }
                     ++count;
                 }
             }
             if (count >= 3)
-                m_r682Shape = r682Shape(m_audPump.at(beat - 1), qreal(sum) / count, fader);
+            {
+                // A higher remaining level means a slower decay.
+                m_r682Shape = useTail
+                    ? -r682Shape(m_kickTail.at(beat - 1), qreal(tailSum) / count, fader)
+                    : r682Shape(m_audPump.at(beat - 1), qreal(sum) / count, fader);
+            }
         }
 
         // TRACK_APP_SHORTBASS_R682. Three clear repeats at the same

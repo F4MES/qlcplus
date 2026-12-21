@@ -1112,6 +1112,11 @@
                  (reduce min (map (fn [i] (/ (+ (hs i) (hs (inc i)) (hs (+ i 2))) 3.0))
                                   (range q4 (- n 3))))
                  hpk)
+        ;; R684: measure the early tail separately from the deepest dip.
+        ;; Allow some headroom above the attack. No estimate for empty beats.
+        tail   (if (and (pos? hpk) (>= q4 2) (<= (* 2 q4) (count hs)))
+                 (min 255 (Math/round (double (* 200.0 (/ (qlc-mean-range hs q4 (* 2 q4)) hpk)))))
+                 -1)
         pump   (if (pos? hpk) (max 0.0 (- 1.0 (/ htr hpk))) 0.0)]
     {:level (/ sumH (* 31.0 n))
      :low   (/ sumL (* 31.0 n))
@@ -1127,6 +1132,7 @@
                    [[-0.06 0.06] [0.19 0.40] [0.44 0.72] [0.69 0.90]])
      :q-stab (mapv qstab (range 4))
      :q-32   (mapv q32 (range 4))                   ; R521_ROLL32_KEY: de skaeve 32-dele
+     :kick-tail tail
      :pump  pump}))
 
 (defn qlc-grid-trust
@@ -1333,6 +1339,7 @@
                     (qlc-swing ms))
      ;; runde 359: hvor dybt lyden falder mellem kickene, slag for slag
      :pump-raw    (mapv :pump ms)
+     :kick-tail   (mapv :kick-tail ms)
      ;; runde 317: hvad kurverne blev delt med - nummerets EGET kick og bas i
      ;; boelgeformens enheder. Kurverne er relative (et drop er fuldt i hvert
      ;; nummer), saa QLC+ bruger dem til at se hvor HAARDT kicket er
@@ -3777,6 +3784,7 @@
                                   ;; runde 359: hvor dybt lyden falder mellem kickene (kun hoejden -
                                   ;; ogsaa fra en blaa boelgeform)
                                   :pumpRaw  (mapv #(int (* 255 (max 0.0 (min 1.0 %)))) (:pump-raw curves))
+                                  :kickTail (or (:kick-tail curves) [])
                                   ;; runde 317: kick og bas i absolutte tal (se qlc-curves)
                                   ;; ... men ikke fra en blaa (mono) boelgeform: dens baand er gaettet
                                   ;; (qlc-measure-beat), saa tallene kan ikke sammenlignes med farvede
