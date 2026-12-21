@@ -5731,7 +5731,7 @@ int TrackEngine::r660Width(const QString &group, int width, int n) const
 // existing pulse. A weak offbeat must never restart or cut short a louder kick.
 // The old timer takes over at 45%. At bar energy even the attack is rounded.
 static qreal r675Answer(qreal pulse, qreal depth, qreal peak, qreal fader,
-                        qreal within, int offbeat, int pickup, qreal decay)
+                        qreal within, int offbeat, int pickup, qreal decay, qreal frame)
 {
     if (fader <= 0.25 || fader >= 0.45 || within < 0.50 || within >= 1.0)
         return pulse;
@@ -5742,11 +5742,18 @@ static qreal r675Answer(qreal pulse, qreal depth, qreal peak, qreal fader,
     // shorter rounded attack, then catch up with the original decay by
     // 0.15 beats. Leave the last tenth before the next note/kick intact.
     const qreal rise = 0.06 * (1.0 - mix);
-    auto bassNote = [rise](int hit, qreal t, qreal tau) {
+    // TRACK_APP_BASSCREST_R687. A short note's peak can land between
+    // timer ticks. Keep the attack and maximum, allow most of one tick
+    // at the crest, then rejoin the old decay within two crest lengths.
+    // Even at the slowest rise this ends before 0.15 beats.
+    const qreal crest = qBound(0.0, 0.75 * frame, 0.04);
+    auto bassNote = [rise, crest](int hit, qreal t, qreal tau) {
         const qreal strength = 0.55 + 0.25 * qMin(1.0, hit / 12.0);
         if (t < rise)
             return strength * (t / rise);
-        const qreal age = t < 0.15 ? (t - rise) * 0.15 / (0.15 - rise) : t;
+        const qreal elapsed = t - rise;
+        const qreal shaped = qMin(elapsed, 2.0 * qMax(0.0, elapsed - crest));
+        const qreal age = t < 0.15 ? shaped * 0.15 / (0.15 - rise) : t;
         return strength * std::exp(-age / tau);
     };
     qreal answer = 0.0;
@@ -5922,7 +5929,8 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             qreal r669Out = (1.0 - depth) + depth * r658Peak * std::exp(-kickAge / r669Tau);
             if (m_faderNow < 0.45 && (m_andBass || m_r672Pick > 0) && m_liveMove.value(group).subSteps <= 1)
                 r669Out = r675Answer(r669Out, depth, r658Peak, m_faderNow, qreal(now - m_beatStartMs) / m_beatMs,
-                                     m_andBass ? onsetLow(m_lastBeat, 2) : 0, m_r672Pick, r669Tau / m_beatMs);
+                                     m_andBass ? onsetLow(m_lastBeat, 2) : 0, m_r672Pick, r669Tau / m_beatMs,
+                                     qreal(m_pulseTimer.interval()) / m_beatMs);
             if (m_r669AndAt > m_r597KickAt && now >= m_r669AndAt)
                 r669Out = qMax(r669Out, (1.0 - depth) + depth * r658Peak * qBound(0.0, m_r669AndSt, 1.0)
                                                          * std::exp(-qreal(now - m_r669AndAt) / r669Tau));
@@ -22774,7 +22782,8 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             if (m_faderNow < 0.45 && (m_andBass || m_r672Pick > 0) && m_beatMs > 0.0
                 && (group == m_compositionBase || smallWash(group)) && m_liveMove.value(group).subSteps <= 1)
                 pulsed = r675Answer(pulsed, depth, 1.0, m_faderNow, qreal(now - m_beatStartMs) / m_beatMs,
-                                    m_andBass ? onsetLow(m_lastBeat, 2) : 0, m_r672Pick, tau / m_beatMs);
+                                    m_andBass ? onsetLow(m_lastBeat, 2) : 0, m_r672Pick, tau / m_beatMs,
+                                    qreal(m_pulseTimer.interval()) / m_beatMs);
             // The drop's own kick pump above uses its own wave and depth.
             // Otherwise follow only a hit the main wash actually played.
             if (m_r680Early && !r658Wash && pg.heads && !pg.lasers && !pg.strobes
