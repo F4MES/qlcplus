@@ -5782,6 +5782,37 @@ static qreal r680Shoulder(qreal pulse, qreal depth, qreal peak, int note, qreal 
     return pulse + qBound(0.0, mix, 1.0) * qMax(0.0, 1.0 - depth + depth * peak * level - pulse);
 }
 
+// TRACK_APP_SECTIONPUMP_R685. Read up to eight strong kicks in order.
+// At the end of a section fill the window backwards from the same
+// section. A seek must give the same answer as playing through it.
+// A negative result leaves the drawn depth alone on the main wash.
+static qreal r685Pump(const QVector<quint8> &kick, const QVector<quint8> &pump,
+                      int beat, int first, int end)
+{
+    if (kick.count() != pump.count() || beat < 1 || beat > kick.count()
+        || beat < first || beat >= end)
+        return -1.0;
+    qreal sum = 0.0;
+    int n = 0;
+    for (int b = beat; b < end && b <= kick.count() && b - beat < 32 && n < 8; ++b)
+    {
+        if (kick.at(b - 1) >= 153)
+        {
+            sum += pump.at(b - 1) / 255.0;
+            ++n;
+        }
+    }
+    for (int b = beat - 1; b >= first && b >= 1 && beat - b < 32 && n < 8; --b)
+    {
+        if (kick.at(b - 1) >= 153)
+        {
+            sum += pump.at(b - 1) / 255.0;
+            ++n;
+        }
+    }
+    return n >= 4 ? sum / n : -1.0;
+}
+
 // TRACK_APP_KICKSHAPE_R682. R359 sets depth over eight kicks. When
 // kick envelopes differ inside a phrase, let this kick's measured fall
 // shape the first half beat. A sustained bass stays up a little longer.
@@ -17925,21 +17956,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // In 86 library tracks it runs from 0.60 (Titanium, Set Fire To The Rain:
     // full the whole way) to 1.0 (Hotel Room Service: nothing between the
     // kicks); median 0.93. The pulse's depth follows it below.
-    if (m_audPump.isEmpty() == false && m_audKick.count() == m_audPump.count())
-    {
-        qreal sum = 0.0;
-        int n = 0;
-        for (int b = qMax(1, beat); b <= m_audKick.count() && b < beat + 32 && n < 8; b++)
-        {
-            if (m_audKick.at(b - 1) >= 153)
-            {
-                sum += m_audPump.at(b - 1) / 255.0;
-                n++;
-            }
-        }
-        if (n >= 4)
-            m_pumpNow = sum / n;
-    }
+    // Retain the forward-only reference for the other groups and modes.
+    const qreal pumpAhead = r685Pump(m_audKick, m_audPump, beat, beat, int(m_audKick.count()) + 1);
+    if (pumpAhead >= 0.0)
+        m_pumpNow = pumpAhead;
     // R359_DENSITY (Tobias 10-05, "bevaegelsens fart foelger hvor travl
     // percussionen er"): the share of the quarters where the highs hit (an
     // onset of 6 or more, BLT's quarters) over this beat and the seven after
@@ -18724,9 +18744,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         && !r680Base.strobes && !m_groupOff.contains(m_compositionBase)
         && !darkGroups.contains(m_compositionBase);
     const bool r680Live = r682Wash && fader >= 0.45;
+    qreal washPump = m_pumpNow;
     if (r682Wash && !isIntro && !isOutro && !djLoopOn() && r680Base.hasDimmer
         && (isDrop || state == QStringLiteral("normal") || state == QStringLiteral("drive") || dropHidden))
     {
+        // Keep the next drop's depth out of the last bars of this groove.
+        if (fader >= 0.03 && !m_hold && !m_autoFade && !m_mixGlide
+            && m_r493MelW <= 0.0 && m_r493MelWTo <= 0.0)
+            washPump = r685Pump(m_audKick, m_audPump, beat, secStart, secEnd);
+
         // A running wash figure has one beat to draw in and open on
         // the next accent. Never borrow the first bar of a drop.
         if (fader >= 0.55 && bpm >= 75 && bpm <= 160 && m_speed == 0
@@ -20158,8 +20184,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // one (0.75 and under) at 0.55; one that empties between its
             // kicks a little deeper, 1.15 at most (the strobes go all the way
             // down below, whatever this says)
-            if (m_pumpNow >= 0.0 && depth > 0.0)
-                depth = qMin(0.95, depth * qBound(0.55, 1.0 + 2.5 * (m_pumpNow - 0.93), 1.15));
+            const qreal measuredPump = key == m_compositionBase ? washPump : m_pumpNow;
+            if (measuredPump >= 0.0 && depth > 0.0)
+                depth = qMin(0.95, depth * qBound(0.55, 1.0 + 2.5 * (measuredPump - 0.93), 1.15));
             // TRACK_APP_BUILDPUMP_R667 (Tobias 11-09: builds with a kick or bass - the light follows them; 12-12: "faa
             // det til at foelge musikken bedre"). R580 put a build's pump ON its kick and bass, but the depth stayed
             // the build's own small ramp: on real music the wash heads fell to 81-91 % of the beat's top on a build's
@@ -21208,7 +21235,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (riserFollow) ev << QString("riser%1").arg(int(qRound(100.0 * buildProg)));
         if (m_deckSpeed < 0.85) ev << "brake";
         // runde 359
-        if (m_pumpNow >= 0.0) ev << QString("pump%1").arg(int(qRound(100.0 * m_pumpNow)));
+        if (washPump >= 0.0) ev << QString("pump%1").arg(int(qRound(100.0 * washPump)));
         if (m_density > 0) ev << "busy";
         if (m_density < 0) ev << "sparse";
         if (riserBar >= 0.0) ev << QString("riser-ramp%1").arg(int(qRound(100.0 * riserBar)));
