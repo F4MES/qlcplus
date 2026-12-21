@@ -1117,6 +1117,11 @@
         tail   (if (and (pos? hpk) (>= q4 2) (<= (* 2 q4) (count hs)))
                  (min 255 (Math/round (double (* 200.0 (/ (qlc-mean-range hs q4 (* 2 q4)) hpk)))))
                  -1)
+        ;; R686: the body of the kick before the next sixteenth.
+        ;; Require at least two samples in each half of the attack.
+        body   (if (and (pos? hpk) (>= q4 4) (<= (* 2 q4) (count hs)))
+                 (min 255 (Math/round (double (* 200.0 (/ (qlc-mean-range hs (quot q4 2) q4) hpk)))))
+                 -1)
         pump   (if (pos? hpk) (max 0.0 (- 1.0 (/ htr hpk))) 0.0)]
     {:level (/ sumH (* 31.0 n))
      :low   (/ sumL (* 31.0 n))
@@ -1133,6 +1138,7 @@
      :q-stab (mapv qstab (range 4))
      :q-32   (mapv q32 (range 4))                   ; R521_ROLL32_KEY: de skaeve 32-dele
      :kick-tail tail
+     :kick-body body
      :pump  pump}))
 
 (defn qlc-grid-trust
@@ -1340,6 +1346,7 @@
      ;; runde 359: hvor dybt lyden falder mellem kickene, slag for slag
      :pump-raw    (mapv :pump ms)
      :kick-tail   (mapv :kick-tail ms)
+     :kick-body   (mapv :kick-body ms)
      ;; runde 317: hvad kurverne blev delt med - nummerets EGET kick og bas i
      ;; boelgeformens enheder. Kurverne er relative (et drop er fuldt i hvert
      ;; nummer), saa QLC+ bruger dem til at se hvor HAARDT kicket er
@@ -3785,6 +3792,7 @@
                                   ;; ogsaa fra en blaa boelgeform)
                                   :pumpRaw  (mapv #(int (* 255 (max 0.0 (min 1.0 %)))) (:pump-raw curves))
                                   :kickTail (or (:kick-tail curves) [])
+                                  :kickBody (or (:kick-body curves) [])
                                   ;; runde 317: kick og bas i absolutte tal (se qlc-curves)
                                   ;; ... men ikke fra en blaa (mono) boelgeform: dens baand er gaettet
                                   ;; (qlc-measure-beat), saa tallene kan ikke sammenlignes med farvede

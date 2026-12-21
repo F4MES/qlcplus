@@ -1616,7 +1616,8 @@ public:
     /** Runde 359 (R359_PUMP): per beat how far the sound falls between two
      *  kicks - 1 - (the quietest stretch after the first quarter of the beat
      *  / the beat's attack), 0-255. */
-    void setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail = QVariantList());
+    void setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail = QVariantList(),
+                      const QVariantList &kickBody = QVariantList());
     /** Runde 358 (R358_BRAKE): the deck's effective tempo from every status
      *  BLT sends - a brake shows as the tempo falling away under the grid's. */
     void setDeckTempo(qreal bpm);
@@ -2253,6 +2254,7 @@ protected:
     int r672AndHit(int beat) const;
     int m_r680Early = 0;                 // repeated bass on the second sixteenth, main wash only
     qreal m_r682Shape = 0.0;             // measured kick decay, current beat only
+    qreal m_r686Body = 0.0;              // initial sustain, current beat only
     // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth)
     int m_r672Pick = 0;                  // this beat has it: its strength (the onset, 0-15), 0 none
     QHash<QString, int> m_r672PickSeen;  // ... the groups that have passed it this beat
@@ -3804,6 +3806,7 @@ private:
     // ---- runde 359 ----
     QVector<quint8> m_audPump;           // R359_PUMP: the fall between the kicks, beat for beat
     QVector<int> m_kickTail;             // R684: second quarter / attack, scaled by 200, -1 if missing
+    QVector<int> m_kickBody;             // R686: latter half of first quarter, same units as kickTail
     qreal m_pumpNow = -1.0;              // its mean over the next eight kicked beats, -1 none
     int m_density = 0;                   // R359_DENSITY: +1 busy percussion, -1 sparse, 0 between
     qreal riserAt(int at, int from, int to) const;   // R359_RISER: the build's measured climb, -1 none

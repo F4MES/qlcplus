@@ -563,7 +563,8 @@ void TrackManager::handleTrack(const QJsonObject &obj)
                                  obj.value(QStringLiteral("onsetHigh")).toArray().toVariantList());
     if (m_engine != nullptr)            // R359_PUMP: the fall between the kicks
         m_engine->setTrackPump(obj.value(QStringLiteral("pumpRaw")).toArray().toVariantList(),
-                               obj.value(QStringLiteral("kickTail")).toArray().toVariantList());
+                               obj.value(QStringLiteral("kickTail")).toArray().toVariantList(),
+                               obj.value(QStringLiteral("kickBody")).toArray().toVariantList());
     if (m_engine != nullptr)            // R526_AI_EVENTS: the fine events - only with AI DETAILS on
         m_engine->setTrackEvents(aiDetails() ? obj.value(QStringLiteral("events")).toArray().toVariantList()
                                              : QVariantList());

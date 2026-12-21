@@ -4336,24 +4336,29 @@ qreal TrackEngine::dropSizeAt(int beat) const
 }
 
 /* ---- runde 359 ---- */
-void TrackEngine::setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail)
+void TrackEngine::setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail,
+                               const QVariantList &kickBody)
 {
     m_audPump.clear();
     m_kickTail.clear();
+    m_kickBody.clear();
     if (m_audLevel.isEmpty() == false && pumpRaw.count() == m_audLevel.count())
     {
         for (const QVariant &v : pumpRaw)
             m_audPump.append(quint8(qBound(0, v.toInt(), 255)));
-        if (kickTail.count() == pumpRaw.count())
-        {
-            m_kickTail.reserve(kickTail.count());
-            for (const QVariant &v : kickTail)
+        auto readLevels = [&pumpRaw](const QVariantList &values, QVector<int> &dest) {
+            if (values.count() != pumpRaw.count())
+                return;
+            dest.reserve(values.count());
+            for (const QVariant &v : values)
             {
                 bool ok = false;
-                const int tail = v.toInt(&ok);
-                m_kickTail.append(ok && tail >= 0 && tail <= 255 ? tail : -1);
+                const int level = v.toInt(&ok);
+                dest.append(ok && level >= 0 && level <= 255 ? level : -1);
             }
-        }
+        };
+        readLevels(kickTail, m_kickTail);
+        readLevels(kickBody, m_kickBody);
     }
 }
 
@@ -4418,7 +4423,7 @@ void TrackEngine::setTrackOnsets(const QVariantList &onsetLow, const QVariantLis
     m_onsetLow.clear();
     m_onsetMid.clear();
     m_r680Early = 0;
-    m_r682Shape = 0.0;
+    m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;
     m_pluckSlots = 0;
     if (m_audLevel.isEmpty() == false && onsetLow.count() == m_audLevel.count())
@@ -5827,10 +5832,15 @@ static qreal r682Shape(int fall, qreal reference, qreal fader)
 
 // Change only the age in the exponential. Its slope stays positive,
 // the peak is untouched and the original curve is exact from the "and".
-static qreal r682Age(qreal age, qreal beatMs, qreal shape)
+static qreal r682Age(qreal age, qreal beatMs, qreal shape, qreal body)
 {
-    if (shape == 0.0 || age <= 0.0 || age >= 0.5 * beatMs)
+    if (age <= 0.0 || age >= 0.5 * beatMs)
         return age;
+    // TRACK_APP_KICKBODY_R686. Follow the initial sustain, then fade to
+    // the existing shape by the first sixteenth. Even opposite shapes
+    // (+/-0.48) keep the clock moving forward over this 0.15-beat blend.
+    if (body != shape && age < 0.25 * beatMs)
+        shape += (body - shape) * qBound(0.0, (0.25 - age / beatMs) / 0.15, 1.0);
     return age * (1.0 + shape * (1.0 - 2.0 * age / beatMs));
 }
 
@@ -5906,9 +5916,9 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             // the rule was on for, the heads rose on 81 % in a drop against 91-100 % in a groove. The base's hit
             // on the half beat lifts this pump too, at its own strength, and falls as the kick's does
             const qreal r669Tau = m_beatMs * (0.40 - 0.15 * r655);
-            const qreal kickAge = m_r682Shape != 0.0 && m_r597KickAt == m_r597BeatAt
+            const qreal kickAge = (m_r682Shape != 0.0 || m_r686Body != 0.0) && m_r597KickAt == m_r597BeatAt
                 && m_liveMove.value(group).subSteps <= 1
-                ? r682Age(sinceKick, m_beatMs, m_r682Shape) : sinceKick;
+                ? r682Age(sinceKick, m_beatMs, m_r682Shape, m_r686Body) : sinceKick;
             qreal r669Out = (1.0 - depth) + depth * r658Peak * std::exp(-kickAge / r669Tau);
             if (m_faderNow < 0.45 && (m_andBass || m_r672Pick > 0) && m_liveMove.value(group).subSteps <= 1)
                 r669Out = r675Answer(r669Out, depth, r658Peak, m_faderNow, qreal(now - m_beatStartMs) / m_beatMs,
@@ -6964,6 +6974,7 @@ void TrackEngine::setTrackAudio(const QVariantList &level, const QVariantList &k
     m_audLevel.clear();
     m_audKick.clear();
     m_kickTail.clear();
+    m_kickBody.clear();
     m_audHigh.clear();
     m_dropVocalSec = -1;                 // R460: (R464_RESEND_FALL: the fall is reset in trackLoaded())
     m_dropVocalRun = 0;
@@ -7169,7 +7180,7 @@ void TrackEngine::clearMusicDark()
     m_r671RowBeat = -1;
     m_r672And = 0;                       // TRACK_APP_BARAND_R672
     m_r680Early = 0;
-    m_r682Shape = 0.0;
+    m_r682Shape = m_r686Body = 0.0;
     m_r672Pick = 0;                      // TRACK_APP_PICKUP_R672
     m_r672PickAt = -1;
     m_pumpNow = -1.0;                    // runde 359
@@ -17725,7 +17736,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // half beat a real one (5+) and the strongest between the beats, on 4 of the
     // last 8 groove beats. In a groove or a drop only (the groove rule's own gates).
     m_r680Early = 0;
-    m_r682Shape = 0.0;
+    m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;
     m_andSeen.clear();
     if (m_onsetLow.isEmpty() == false && isBuild == false && isBreak == false && r675Bass
@@ -18767,7 +18778,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // TRACK_APP_KICKTAIL_R684. The deepest dip may be late.
             // Compare like with like, or keep the entire R682 window.
             bool useTail = m_kickTail.count() == m_audPump.count() && m_kickTail.at(beat - 1) >= 0;
-            int sum = 0, tailSum = 0, count = 0;
+            bool useBody = useTail && m_kickBody.count() == m_audPump.count() && m_kickBody.at(beat - 1) >= 0;
+            int sum = 0, tailSum = 0, bodySum = 0, count = 0;
             for (int b = qMax(secStart, beat - 4); b < secEnd && b <= beat + 4; ++b)
             {
                 if (b != beat && r501KickAt(b, true) == 1)
@@ -18779,6 +18791,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                         useTail = tail >= 0;
                         tailSum += tail;
                     }
+                    if (useBody)
+                    {
+                        const int body = m_kickBody.at(b - 1);
+                        useBody = body >= 0;
+                        bodySum += body;
+                    }
                     ++count;
                 }
             }
@@ -18788,6 +18806,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_r682Shape = useTail
                     ? -r682Shape(m_kickTail.at(beat - 1), qreal(tailSum) / count, fader)
                     : r682Shape(m_audPump.at(beat - 1), qreal(sum) / count, fader);
+                m_r686Body = useTail && useBody
+                    ? -r682Shape(m_kickBody.at(beat - 1), qreal(bodySum) / count, fader)
+                    : m_r682Shape;
             }
         }
 
@@ -22743,12 +22764,12 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             }
             // Use one envelope even when the drop also has a move.
             // A re-hit between kicks owns its own clock and decay.
-            if (m_r682Shape != 0.0 && !r658Wash && group == m_compositionBase
+            if ((m_r682Shape != 0.0 || m_r686Body != 0.0) && !r658Wash && group == m_compositionBase
                 && m_r658HitAt.value(group, -1) >= m_beatStartMs
                 && m_pulseStart.value(group, -1) == m_r658HitAt.value(group)
                 && m_liveMove.value(group).subSteps <= 1
                 && !m_flashHeld.contains(group) && !m_padFlash.contains(group))
-                t = r682Age(t, m_beatMs, m_r682Shape);
+                t = r682Age(t, m_beatMs, m_r682Shape, m_r686Body);
             qreal pulsed = (1.0 - depth) + depth * strength * std::exp(-t / tau);
             if (m_faderNow < 0.45 && (m_andBass || m_r672Pick > 0) && m_beatMs > 0.0
                 && (group == m_compositionBase || smallWash(group)) && m_liveMove.value(group).subSteps <= 1)
@@ -26015,7 +26036,7 @@ void TrackEngine::release()
     nextForget();                // R483_NEXT_RELEASE: the looks NEXT threw away go with the show
     m_nextSkipped.clear();       // R487_B4_SKIP_RESET: and its look-skip line (else on the next SHOW ON)
     m_r680Early = 0;
-    m_r682Shape = 0.0;
+    m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;           // R463_PLUCK_RESET
     m_pluckSlots = 0;
     // the opening picture goes with everything else - and its tile with it:
@@ -26415,7 +26436,7 @@ void TrackEngine::idle()
     m_sequenceGroups.clear();
     m_restUntil = -1;
     m_r680Early = 0;
-    m_r682Shape = 0.0;
+    m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;                   // R463_PLUCK_RESET
     m_pluckSlots = 0;
     if (m_doc == nullptr)
@@ -28260,7 +28281,7 @@ void TrackEngine::stopAll()
     m_pulseTimer.stop();
     stopEcho();
     m_r680Early = 0;
-    m_r682Shape = 0.0;
+    m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;           // R463_PLUCK_RESET
     m_pluckSlots = 0;
     m_flash = false;
