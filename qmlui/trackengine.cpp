@@ -13199,6 +13199,64 @@ static int r679Zoom(int baseline, int mode, int original, int phase, double fade
     return baseline <= 4 ? baseline + amount : baseline - amount;
 }
 
+// TRACK_APP_PHRASESPACE_R691. A one- or two-bar strip-down inside a
+// groove or drop. Keep the kick in front and leave room for the return.
+// Read complete bars in this section only, including after a seek.
+static qreal r691Space(const QVector<quint8> &level, const QVector<quint8> &kick,
+                       const QVector<quint8> &mid, const QVector<quint8> &high,
+                       int barStart, int first, int end)
+{
+    if (level.count() != kick.count() || level.count() != mid.count()
+        || level.count() != high.count() || first < 1 || barStart < first + 4
+        || barStart + 7 >= end || barStart + 7 > level.count())
+        return 0.0;
+
+    // Compare the same beat in both neighbouring bars. One loud snare
+    // or a missing kick alone must not pull down the whole room.
+    auto passage = [&](int from, int back) -> qreal {
+        if (from - 4 < first || back + 3 >= end || back + 3 > level.count()
+            || kick.at(back - 1) < 51)
+            return 0.0;
+        // The first half-bar back must already be louder. A fill
+        // near its end is too late to open the wash on the downbeat.
+        if (level.at(back - 1) + level.at(back) <= level.at(back - 3) + level.at(back - 2))
+            return 0.0;
+        qreal amount = 1.0;
+        for (int b = from; b < back; b += 4)
+        {
+            int thin = 0, hits = 0, bandGap = 0, levelGap = 0;
+            for (int j = 0; j < 4; ++j)
+            {
+                const int left = from - 5 + j, right = back - 1 + j, i = b - 1 + j;
+                if (level.at(i) < 51)
+                    return 0.0;
+                const int gap = qMin(mid.at(left) + high.at(left), mid.at(right) + high.at(right))
+                              - mid.at(i) - high.at(i);
+                bandGap += gap;
+                levelGap += qMin(level.at(left), level.at(right)) - level.at(i);
+                if (gap >= 20)
+                    ++thin;
+                if (kick.at(i) >= 51 && kick.at(left) >= 51 && kick.at(right) >= 51)
+                    ++hits;
+            }
+            if (hits < 3 || thin < 3)
+                return 0.0;
+            // Four beats, two upper bands and one overall level, all 0..255.
+            amount = qMin(amount, (bandGap / 2040.0 - 0.06) / 0.15);
+            amount = qMin(amount, (levelGap / 1020.0 - 0.025) / 0.115);
+        }
+        return qMax(0.0, amount);
+    };
+    const qreal pair = qMax(passage(barStart - 4, barStart + 4), passage(barStart, barStart + 8));
+    return pair > 0.0 ? pair : passage(barStart, barStart + 4);
+}
+
+static qreal r691Dim(qreal amount, qreal fader, bool base)
+{
+    const qreal mix = qBound(0.0, (fader - 0.05) / 0.95, 1.0);
+    return 1.0 - amount * mix * (2.0 - mix) * (base ? 0.16 : 0.38);
+}
+
 void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                        qreal energy, qreal sectionEnergy, int division, bool sectionChanged,
                        const QString &nextState, int beatsToNext, qreal bpm, qreal levelScale,
@@ -19000,6 +19058,24 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     }
     // R488_DX_BREATH_DARK: aandedraet - the effects out on the phrase's last beat (before the base cover)
     dropFormBreathDark(darkGroups, castSet, base, isDrop ? dropBar : -1, beatInBar);
+    // A level change for an existing wash only. The song's own dark,
+    // manual looks, the drop landing and special sequences take priority.
+    qreal r691Amount = 0.0;
+    if (r679Live && fader > 0.05 && !landing && !isIntro && !isOutro && !isBreak && !isBuild
+        && (isDrop || dropHidden || state == QStringLiteral("normal") || state == QStringLiteral("drive"))
+        && !m_hold && !m_forceOn && !m_autoFade && !m_mixGlide && !m_stutter && !djLoopOn()
+        && !m_labActive && !m_startScene && !lightsOut() && !m_vocalNow && !m_dropVocal
+        && m_r493DiscoPhase == 0 && m_r493MelW <= 0.0 && m_r493MelWTo <= 0.0
+        && m_sequenceGroups.isEmpty() && m_musicDarkEvent.isEmpty() && m_fallAheadMul >= 1.0
+        && m_hitKind == 0 && m_hitAmokFrom < 0 && !exposureRest && m_override.isEmpty()
+        && (!isDrop || dropBar >= 2) && (!dropHidden || bar >= 2)
+        && base == m_compositionBase && ambientBase(base) && castSet.contains(base)
+        && !darkGroups.contains(base))
+    {
+        const int first = isDrop ? qMax(secStart, beat - beatInBar - 4 * dropBar) : secStart;
+        r691Amount = r691Space(m_audLevel, m_audKick, m_audMid, m_audHigh,
+                               beat - beatInBar, first, secEnd);
+    }
     m_baseCover.clear();
     foreach (const QString &key, castSet)
     {
@@ -19529,6 +19605,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // R493_A4_ROOM_LEVEL: the laser roof's bars steady from the slider and the wash low under
         // them; the disco ball dims the rest a little (both 1.0 when off). The dark still wins
         groupLevel = r493RoomLevel(key, groupLevel, still);
+        if (r691Amount > 0.0 && !g.strobes && !g.lasers && !g.patternDevice
+            && (g.hasDimmer || g.rgb) && (key == base || (smallWash(key) && key != m_rhythmLead)))
+            groupLevel *= r691Dim(r691Amount, fader, key == base);
         qreal glBase = darkGroups.contains(key) ? 0.0 : groupLevel;
         // the colour this group can actually show (a wheel has seven, the
         // palette has more) - and the motion pick below matches on it too,
