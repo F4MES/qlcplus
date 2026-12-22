@@ -556,6 +556,8 @@ void TrackManager::handleTrack(const QJsonObject &obj)
     for (int i = 0; i < highRawArr.count(); i++) m_highRaw.append(highRawArr.at(i).toInt());
     if (m_engine != nullptr)            // R356_TRACK_AUDIO: the silence, read ahead
         m_engine->setTrackAudio(m_waveform, m_kickRaw, m_highRaw);
+    if (m_engine != nullptr)            // TRACK_APP_LEVELSTABS_R694: the sudden differences in level
+        m_engine->setTrackJumps(obj.value(QStringLiteral("levelJump")).toArray().toVariantList());
     if (m_engine != nullptr)            // R357_FILLS: rekordbox' fill-ins
         m_engine->setTrackFills(obj.value(QStringLiteral("fills")).toArray().toVariantList());
     if (m_engine != nullptr)            // R358_RHYTHM: the mids and the highs' quarter-beat onsets

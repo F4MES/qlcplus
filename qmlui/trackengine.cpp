@@ -958,6 +958,35 @@ void TrackEngine::slotPulseTimer()
                 }
             }
         }
+        // TRACK_APP_SIXSTAB_R694: ... and on the bar's own stab on a sixteenth (tick() read it) - the same groups, the
+        // same short hit; a frame that comes 0.15 of a beat late lets it pass
+        if (m_faderNow >= 0.45 && m_r694Six > 0 && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
+            && (key == m_compositionBase || smallWash(key)) && m_liveMove.value(key).subSteps <= 1
+            && m_r694SixSeen.value(key, 0) < m_r694SixQ)
+        {
+            const qreal r694Within = qreal(now - m_beatStartMs) / m_beatMs;
+            const qreal r694At = 0.25 * qreal(m_r694SixQ);
+            if (r694Within >= r694At)
+            {
+                m_r694SixSeen.insert(key, m_r694SixQ);
+                if (r694Within < r694At + 0.15)
+                {
+                    qreal st = 0.55 + 0.30 * qMin(1.0, qreal(m_r694Six) / 13.0);
+                    if (m_pulseStart.value(key, -1) == now)
+                        st = qMax(st, m_pulseStrength.value(key, 0.0));
+                    m_pulseStart.insert(key, now);
+                    m_pulseStrength.insert(key, st);
+                    const qreal tau = r688PickupTau(m_beatMs, r694Within);
+                    m_r672PickHit.insert(key, PickupPulse{now, tau});
+                    if (key == m_compositionBase)
+                    {
+                        m_r672PickAt = now;
+                        m_r688PickTau = tau;
+                        m_r672PickSt = st;
+                    }
+                }
+            }
+        }
         // eighths and sixteenths: the pattern steps between the beats
         TrackMove mv = m_liveMove.value(key);
         const bool barOverlap = m_fullAuto && m_groups.value(key).lasers
@@ -4345,6 +4374,24 @@ qreal TrackEngine::dropSizeAt(int beat) const
     return qBound(0.0, (size - 0.30) / 0.40, 1.0);
 }
 
+void TrackEngine::setTrackJumps(const QVariantList &levelJump)
+{
+    // TRACK_APP_LEVELSTABS_R694: beat for beat with the waveform, or not at all
+    m_r694Jump.clear();
+    if (m_audLevel.isEmpty() || levelJump.count() != m_audLevel.count())
+        return;
+    m_r694Jump.reserve(levelJump.count());
+    for (const QVariant &v : levelJump)
+        m_r694Jump.append(quint16(qBound(0, v.toInt(), 65535)));
+}
+
+int TrackEngine::levelJump(int beat, int quarter) const
+{
+    if (beat < 1 || beat > m_r694Jump.count() || quarter < 0 || quarter > 3)
+        return -1;
+    return (m_r694Jump.at(beat - 1) >> (4 * quarter)) & 0xf;
+}
+
 /* ---- runde 359 ---- */
 void TrackEngine::setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail,
                                const QVariantList &kickBody)
@@ -4774,6 +4821,8 @@ void TrackEngine::r536Section(int secStart, int secEnd)
         if (m_r618Kick.isEmpty() == false && m_testTrack == false)
             logSignal(QStringLiteral("sig:break-kicks:%1@%2").arg(m_r618Kick.count()).arg(secStart));
     }
+    if (m_r694Own)
+        return;                          // TRACK_APP_LEVELSTABS_R694: this break's stabs are the level's (r694Section)
     QVector<int> lv;
     for (int b = a; b < e; b++)
         lv << m_audLevel.at(b - 1);
@@ -5066,6 +5115,200 @@ void TrackEngine::r678BreakRiff(int secStart, int secEnd)
     }
 }
 
+/* =====================================================================
+ * TRACK_APP_LEVELSTABS_R694 (Tobias 12-22: "Maaske ikke HELT stille break-stabs, men bare hvor der er forholdsvis stille i
+ * et par beats i hvert fald. Det er nok mere lydniveau forskellen der skal lave stabbet ... en pludselig forskel i
+ * lydniveau. Skal selvfoelgelig stadig koere praecis paa samme maade til latch soltauw edits som det goer nu").
+ *
+ * What makes a stab is the JUMP. The bridge measures it on the raw waveform (levelJump, four nibbles a beat): the 60 ms
+ * from the quarter on against the median of the two beats before it - at least twice as loud, half as loud again as the
+ * moment before, out of a passage under 40 % of the track's own top. A beat's mean cannot see it (a stab every other
+ * beat with its tail fills the mean), which is why R536 found 32 % of the jumps in the breaks of 14 real tracks and
+ * blinked twice on a rhythm for every one it hit. Among the jumps the engine takes a break's stabs:
+ *  - a third of the track's top or more (R694_LEAST), and at least six tenths of the biggest jump within two bars -
+ *    ANOTR's chord on every other beat, not the little one between;
+ *  - a note, a chord, a clap: the mids and the highs are in it. Not a kick (R618 / R619 have a break's lone kicks), not a
+ *    sung beat, and nothing at all in a sung break (R617);
+ *  - half a beat apart, the bigger first; a run of eight or more at one even spacing of a beat or less is a running
+ *    rhythm, not stabs.
+ * They play as a Latch x Positive stab does (r536StabFrame: one strobe lamp, as bright as the jump is big), from 75 %.
+ * Between two stabs no more than a bar apart the strobe lamps are the stabs' alone: dark in between, and none of
+ * R651's smaller hits there. The wash heads, the Minis and the laser bars move on the same stabs in place of those hits,
+ * from 50 % (R665's pump). The Latch x Positive part itself (r694LatchPart) and a track whose bridge sent no levelJump
+ * keep R536 / R646 / R678 as they were.
+ *   sig:break-jumps:<stabs>:<beats of passage>@<section start>[:sung-off]
+ * ===================================================================== */
+
+#define R694_LEAST 5                     // of 15: a third of the track's top
+#define R694_SHARE 0.6                   // ... and of the biggest within R694_SPAN beats either side
+#define R694_SPAN  8
+#define R694_RUN   8                     // a running rhythm: this many at one even spacing of a beat or less
+#define R694_JOIN  4                     // two stabs this many beats apart or less are one passage
+
+bool TrackEngine::r694LatchPart() const
+{
+    // the two edits by name, and their part by its shape: 16 or more of R536's strict stabs inside 32 beats, half of
+    // them or more off the beat. 88 tracks: Positive x Latch has 25, 17 of them off the beat; no other track over 12
+    const QString title = m_trackTitle.toLower();
+    if (title.contains(QStringLiteral("positive"))
+        && (title.contains(QStringLiteral("latch")) || title.contains(QStringLiteral("jamback"))))
+        return true;
+    const int n = int(m_audLevel.count());
+    if (n == 0 || m_audKick.count() != n || m_onsetMid.count() != n || m_onsetHigh.count() != n)
+        return true;                     // nothing to tell by: as it was
+    QVector<int> all(n + 1, 0), off(n + 1, 0);
+    for (int b = 2; b <= n; b++)
+    {
+        if (m_audKick.at(b - 1) >= 51)
+            continue;
+        int sum = 0, cnt = 0;
+        bool gap = false;
+        for (int q = qMax(1, b - 8); q < b; q++)
+        {
+            sum += m_audLevel.at(q - 1);
+            cnt++;
+            if (b - q <= 4 && m_audLevel.at(q - 1) < R536_GAP)
+                gap = true;
+        }
+        if (gap == false || sum / cnt > R536_QUIET)
+            continue;
+        for (int q = 0; q < 4; q++)
+            if (onsetMid(b, q) >= R536_MID && onsetHigh(b, q) >= R536_HIGH)
+            {
+                all[b]++;
+                if (q > 0)
+                    off[b]++;
+            }
+    }
+    for (int w = 1; w <= n; w += 4)
+    {
+        int count = 0, away = 0;
+        for (int b = w; b < qMin(n + 1, w + 32); b++)
+        {
+            count += all.at(b);
+            away += off.at(b);
+        }
+        if (count >= 16 && 2 * away >= count)
+            return true;
+    }
+    return false;
+}
+
+void TrackEngine::r694Section(int secStart, int secEnd)
+{
+    m_r694Beats.clear();
+    m_r694Str.clear();
+    m_r694Count = 0;
+    m_r536Map.clear();
+    const int n = int(m_audLevel.count());
+    if (n == 0 || m_r694Jump.count() != n || m_audKick.count() != n || m_onsetLow.count() != n
+        || m_onsetMid.count() != n || m_onsetHigh.count() != n)
+        return;
+    const int a = qBound(1, secStart, n);
+    const int e = qBound(a + 1, secEnd > secStart ? secEnd : a + 64, n + 1);
+    const bool bands = m_audMid.count() == n && m_audHigh.count() == n;
+    auto sung = [this, bands](int b) {
+        return bands && m_audMid.at(b - 1) >= 0.55 * 255.0 && m_audKick.at(b - 1) < 51 && m_audHigh.at(b - 1) < 128
+               && m_audLevel.at(b - 1) >= 0.15 * 255.0;
+    };
+    int voices = 0;
+    for (int b = a; b < e; b++)
+        if (sung(b))
+            voices++;
+    if (voices > R536_VOCAL_MAX * (e - a))
+    {
+        if (m_testTrack == false)
+            logSignal(QStringLiteral("sig:break-jumps:0:0@%1:sung-off").arg(secStart));
+        return;
+    }
+    // the jumps that can be a stab (position = beat * 4 + quarter)
+    QMap<int, int> found;
+    for (int b = a + 1; b < e; b++)
+    {
+        if (sung(b))
+            continue;
+        for (int q = 0; q < 4; q++)
+        {
+            const int jump = levelJump(b, q);
+            if (jump < R694_LEAST || onsetMid(b, q) + onsetHigh(b, q) < 7)
+                continue;
+            if (m_audKick.at(b - 1) >= R618_KICK && onsetLow(b, q) >= 8)
+                continue;                // a kick
+            found.insert(4 * b + q, jump);
+        }
+    }
+    // the strong ones of their two bars, the bigger first, half a beat apart
+    QList<QPair<int, int> > order;       // (-jump, position)
+    for (auto it = found.constBegin(); it != found.constEnd(); ++it)
+    {
+        int top = 0;
+        for (auto o = found.lowerBound(it.key() - 4 * R694_SPAN); o != found.constEnd() && o.key() <= it.key() + 4 * R694_SPAN; ++o)
+            top = qMax(top, o.value());
+        if (qreal(it.value()) >= R694_SHARE * qreal(top) - 1e-9)
+            order << qMakePair(-it.value(), it.key());
+    }
+    std::sort(order.begin(), order.end());
+    QMap<int, int> kept;
+    for (const QPair<int, int> &o : order)
+        if (kept.contains(o.second - 1) == false && kept.contains(o.second + 1) == false)
+            kept.insert(o.second, -o.first);
+    // a running rhythm is not stabs
+    QSet<int> running;
+    for (int gap = 2; gap <= 4; gap++)
+        for (auto it = kept.constBegin(); it != kept.constEnd(); ++it)
+        {
+            if (kept.contains(it.key() - gap))
+                continue;
+            int len = 1;
+            while (kept.contains(it.key() + len * gap))
+                len++;
+            if (len >= R694_RUN)
+                for (int i = 0; i < len; i++)
+                    running.insert(it.key() + i * gap);
+        }
+    int last = -1;
+    for (auto it = kept.constBegin(); it != kept.constEnd(); ++it)
+    {
+        if (running.contains(it.key()))
+            continue;
+        const int b = it.key() / 4, q = it.key() % 4;
+        m_r694Str.insert(it.key(), it.value());
+        if (breakStabs())
+            m_r536Map.insert(b, m_r536Map.value(b, 0) | (1 << q));
+        for (int x = (last >= 0 && b - last <= R694_JOIN) ? last : b; x <= b; x++)
+            m_r694Beats.insert(x);
+        last = b;
+        m_r694Count++;
+    }
+    // the wash and the bars: the stabs in place of R651's hits in the passages - a kick stays a hit
+    foreach (int b, m_r694Beats)
+    {
+        int bits = m_r651Map.value(b, 0);
+        for (int q = 0; q < 4; q++)
+        {
+            if ((bits & (1 << q)) == 0 || (m_audKick.at(b - 1) >= R618_KICK && onsetLow(b, q) >= 8))
+                continue;
+            bits &= ~(1 << q);
+            m_r651Str.remove(4 * b + q);
+            m_r651BigQ.remove(4 * b + q);
+        }
+        if (bits != 0)
+            m_r651Map.insert(b, bits);
+        else
+            m_r651Map.remove(b);
+    }
+    for (auto it = m_r694Str.constBegin(); it != m_r694Str.constEnd(); ++it)
+    {
+        const int b = it.key() / 4;
+        m_r651Map.insert(b, m_r651Map.value(b, 0) | (1 << (it.key() % 4)));
+        m_r651Str.insert(it.key(), qBound(0.0, qreal(it.value()) / 15.0, 1.0));
+        if (it.value() >= 10)
+            m_r651BigQ.insert(it.key());
+    }
+    if (m_r694Count > 0 && m_testTrack == false)
+        logSignal(QStringLiteral("sig:break-jumps:%1:%2@%3").arg(m_r694Count).arg(m_r694Beats.count()).arg(secStart));
+}
+
 void TrackEngine::r651Fire(qint64 now)
 {
     // this frame's hit, if a quarter with one has just begun (none late)
@@ -5162,6 +5405,8 @@ bool TrackEngine::r536StabFrame(qint64 now)
         m_r536Head = head;
         m_r536Start = now;
         m_r536Strength = qBound(0.0, (qMax(0, onsetMid(m_lastBeat, k)) + qMax(0, onsetHigh(m_lastBeat, k))) / 30.0, 1.0);
+        if (m_r694Own)                   // TRACK_APP_LEVELSTABS_R694: as bright as the jump is big
+            m_r536Strength = qBound(0.0, qreal(m_r694Str.value(m_lastBeat * 4 + k, 8)) / 13.0, 1.0);
     }
     for (int i = 0; i < n; i++)
     {
@@ -5421,6 +5666,38 @@ int TrackEngine::r672Pickup(int beat) const
     return (v >= 12 || r672Bars(0, beat, 3, 6)) ? v : 0;
 }
 
+// TRACK_APP_SIXSTAB_R694 (Tobias 12-22: "faa det til at foelge musikken bedre"). Measured on R693 over 74 tracks of his own
+// library, 55-95 %, every sound weighed by its strength (ana/missmass.py): after the kicks (99 %) and the "and", the
+// biggest thing nobody played in the grooves and the drops was the stab, chord or percussion on a SIXTEENTH - of the
+// strong ones (11+) 0-16 % were answered; R672 plays the bar's own "and" and the bass's pick-up note alone.
+// The first or the last sixteenth of this beat is played (its strength 0-15, 0: none; quarter: which): the mids at 12+
+// (the track's own 90th percentile), or the mids or the highs at 9+ as the bar's own figure (r672Bars), half again over the
+// "and" beside it - and not a running sixteenth line. About one groove beat in ten; none at all on a fifth of the tracks.
+// A build (midsOnly): the notes and the chords, never the hats (R534)
+int TrackEngine::r694SixStab(int beat, bool midsOnly, int *quarter) const
+{
+    int best = 0;
+    for (int band = 1; band <= (midsOnly ? 1 : 2); band++)
+    {
+        const int half = band == 1 ? onsetMid(beat, 2) : onsetHigh(beat, 2);
+        for (int q = 1; q <= 3; q += 2)
+        {
+            const int v = band == 1 ? onsetMid(beat, q) : onsetHigh(beat, q);
+            const int other = band == 1 ? onsetMid(beat, 4 - q) : onsetHigh(beat, 4 - q);
+            if (v < 9 || v <= best || 2 * v < 3 * half)
+                continue;
+            if (5 * other >= 4 * v && 2 * half >= v)
+                continue;                // a running line
+            if ((band == 1 && v >= 12) || r672Bars(band, beat, q, 8))
+            {
+                best = v;
+                *quarter = q;
+            }
+        }
+    }
+    return best;
+}
+
 bool TrackEngine::r671AndPlays(int beat) const
 {
     // TRACK_APP_ANDANSWER_R671: the beat's own "and" plays - a hat, a clap or a note on the half beat (R597's line)
@@ -5607,8 +5884,8 @@ bool TrackEngine::r597Live(const QString &group) const
     const TrackGroup &g = m_groups.value(group);
     if (g.strobes)
         return m_r597Shown && group == m_r536Key;
-    if (m_r651Live && g.heads && g.lasers == false && g.patternDevice == false && g.strobes == false)
-        return true;                     // TRACK_APP_BREAKLIFE_R651: every wash-head group in the break, base or not
+    if (m_r651Live && (g.heads || (m_r694Own && smallWash(group))) && g.lasers == false && g.patternDevice == false && g.strobes == false)
+        return true;                     // TRACK_APP_BREAKLIFE_R651: every wash-head group in the break, base or not (R694: the Minis too)
     return g.heads && group == m_compositionBase && (m_r597Drop || m_r597Melody);
 }
 
@@ -5918,7 +6195,7 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
         return 1.0;
     // TRACK_APP_BREAKLIFE_R651: the wash heads in a break from 85 % - full on a hit, down to 65-40 % over the beat
     // (a big hit: the floor deeper), slowly back up after two beats with none; before the first hit as they were
-    if (m_r651Live && g.heads && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0)
+    if (m_r651Live && (g.heads || (m_r694Own && smallWash(group))) && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0)
     {
         // TRACK_APP_BREAKLOW_R665: from 50 % - down to 0.85 there, 0.74 at 62 %, 0.62 at 75 %, 0.40 at the stop
         const qreal top = qBound(0.0, (m_faderReal - R665_BREAK_FROM) / (1.0 - R665_BREAK_FROM), 1.0);
@@ -7034,6 +7311,7 @@ void TrackEngine::learnColour(const QString &picked, const QString &shown)
 void TrackEngine::setTrackAudio(const QVariantList &level, const QVariantList &kickRaw, const QVariantList &highRaw)
 {
     m_audLevel.clear();
+    m_r694Jump.clear();                  // TRACK_APP_LEVELSTABS_R694
     m_audKick.clear();
     m_kickTail.clear();
     m_kickBody.clear();
@@ -7247,6 +7525,8 @@ void TrackEngine::clearMusicDark()
     m_r672Pick = 0;                      // TRACK_APP_PICKUP_R672
     m_r672PickAt = -1;
     m_r672PickHit.clear();
+    m_r694Six = 0;                       // TRACK_APP_SIXSTAB_R694
+    m_r694Own = false;                   // TRACK_APP_LEVELSTABS_R694
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -9513,7 +9793,10 @@ static qreal r675Support(qreal want, qreal fader, bool drop)
 
 static qreal r675StrobeChance(qreal fader, bool drop)
 {
-    const qreal from = drop ? ENGINE_STROBE_ON : 0.40;
+    // TRACK_APP_LOWGROOVE_R694 (Tobias 12-22: "Grooves ved 35% maa du gerne fixe"): a groove's line is the drop's again
+    // (30 %; it was 40 %) - one groove in seven there, one in four at 35 %, two in five at 40 %, all from 55 %
+    Q_UNUSED(drop)
+    const qreal from = ENGINE_STROBE_ON;
     if (fader < from)
         return 0.0;
     return 0.06 + 0.94 * qBound(0.0, (fader - from) / (0.55 - from), 1.0);
@@ -15571,7 +15854,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_aniPooled == false && m_groups.value(key).patternDevice)
             continue;
         if (m_groups.value(key).strobes && (!m_strobesPooled || fader < ENGINE_STROBE_ON
-            || (m_fullAuto && !r540Hit && !isDrop && fader < 0.40)))
+            || (m_fullAuto && !r540Hit && (isBreak || isBuild) && fader < 0.40)))   // TRACK_APP_LOWGROOVE_R694: a groove from 30 %
             continue;
         if (m_fullAuto && !r540Hit && ((fader < 0.20 && m_groups.value(key).lasers)
             || (fader <= 0.10 + 1e-6 && smallWash(key))))
@@ -15783,6 +16066,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (r678Refresh)
     {
         m_r536For = secStart;
+        // TRACK_APP_LEVELSTABS_R694: whose the stabs of this break are (a break without the bridge's levelJump and the
+        // Latch x Positive part: R536's, as before)
+        m_r694Own = isBreak && m_r694Jump.isEmpty() == false && m_r694Jump.count() == m_audLevel.count()
+                    && r694LatchPart() == false;
+        m_r694Beats.clear();
+        m_r694Str.clear();
+        m_r694Count = 0;
         if (isBreak && breakStabs())
             r536Section(secStart, secEnd);
         else
@@ -15815,7 +16105,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_r651BigQ.clear();
         }
     }
-    if (r678Refresh && isBreak && breakStabs())
+    if (r678Refresh && m_r694Own)
+        r694Section(secStart, secEnd);   // TRACK_APP_LEVELSTABS_R694 (after R651's hits: it takes their place)
+    else if (r678Refresh && isBreak && breakStabs())
         r678BreakRiff(secStart, secEnd);
     m_r651BreakHigh = isBreak && m_faderReal >= R651_FADER - 1e-9 && hold == false && isCalm == false && still == false;
     {
@@ -15851,12 +16143,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                  && m_groupOff.contains(m_r536Key) == false;
     // R678: an additional riff only takes the row on its own beats. Keep
     // R651 live for the heads, the bars and the other break accents.
-    const bool r678Note = !m_r536Active && m_r536Map.contains(beat) && !preDrop && !m_mixing
+    const bool r694Passage = m_r694Own && m_r694Beats.contains(beat);   // TRACK_APP_LEVELSTABS_R694
+    const bool r678Note = !m_r536Active && (m_r536Map.contains(beat) || (r694Passage && breakStabs())) && !preDrop && !m_mixing
                        && !savedActive() && !m_flash && !m_flashHeld.contains(m_r536Key)
                        && !m_padFlash.contains(m_r536Key) && !r509PauseOn()
                        && !(m_forceOn && (beat >= m_forceFrom || state == m_forceSection));
     const bool r536Want = m_lastStage == 0 && (m_r536Active || r678Note) && isBreak && breakStabs()   // TRACK_APP_FIXROUND_R658
-                       && m_faderReal >= (m_r536Silent ? R536_SILENT_FADER : R536_FADER) - 1e-9   // TRACK_APP_STABSILENT_R616
+                       && m_faderReal >= (m_r536Silent || m_r694Own ? R536_SILENT_FADER : R536_FADER) - 1e-9   // TRACK_APP_STABSILENT_R616, TRACK_APP_LEVELSTABS_R694
                        && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key) && m_groupOff.contains(m_r536Key) == false
                        && hold == false && isCalm == false && still == false && (m_mixing == false || r646MixQuietIn())   // R646
                        && m_blackout == false;
@@ -15910,6 +16203,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     const bool r651Hit = m_r651Live && breakStabs() && m_r536Key.isEmpty() == false && eligible.contains(m_r536Key)
                          && m_faderReal >= R665_BREAK_STROBE - 1e-9   // TRACK_APP_BREAKLOW_R665
                          && m_groupOff.contains(m_r536Key) == false && m_r651Map.contains(beat)
+                         && r694Passage == false                       // TRACK_APP_LEVELSTABS_R694: the stabs' own beats
                          && !(preDrop && castSet.contains(m_r536Key))
                          && !(m_forceOn && (beat >= m_forceFrom || state == m_forceSection));   // TRACK_APP_FIXROUND_R658
     m_r651StrobeOn = r651Hit;
@@ -18035,6 +18329,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             }
         }
     }
+    // TRACK_APP_SIXSTAB_R694: the bar's own stab on a sixteenth - the pick-up's gates, and a build before its last bar;
+    // never a sixteenth beside the bass's "and" or its pick-up note (those are played)
+    m_r694Six = 0;
+    m_r694SixQ = 0;
+    m_r694SixSeen.clear();
+    if (m_onsetMid.isEmpty() == false && m_onsetHigh.isEmpty() == false && isBreak == false
+        && fader >= 0.45 && isCalm == false && still == false && m_mixing == false && preDrop == false
+        && silenceNow == false && m_r672Pick == 0 && !(m_andBass && onsetLow(beat, 2) >= 5))
+        m_r694Six = r694SixStab(beat, isBuild, &m_r694SixQ);
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): a break's melody pattern - the same
     // quarter hit (6+ in the mids) on 6 of the last 8 beats. The mids, not the
     // highs: the hats that stay when the kick goes gave half of all break beats.
@@ -20535,6 +20838,45 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                                  && fader >= R655_FROM - 1e-9 && savedActive() == false && r669StrongHit(beat);
             if (r669Hit)
                 pulseBeat = true;
+            // TRACK_APP_LOWGROOVE_R694 (Tobias 12-22: "Grooves ved 35% maa du gerne fixe"; 12-19: "Ikke bredere, taettere.
+            // Saadan at energi-slideren er mere linear"). On the 14 tracks and 74 more a lamp jumped on 23-27 % of a
+            // groove's kicks at 35 % against 98 % in the drop beside it, and on 90-99 % at 55 %: the wash pulsed on 1, or
+            // 1 and 3, a third of its level deep. In a groove from 20 % the wash now plays EVERY kick of the bar - its
+            // drawn beats in full, the kicks between them smaller the lower the slider (0.35 of the hit at 20 %, 0.63 at
+            // 35 %, all of it at 55 %) - and falls at least 0.40 deep at 20 %, 0.61 at 35 %, 0.90 at 55 % (the foundation's
+            // floor holds the room, and R655's deep pump takes over at 55 %: the melody lift, R597, kept it out of every
+            // groove under that - and R674's shift with it). A drop under 50 % whose pulse was drawn on 1+3 or 2+4 (three in
+            // ten) left half its kicks unplayed: the kicks between come at 0.70-1.0 of the hit. Not a drop form.
+            // From 55 % up the wash alone, or with the Minis, still played one kick a bar where that was drawn (R655 never
+            // deepens such a pulse): every kick there too. Under 20 %: untouched
+            const bool r694Groove = isBuild == false && isBreak == false && preDrop == false && hold == false && isCalm == false
+                && still == false && m_mixing == false && m_blackout == false && m_lastStage == 0 && savedActive() == false
+                && silent == false && silenceNow == false && m_hitReturning == false && m_hitZero == false
+                && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false
+                && m_flash == false && m_flashHeld.contains(key) == false && m_padFlash.contains(key) == false
+                && depth > 0.0 && m_kickGone < 4 && r501KickAt(beat, false) >= 0;
+            const bool r694Drop = isDrop && tier == 2 && m_formNow == 0 && fader < 0.50;
+            const bool r694Low = r694Groove && key == base && ((tier == 1 && isDrop == false) || r694Drop)
+                && ambientBase(key) && mv.bare == false && m_floorRound == false && m_r507WaveOn == false
+                && fader >= 0.20 - 1e-9;
+            const qreal r694X = qBound(0.0, (fader - 0.20) / 0.35, 1.0);
+            if (r694Low)
+                depth = qMax(depth, 0.40 + 0.50 * r694X);
+            if (key == base)
+                m_r694LowKey = r694Low ? key : QString();
+            // TRACK_APP_MINIPUMP_R694: the Minis stood flat through 59-79 % of the kicks of a groove or a drop at every
+            // ENERGY (their pulse a few per cent of what the eye sees) while the heads, the bars and the strobes fall to
+            // 1 % - the one light left on in the dark between two kicks. From 40 % they pump with the rest ("ligesom
+            // resten", Tobias 11-30): at least 0.45 deep at 40 %, 0.65 at 60 %, 0.90 from 85 %, from 50 % on every kick.
+            // Over a vocal they breathe shallow as before (R460); a drop form, the slow sway and the Minis' still colour
+            // under 30 % (R675) are theirs
+            if (r694Groove && smallWash(key) && (isDrop || tier == 1) && m_dropVocal == false && dropFormOwns(key) == false
+                && mv.sway <= 0.0 && mv.breatheBars <= 0 && fader >= 0.40 - 1e-9)
+            {
+                depth = qMax(depth, 0.45 + 0.45 * qBound(0.0, (fader - 0.40) / 0.45, 1.0));
+                if (fader >= 0.50 - 1e-9 && r501KickAt(beat, false) == 1)
+                    pulseBeat = true;
+            }
             // A KICKLESS STRETCH ON THE BASE (runde 268). No kick is no pulse
             // beat, so the base sat on (1 - depth) for the whole passage: 8 %
             // of its level at the top of a drop, where that floor is meant for
@@ -20640,6 +20982,16 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     if (r674Shift)
                         strength *= (0.40 + 0.45 * rise) * fade;
                 }
+            }
+            // TRACK_APP_LOWGROOVE_R694: ... a drawn beat all but full, and the kicks between them, smaller (beat 3 of a
+            // once-a-bar pulse nearer full)
+            if (r694Low && kick >= 0.0)
+                strength = qMax(strength, 0.90);
+            if (r694Low && pulseBeat == false && kick >= 0.20 && r501KickAt(beat, false) == 1)
+            {
+                pulseBeat = true;
+                const qreal r694Part = r694Drop ? 0.70 + 0.30 * r694X : 0.35 + 0.65 * r694X;
+                strength *= (mv.pulseOn == 3 && beatInBar == 2) ? qMin(1.0, 1.4 * r694Part) : r694Part;
             }
             // A fixture whose dimmer is a switch is driven by a square gate,
             // and a square gate stays SHUT until something re-opens it. On a
@@ -20786,7 +21138,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 || (m_fullAuto && g.lasers && !g.patternDevice && mv.pattern == ENGINE_PAT_CHASE))
                 anyPulse = true;
             m_pulseDepth.insert(key, depth);
-            m_breathe.insert(key, darkGroups.contains(key) ? 0 : mv.breatheBars);
+            // TRACK_APP_LOWGROOVE_R694: a groove that plays its kicks does not breathe over them (70-100 % over four bars:
+            // it took the hit away for half of every round)
+            m_breathe.insert(key, darkGroups.contains(key) || (r694Low && fader >= 0.25) ? 0 : mv.breatheBars);
             // a breath that starts, starts at the top of the sine (runde 273):
             // from full, where the light was, instead of a step to 0.85
             if (m_breathe.value(key, 0) > 0 && m_breathPhase.contains(key) == false)
@@ -21516,7 +21870,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (closing < 1.0) ev << "closing";
         if (m_kickGone >= 4 && isBreak == false) ev << "kick-gone";
         if (m_r536Live && m_r618StabsOk && r678Note)
-            ev << "break-riff";
+            ev << (m_r694Own ? "level-stabs" : "break-riff");          // TRACK_APP_LEVELSTABS_R694
         if (m_r536Live && m_r618StabsOk && m_r536Map.contains(beat))   // R536_EV: this beat's break stabs (bits 0-3)
             ev << QString("stab%1").arg(m_r536Map.value(beat));
         if (m_r653FiredBeat == beat)     // TRACK_APP_DROPHITS_R653: a burst that starts on one of the drop's hits
@@ -21582,6 +21936,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_timbreBias >= 0 && sectionChanged) ev << (m_timbreBias == 1 ? "timbre-bright" : "timbre-dark");   // R460 (R463_TIMBRE_LOG: on the section's beat)
         if (m_dropVocal) ev << "drop-vocal";
         if (m_andBass) ev << "and-bass";                               // R461
+        if (m_r694Six > 0) ev << QString("six-stab%1").arg(m_r694SixQ);   // TRACK_APP_SIXSTAB_R694
         if (m_pluckSlots != 0) ev << QString("pluck%1").arg(m_pluckSlots);
         if ((m_fallFrom >= 0 && beat >= m_fallFrom && beat < m_fallFrom + m_fallLen) || m_fallAheadMul < 1.0) ev << "fall";
         if (m_musicDarkEvent.isEmpty() == false) ev << m_musicDarkEvent;   // runde 356
@@ -23143,8 +23498,11 @@ qreal TrackEngine::pulseFactor(const QString &group) const
         const TrackFuncInfo &own = m_funcs.value(m_active.value(QStringLiteral("mot:") + group,
                                                                  Function::invalidId()));
         const qreal ml = qMax(own.minLit, own.peakLit);
+        // TRACK_APP_LOWGROOVE_R694: "Throb" and its like (every lamp at 47 % in the darkest step) held the pump up at 74 %:
+        // under the low groove's kicks two fifths of the step's light may go, for the moment between two of them
+        const qreal r694Own = m_r694LowKey == group ? 0.60 : 1.0;
         if (ml > 0.0)
-            factor = qMax(factor, qMin(1.0, ENGINE_OWN_FLOOR / ml)
+            factor = qMax(factor, qMin(r694Own, ENGINE_OWN_FLOOR / ml)
                                       * (ml >= ENGINE_OWN_FLOOR ? 1.0 - r655Deep : 1.0));   // TRACK_APP_DEEPPUMP_R655
     }
     return qMin(1.0, factor * r597Lift(group, now));   // TRACK_APP_MUSIC_R597 (11)
@@ -43236,6 +43594,7 @@ void TrackEngine::r493RoofBeat(QSet<QString> &castSet, const QStringList &eligib
     m_r493RoofTitle = m_trackTitle;
     if (beat - secStart > 3 || m_barsAloneNow || hold || isCalm || still || silent || r493HisPicks()
         || (breakStabs() && m_r536Active && m_faderReal >= (m_r536Silent ? R536_SILENT_FADER : R536_FADER) - 1e-9)   // R646
+        || (breakStabs() && m_r694Own && m_r694Count >= 4)             // TRACK_APP_LEVELSTABS_R694: its stabs want the strobes
         || fader < R493_ROOF_FADER || r493HazeOn() == false
         || secEnd - secStart < R493_ROOF_KICKLESS || r493Kickless(secStart, R493_ROOF_KICKLESS, 2) == false)
         return;

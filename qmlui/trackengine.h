@@ -1335,6 +1335,21 @@ public:
     QString r536StrobeKey() const;
     void r536Section(int secStart, int secEnd);
     void r678BreakRiff(int secStart, int secEnd);
+    /** TRACK_APP_LEVELSTABS_R694: a break's stabs by the sudden differences in level (the bridge's levelJump) */
+    void r694Section(int secStart, int secEnd);
+    bool r694LatchPart() const;          // Positive x Latch (and Jamback's Positive): R536's own map, untouched
+    int levelJump(int beat, int quarter) const;   // 0-15 (15 = the track's top), -1 not known
+    QVector<quint16> m_r694Jump;         // four nibbles per beat
+    bool m_r694Own = false;              // this break's stabs are picked here
+    int m_r694Count = 0;                 // ... how many
+    QSet<int> m_r694Beats;               // ... the beats of its stab passages (the strobe lamps are the stabs' there)
+    QHash<int, int> m_r694Str;           // ... beat * 4 + quarter -> the jump
+    /** TRACK_APP_SIXSTAB_R694: the bar's own stab on a sixteenth (quarter 1 or 3), its strength, 0 none */
+    int r694SixStab(int beat, bool midsOnly, int *quarter) const;
+    int m_r694Six = 0;
+    int m_r694SixQ = 0;
+    QHash<QString, int> m_r694SixSeen;
+    QString m_r694LowKey;                // TRACK_APP_LOWGROOVE_R694: the wash plays every kick on this beat (pulseFactor's floor)
     bool r536Owns(const QString &key) const { return m_r536Live && key == m_r536Key && heldFull(key) == false; }   // TRACK_APP_FIX_R574
     qreal r536PartOut(const QString &group, int index) const;
     bool r536StabFrame(qint64 now);
@@ -1617,6 +1632,7 @@ public:
     /** Runde 359 (R359_PUMP): per beat how far the sound falls between two
      *  kicks - 1 - (the quietest stretch after the first quarter of the beat
      *  / the beat's attack), 0-255. */
+    void setTrackJumps(const QVariantList &levelJump);   // TRACK_APP_LEVELSTABS_R694: after setTrackAudio()
     void setTrackPump(const QVariantList &pumpRaw, const QVariantList &kickTail = QVariantList(),
                       const QVariantList &kickBody = QVariantList());
     /** Runde 358 (R358_BRAKE): the deck's effective tempo from every status

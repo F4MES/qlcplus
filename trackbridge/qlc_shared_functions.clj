@@ -1207,6 +1207,72 @@
      :swing16 s16
      :swing8  s8}))
 
+;; TRACK_APP_LEVELSTABS_R694 (Tobias 12-22: "en pludselig forskel i lydniveau"): how far the level JUMPS on each quarter of
+;; a beat out of a relatively quiet two beats. Quiet: the median of the two beats up to the quarter, at most 40 % of the
+;; track's own top (the 98th percentile of the waveform's height). A jump: the median of the 60 ms from an instant near the
+;; quarter on is at least twice the quiet and half again over the loudest of the four half-frames just before it. Its size
+;; over the top, 0-15 per quarter, four nibbles a beat. The raw height only, so a blue waveform has it too.
+;; hs: the height of every half-frame; spans: [first-frame frames] per beat.
+(defn qlc-jump-nibbles [^doubles hs spans]
+  (let [len  (alength hs)
+        med  (fn [lo hi]
+               (let [lo (max 0 (long lo))
+                     hi (min len (long hi))]
+                 (if (>= lo hi)
+                   0.0
+                   (let [^doubles a (java.util.Arrays/copyOfRange hs (int lo) (int hi))]
+                     (java.util.Arrays/sort a)
+                     (aget a (quot (alength a) 2))))))
+        top  (if (pos? len)
+               (let [^doubles a (java.util.Arrays/copyOf hs (int len))]
+                 (java.util.Arrays/sort a)
+                 (max 1.0 (aget a (long (* 0.98 (dec len))))))
+               1.0)
+        loud (fn [lo hi]
+               (loop [i (long lo) m 0.0]
+                 (if (< i (long hi)) (recur (inc i) (max m (aget hs i))) m)))
+        jump (fn [s0 n q]
+               (let [at (+ s0 (quot (* q n) 4))
+                     lo (- at (* 2 n))]
+                 (if (or (neg? lo) (< n 24))
+                   0
+                   (let [quiet (double (med lo (- at (quot n 16))))
+                         w     (max 4 (quot n 10))]
+                     (if (> quiet (* 0.40 top))
+                       0
+                       (loop [f (long (max 4 (- at (quot n 12)))) best 0.0]
+                         (if (< f (min (+ at (quot n 6)) (- len w)))
+                           (let [now  (double (med f (+ f w)))
+                                 just (double (loud (- f 4) f))]
+                             (recur (inc f)
+                                    (if (and (>= now (* 1.5 (max 1.0 just)))
+                                             (>= now (* 2.0 (max 1.0 quiet))))
+                                      (max best (- now quiet))
+                                      best)))
+                           (min 15 (long (+ (/ (* 15.0 best) top) 0.5))))))))))]
+    (mapv (fn [[s0 n]]
+            (reduce + (map (fn [q] (bit-shift-left (long (jump (long s0) (long n) (long q))) (* 4 q))) (range 4))))
+          spans)))
+
+(defn qlc-level-jumps
+  "qlc-jump-nibbles for a track: the beats' spans as qlc-measure-beat cuts them. Never in the way of the rest: [] if it fails"
+  [detail grid total frames offset-ms]
+  (try
+    (let [^org.deepsymmetry.beatlink.data.WaveformDetail detail detail
+          ^org.deepsymmetry.beatlink.data.BeatGrid grid grid
+          hs (double-array frames)
+          at (fn [beat] (+ (.getTimeWithinTrack grid (int beat)) offset-ms))]
+      (dotimes [i frames]
+        (aset hs i (double (.segmentHeight detail (int i) (int 1)))))
+      (qlc-jump-nibbles hs (mapv (fn [beat]
+                                   (let [ms0 (at beat)
+                                         ms1 (if (< beat total) (at (inc beat)) (+ ms0 470))
+                                         s0  (max 0 (long (* ms0 qlc-half-frames-per-ms)))
+                                         s1  (min frames (max (inc s0) (long (* ms1 qlc-half-frames-per-ms))))]
+                                     [s0 (max 1 (- s1 s0))]))
+                                 (range 1 (inc total)))))
+    (catch Throwable _ [])))
+
 (defn qlc-curves [detail grid]
   (let [total  (.-beatCount grid)
         frames (.getFrameCount detail)
@@ -1347,6 +1413,8 @@
      :pump-raw    (mapv :pump ms)
      :kick-tail   (mapv :kick-tail ms)
      :kick-body   (mapv :kick-body ms)
+     ;; TRACK_APP_LEVELSTABS_R694: de pludselige spring i lydniveau pr. fjerdedel
+     :level-jump  (qlc-level-jumps detail grid total frames offset)
      ;; runde 317: hvad kurverne blev delt med - nummerets EGET kick og bas i
      ;; boelgeformens enheder. Kurverne er relative (et drop er fuldt i hvert
      ;; nummer), saa QLC+ bruger dem til at se hvor HAARDT kicket er
@@ -3793,6 +3861,7 @@
                                   :pumpRaw  (mapv #(int (* 255 (max 0.0 (min 1.0 %)))) (:pump-raw curves))
                                   :kickTail (or (:kick-tail curves) [])
                                   :kickBody (or (:kick-body curves) [])
+                                  :levelJump (vec (or (:level-jump curves) []))   ; TRACK_APP_LEVELSTABS_R694
                                   ;; runde 317: kick og bas i absolutte tal (se qlc-curves)
                                   ;; ... men ikke fra en blaa (mono) boelgeform: dens baand er gaettet
                                   ;; (qlc-measure-beat), saa tallene kan ikke sammenlignes med farvede
