@@ -2252,14 +2252,22 @@ protected:
     QHash<QString, int> m_r672AndSeen;   // ... the groups that have passed it this beat
     bool r672Bars(int band, int beat, int quarter, int line) const;   // the quarter is the bar's own (0 low, 1 mid, 2 high)
     int r672AndHit(int beat) const;
+    qreal r689BuildAccent(int beat, int bar, int end, qreal fader) const;
+    qreal m_r689BuildMix = 0.0;          // measured offbeat on a build's main wash
     int m_r680Early = 0;                 // repeated bass on the second sixteenth, main wash only
     qreal m_r682Shape = 0.0;             // measured kick decay, current beat only
     qreal m_r686Body = 0.0;              // initial sustain, current beat only
     // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth)
     int m_r672Pick = 0;                  // this beat has it: its strength (the onset, 0-15), 0 none
     QHash<QString, int> m_r672PickSeen;  // ... the groups that have passed it this beat
-    QHash<QString, qint64> m_r672PickHit;   // ... and when each hit on it: that hit falls fast (pulseFactor)
+    struct PickupPulse
+    {
+        qint64 at;
+        qreal tau;
+    };
+    QHash<QString, PickupPulse> m_r672PickHit;   // R688: decay belongs to the hit, even across a beat
     qint64 m_r672PickAt = -1;            // the base's hit on it - for the drop's own kick pump (r597Pulse)
+    qreal m_r688PickTau = 20.0;          // same decay for the drop's own pump
     qreal m_r672PickSt = 0.0;            // ... and its strength
     int r672Pickup(int beat) const;
     bool canOwnDimmers(const TrackFuncInfo &info, bool onBase) const;

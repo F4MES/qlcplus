@@ -750,6 +750,14 @@ void TrackEngine::slotDocSettled()
     emit liveChanged();
 }
 
+// TRACK_APP_PICKUPTAIL_R688. A pickup starts on the first timer frame
+// after the last sixteenth. Give it 2.5 time constants before the next
+// beat, with at most a 20% correction for a late frame.
+static qreal r688PickupTau(qreal beatMs, qreal within)
+{
+    return qMax(20.0, beatMs * qBound(0.08, 0.4 * (1.0 - within), 0.10));
+}
+
 void TrackEngine::slotPulseTimer()
 {
     if (m_docTimer.isActive())          // see slotFadeTimer() (runde 202)
@@ -939,10 +947,12 @@ void TrackEngine::slotPulseTimer()
                         st = qMax(st, m_pulseStrength.value(key, 0.0));
                     m_pulseStart.insert(key, now);
                     m_pulseStrength.insert(key, st);
-                    m_r672PickHit.insert(key, now);
+                    const qreal tau = r688PickupTau(m_beatMs, r672Within);
+                    m_r672PickHit.insert(key, PickupPulse{now, tau});
                     if (key == m_compositionBase)
                     {
                         m_r672PickAt = now;
+                        m_r688PickTau = tau;
                         m_r672PickSt = st;
                     }
                 }
@@ -4422,6 +4432,7 @@ void TrackEngine::setTrackOnsets(const QVariantList &onsetLow, const QVariantLis
     // R461_ONSETS (Tobias 10-15, ideas 2 + 3): beat for beat with the waveform, or not at all
     m_onsetLow.clear();
     m_onsetMid.clear();
+    m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;
@@ -5727,6 +5738,45 @@ int TrackEngine::r660Width(const QString &group, int width, int n) const
     return qMax(width, n >= 6 ? 3 : 2);
 }
 
+// TRACK_APP_BUILDPAIR_R689. A bar of paired mid attacks can continue
+// after the bass drops out. Count complete pairs, not high hats alone.
+// A missing note must stay missing, even between three strong pairs.
+qreal TrackEngine::r689BuildAccent(int beat, int bar, int end, qreal fader) const
+{
+    if (bar < 1 || beat < bar || beat >= bar + 4 || bar + 3 >= end
+        || m_onsetMid.count() != m_audLevel.count() || m_onsetHigh.count() != m_audLevel.count()
+        || m_onsetLow.count() != m_audLevel.count() || bar + 3 > m_audLevel.count())
+        return 0.0;
+    const int note = onsetMid(beat, 2);
+    if (note < 6 || (m_r580Bottom && (onsetLow(beat, 1) >= 5
+        || onsetLow(beat, 2) >= 5 || onsetLow(beat, 3) >= 5)))
+        return 0.0;
+    int pairs = 0;
+    for (int b = bar; b < bar + 4; ++b)
+    {
+        const int mid = onsetMid(b, 2);
+        if (onsetMid(b, 0) >= 4 && mid >= 5 && 2 * mid >= onsetHigh(b, 2))
+            ++pairs;
+        else if (b == beat)
+            return 0.0;
+    }
+    if (pairs < 3)
+        return 0.0;
+    return qBound(0.0, (fader - 0.30) / 0.60, 1.0) * qMin(1.0, note / 12.0);
+}
+
+// A rounded lift inside the existing hit. No restart, no new pulse
+// clock and no change from the last sixteenth into the next beat.
+static qreal r689BuildLevel(qreal pulse, qreal depth, qreal strength, qreal accent, qreal within)
+{
+    if (within <= 0.50 || within >= 0.75 || accent <= 0.0)
+        return pulse;
+    const qreal x = qMin(1.0, qMin((within - 0.50) / 0.06, (0.75 - within) / 0.16));
+    const qreal peak = 1.0 - depth + depth * strength;
+    const qreal lift = qMin(0.20, 0.45 * depth * strength);
+    return pulse + accent * x * x * (3.0 - 2.0 * x) * qMin(lift, qMax(0.0, peak - pulse));
+}
+
 // TRACK_APP_LOWENERGY_R675. Below 45% blend a separate envelope over the
 // existing pulse. A weak offbeat must never restart or cut short a louder kick.
 // The old timer takes over at 45%. At bar energy even the attack is rounded.
@@ -5938,7 +5988,7 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             // for the kick
             if (m_r672PickAt > m_r597KickAt && now >= m_r672PickAt)
                 r669Out = qMax(r669Out, (1.0 - depth) + depth * r658Peak * qBound(0.0, m_r672PickSt, 1.0)
-                                                         * std::exp(-qreal(now - m_r672PickAt) / qMax(20.0, m_beatMs * 0.10)));
+                                                         * std::exp(-qreal(now - m_r672PickAt) / m_r688PickTau));
             if (m_r680Early && !g.lasers && !g.patternDevice && !g.strobes
                 && m_r597KickAt == m_r597BeatAt && m_liveMove.value(group).subSteps <= 1)
                 r669Out = r680Shoulder(r669Out, depth, r658Peak, m_r680Early,
@@ -7187,10 +7237,12 @@ void TrackEngine::clearMusicDark()
     m_r671LineHold = 0;
     m_r671RowBeat = -1;
     m_r672And = 0;                       // TRACK_APP_BARAND_R672
+    m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
     m_r672Pick = 0;                      // TRACK_APP_PICKUP_R672
     m_r672PickAt = -1;
+    m_r672PickHit.clear();
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -17743,6 +17795,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // R461_AND_BASS (Tobias 10-15, idea 2): the bass on the "and" - its onset on the
     // half beat a real one (5+) and the strongest between the beats, on 4 of the
     // last 8 groove beats. In a groove or a drop only (the groove rule's own gates).
+    m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;
@@ -17796,7 +17849,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // TRACK_APP_PICKUP_R672: ... and the bass's pick-up note into the next kick (the last sixteenth) - R461's gates
     m_r672Pick = 0;
     m_r672PickSeen.clear();
-    m_r672PickHit.clear();
+    // R688: reset eligibility, not the decay of a hit still playing.
+    // On a skipped beat the last pickup must not regain the wash's longer tail.
     if (m_onsetLow.isEmpty() == false && isBuild == false && isBreak == false && r675Bass
         && isCalm == false && still == false && m_mixing == false && preDrop == false)
         m_r672Pick = r672Pickup(beat);
@@ -20515,6 +20569,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     r674Moved = true;
                 const qint64 hitAt = m_clock.elapsed();
                 m_pulseStart.insert(key, hitAt);
+                m_r672PickHit.remove(key);   // a fresh beat owns its normal decay
                 m_pulseStrength.insert(key, strength);
                 m_subStepSeen.insert(key, 0);
                 m_r658HitAt.insert(key, hitAt);    // same clock for the original hit
@@ -21191,6 +21246,28 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     && isCalm == false && still == false && dropWaiting == false && impactActive == false);
         planStutter();                   // R420_STUTTER: on this beat's grid
         r509PausePlan();                 // R509_PAUSE_PLAN_CALL: the beat before a stop goes dark on its last line
+
+        // Leave the last bar before a drop, existing faster rolls,
+        // tapped rhythms and manual looks in sole control.
+        if (isBuild && m_fullAuto && fader > 0.30 && chopOk && chop <= 1
+            && !preDrop && !isDrop && !isBreak && !isIntro && !isOutro && !silenceNow
+            && !loopNow && !loopRepeat && !djLoopOn() && !forceNext && !landing
+            && !m_hold && !m_autoFade && !m_mixGlide && !m_floorRound && !m_labActive
+            && !m_startScene && !lightsOut() && m_lastStage == 0 && !savedActive()
+            && !m_forceOn && !m_hitReturning && !m_hitZero && !r540Hit && !m_r507WaveOn
+            && m_flashHeld.isEmpty() && m_padFlash.isEmpty() && !r509PauseOn()
+            && m_r493DiscoPhase == 0 && !m_r493RoofOn && !m_r597Melody && m_formNow == 0
+            && m_r497TapPlan.isEmpty() && m_stutterPlan.isEmpty() && m_r606Tier <= 0 && m_r606Taps.isEmpty()
+            && m_r497RollTier >= 8 && m_r497RollBar == beat - beatInBar
+            && r680Base.heads && r680Base.hasDimmer && !r680Base.lasers
+            && !r680Base.patternDevice && !r680Base.strobes && !m_groupOff.contains(base)
+            && !darkGroups.contains(base) && castSet.contains(base) && base == m_compositionBase
+            && m_pulseDepth.value(base, 0.0) > 0.0 && m_r658HitAt.value(base, -1) >= m_beatStartMs
+            && m_liveMove.value(base).subSteps <= 1 && !m_liveMove.value(base).bare)
+        {
+            const int end = toDrop > 0 ? qMin(secEnd, beat + toDrop - 4) : secEnd;
+            m_r689BuildMix = r689BuildAccent(beat, beat - beatInBar, end, fader);
+        }
         slotChopTimer();                 // and the dark for this beat, now
     }
     if (m_formNow == 0)                  // R488_DX_MOTIF: a drop form is a one-off - never the hook's look
@@ -21226,6 +21303,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_layerStyle == 1) ev << "colour-fade";          // runde 370
         else if (m_layerStyle == 2) ev << "colour-chase";
         if (isBuild && state != QStringLiteral("build")) ev << "riser-build";
+        if (m_r689BuildMix > 0.0) ev << "build-pair";
         if (m_hatsOut) ev << "hats-out";
         if (closing < 1.0) ev << "closing";
         if (m_kickGone >= 4 && isBreak == false) ev << "kick-gone";
@@ -22746,8 +22824,9 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             // TRACK_APP_PICKUP_R672: the hit on the bass's pick-up note falls in a tenth of a beat - with the wash's own
             // quarter the light still stood at 36-38 % of its top when the kick came (3 % on any other beat), and
             // the kick's own jump was half of what it is
-            if (m_r672PickHit.contains(group) && m_pulseStart.value(group, -1) == m_r672PickHit.value(group))
-                tau = qMin(tau, qMax(20.0, m_beatMs * 0.10));
+            const auto pickup = m_r672PickHit.constFind(group);
+            if (pickup != m_r672PickHit.constEnd() && m_pulseStart.value(group, -1) == pickup.value().at)
+                tau = qMin(tau, pickup.value().tau);
             // TRACK_APP_DEEPPUMP_R655: the moving heads beside another lamp type - the fall goes to about 1 %,
             // and every hit comes up (a soft kick is not a half room when the floor is nought)
             // TRACK_APP_FIXROUND_R658: where the drop's own kick pump runs for this group (R597: the base, its
@@ -22792,6 +22871,12 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                 && !m_flashHeld.contains(group) && !m_padFlash.contains(group))
                 pulsed = r680Shoulder(pulsed, depth, strength, m_r680Early,
                                       qreal(now - m_beatStartMs) / m_beatMs);
+            if (m_r689BuildMix > 0.0 && group == m_compositionBase && m_beatMs > 0.0
+                && m_fullAuto && !m_hold && !m_blackout && !m_mixing && !m_stutter
+                && m_pulseStart.value(group, -1) == m_r658HitAt.value(group, -2)
+                && !m_flash && !m_flashHeld.contains(group) && !m_padFlash.contains(group))
+                pulsed = r689BuildLevel(pulsed, depth, strength, m_r689BuildMix,
+                                        qreal(now - m_beatStartMs) / m_beatMs);
             // R506_HOLD_RISE: a beat with no hit under music as loud holds the light up - it opens
             // to full over half a beat from where the last hit left it (no step, no new blink)
             if (m_r506HoldStart.contains(group) && pg.strobes == false && m_beatMs > 0.0)
@@ -26044,6 +26129,7 @@ void TrackEngine::release()
     m_forceNext = false;
     nextForget();                // R483_NEXT_RELEASE: the looks NEXT threw away go with the show
     m_nextSkipped.clear();       // R487_B4_SKIP_RESET: and its look-skip line (else on the next SHOW ON)
+    m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;           // R463_PLUCK_RESET
@@ -26444,6 +26530,7 @@ void TrackEngine::idle()
     }
     m_sequenceGroups.clear();
     m_restUntil = -1;
+    m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;                   // R463_PLUCK_RESET
@@ -28280,6 +28367,8 @@ void TrackEngine::stopAll()
     r497BloomStop();                     // R503_ROOM_BLOOM_STOPALL: and the bloom's (the pulse timer stops below)
     m_strobeRate = 0;
     m_pulseDepth.clear();
+    m_r672PickHit.clear();
+    m_r672PickAt = -1;
     m_breathe.clear();
     m_r536Live = false;                  // TRACK_APP_FIXROUND_R654: nothing of the last beat's stabs, hits or held burst
     m_r584Live = false;
@@ -28289,6 +28378,7 @@ void TrackEngine::stopAll()
     m_r653At = -1;
     m_pulseTimer.stop();
     stopEcho();
+    m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
     m_andBass = false;           // R463_PLUCK_RESET
