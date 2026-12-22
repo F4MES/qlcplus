@@ -5893,11 +5893,14 @@ static qreal r682Age(qreal age, qreal beatMs, qreal shape, qreal body)
 {
     if (age <= 0.0 || age >= 0.5 * beatMs)
         return age;
-    // TRACK_APP_KICKBODY_R686. Follow the initial sustain, then fade to
-    // the existing shape by the first sixteenth. Even opposite shapes
-    // (+/-0.48) keep the clock moving forward over this 0.15-beat blend.
+    // TRACK_APP_KICKBLEND_R690. Use TRACK_APP_KICKBODY_R686 longer
+    // without borrowing from the next sixteenth. At large contrasts
+    // widen the blend so the age keeps increasing even at +/-0.48.
     if (body != shape && age < 0.25 * beatMs)
-        shape += (body - shape) * qBound(0.0, (0.25 - age / beatMs) / 0.15, 1.0);
+    {
+        const qreal blend = qMax(0.10, 0.15 * qAbs(body - shape));
+        shape += (body - shape) * qBound(0.0, (0.25 - age / beatMs) / blend, 1.0);
+    }
     return age * (1.0 + shape * (1.0 - 2.0 * age / beatMs));
 }
 
