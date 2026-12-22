@@ -5497,6 +5497,7 @@ void TrackEngine::r597Beat(int beat, int bar, int beatInBar, bool isDrop, bool i
                  && m_mixing == false && m_onsetLow.isEmpty() == false;
     // 6: the drop in waves - its first 8 bars full, the next 8 lighter, and round again
     m_r597Wave = ((qMax(0, dropBar) / 8) % 2 == 0) ? 1.0 : 0.6;
+    m_r692WashWave = m_r597Wave;
     // 3: what the strobe lamps answer WITH, read once over the drop's first eight bars - the clap or snare on 2 and
     // 4 (the engine's own measure, runde 358: the highs on those beats 1.4 times the others, on whichever parity
     // carries them), else the off-beat hat; a drop with neither has nothing to answer with, and the kick takes the turn
@@ -5965,12 +5966,12 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             // pump's floor (55-75 %) through the whole drop ("stays down" is for a kick that left)
             if (r501KickAt(m_lastBeat, false) < 0)
                 return 1.0;
-            qreal depth = (0.25 + 0.20 * qBound(0.0, (m_faderReal - 0.50) / 0.50, 1.0)) * m_r597Wave;
+            qreal depth = (0.25 + 0.20 * qBound(0.0, (m_faderReal - 0.50) / 0.50, 1.0)) * m_r692WashWave;
             // TRACK_APP_DEEPPUMP_R655: beside another lamp type the whole way down, and a quicker fall
             const qreal r655 = r655Now(group, now, sinceKick, 1);
             depth += (R655_DEPTH - depth) * r655;
             // TRACK_APP_FIXROUND_R658: the drop in waves (6) stays under the deep pump - the hit is lower in its bars
-            const qreal r658Peak = 1.0 - r655 * (1.0 - (0.40 + 0.60 * m_r597Wave));
+            const qreal r658Peak = 1.0 - r655 * (1.0 - (0.40 + 0.60 * m_r692WashWave));
             // TRACK_APP_ANDBASS_R669: the bass on the "and" (R461) re-hit the move's own shallow pulse only - under
             // this pump, the deep one of the drop (R655 / R658), nothing came up: of the strong basses on the "and"
             // the rule was on for, the heads rose on 81 % in a drop against 91-100 % in a groove. The base's hit
@@ -13199,6 +13200,85 @@ static int r679Zoom(int baseline, int mode, int original, int phase, double fade
     return baseline <= 4 ? baseline + amount : baseline - amount;
 }
 
+// TRACK_APP_DROPWAVES_R692. Read eight-bar phrases, including a final
+// phrase of at least four bars. Require contrast even after removing
+// the loudest or quietest two bars, so an isolated fill or R691 dip
+// cannot switch the entire drop to the measured wave.
+static qreal r692Space(const QVector<quint8> &level, const QVector<quint8> &kick,
+                       const QVector<quint8> &mid, const QVector<quint8> &high,
+                       int first, int end, int beat)
+{
+    if (level.count() != kick.count() || mid.count() != level.count()
+        || high.count() != level.count() || first < 1 || beat < first
+        || beat >= end || end - 1 > level.count() || end - first < 48)
+        return -1.0;
+
+    qreal low = 1.0, peak = 0.0, here = 0.0;
+    qreal lowCeiling = 1.0, peakFloor = 0.0;
+    for (int p = first; p + 16 <= end; p += 32)
+    {
+        const int span = qMin(32, end - p);
+        int sum = 0, hits = 0, window = 0, loudest = 0, quietest = 8 * 1020;
+        for (int j = 0; j < span; ++j)
+        {
+            const int i = p - 1 + j;
+            const int score = 2 * level.at(i) + mid.at(i) + high.at(i);
+            sum += score;
+            if (kick.at(i) >= 51)
+                ++hits;
+            window += score;
+            if (j >= 8)
+                window -= 2 * level.at(i - 8) + mid.at(i - 8) + high.at(i - 8);
+            if (j >= 7)
+            {
+                loudest = qMax(loudest, window);
+                quietest = qMin(quietest, window);
+            }
+        }
+        if (2 * hits < span)
+            return -1.0;
+        const qreal scale = (span - 8) * 4.0 * 255.0;
+        peakFloor = qMax(peakFloor, (sum - loudest) / scale);
+        lowCeiling = qMin(lowCeiling, (sum - quietest) / scale);
+        const qreal value = sum / (span * 4.0 * 255.0);
+        low = qMin(low, value);
+        peak = qMax(peak, value);
+        if (p <= beat)
+            here = value; // a shorter ending keeps the preceding one
+    }
+    if (peak - low < 0.06 || peakFloor - lowCeiling < 0.02)
+        return -1.0;
+    return (peak - here) / qMax(0.18, peak - low);
+}
+
+// The track manager already merges adjacent drop flags. Number real
+// arrivals by track position, so a seek cannot swap the two looks.
+// The biggest drop keeps all the available headroom.
+static int r692Profile(const QVector<int> &drops, int first, int biggest)
+{
+    if (biggest < 1 || drops.count() < 2)
+        return 0;
+    for (int i = 0; i < drops.count(); ++i)
+    {
+        if (drops.at(i) > first)
+            break;
+        if (drops.at(i) == first && first != biggest)
+            return 1 + i % 2;
+    }
+    return 0;
+}
+
+static qreal r692Dim(qreal space, int profile, qreal fader, bool base)
+{
+    // On the first drop keep the main wash in front. On the next,
+    // give the companions more room. No extra light above the trim.
+    const qreal reserve = profile == 1 ? (base ? 0.035 : 0.20)
+                        : profile == 2 ? (base ? 0.07 : 0.055) : 0.0;
+    const qreal limit = base ? 0.20 : 0.38;
+    const qreal mix = qBound(0.0, (fader - 0.05) / 0.95, 1.0);
+    return 1.0 - mix * (2.0 - mix) * (reserve + (limit - reserve) * qMax(0.0, space));
+}
+
 // TRACK_APP_PHRASESPACE_R691. A one- or two-bar strip-down inside a
 // groove or drop. Keep the kick in front and leave room for the return.
 // Read complete bars in this section only, including after a seek.
@@ -19061,10 +19141,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // A level change for an existing wash only. The song's own dark,
     // manual looks, the drop landing and special sequences take priority.
     qreal r691Amount = 0.0;
+    qreal r692Amount = -1.0;
+    int r692Look = 0;
     if (r679Live && fader > 0.05 && !landing && !isIntro && !isOutro && !isBreak && !isBuild
         && (isDrop || dropHidden || state == QStringLiteral("normal") || state == QStringLiteral("drive"))
         && !m_hold && !m_forceOn && !m_autoFade && !m_mixGlide && !m_stutter && !djLoopOn()
-        && !m_labActive && !m_startScene && !lightsOut() && !m_vocalNow && !m_dropVocal
+        && !m_labActive && !m_startScene && !lightsOut()
         && m_r493DiscoPhase == 0 && m_r493MelW <= 0.0 && m_r493MelWTo <= 0.0
         && m_sequenceGroups.isEmpty() && m_musicDarkEvent.isEmpty() && m_fallAheadMul >= 1.0
         && m_hitKind == 0 && m_hitAmokFrom < 0 && !exposureRest && m_override.isEmpty()
@@ -19073,8 +19155,27 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         && !darkGroups.contains(base))
     {
         const int first = isDrop ? qMax(secStart, beat - beatInBar - 4 * dropBar) : secStart;
-        r691Amount = r691Space(m_audLevel, m_audKick, m_audMid, m_audHigh,
-                               beat - beatInBar, first, secEnd);
+        if (!m_vocalNow && !m_dropVocal)
+            r691Amount = r691Space(m_audLevel, m_audKick, m_audMid, m_audHigh,
+                                   beat - beatInBar, first, secEnd);
+        if ((dropHidden || (isDrop && m_r597Drop)) && !m_dropForced
+            && first >= 1 && secEnd - first >= 16 && secEnd - 1 <= m_audLevel.count()
+            && m_audKick.count() == m_audLevel.count()
+            && m_audMid.count() == m_audLevel.count() && m_audHigh.count() == m_audLevel.count())
+        {
+            r692Amount = r692Space(m_audLevel, m_audKick, m_audMid, m_audHigh, first, secEnd, beat);
+            if (r692Amount >= 0.0)
+                m_r692WashWave = 1.0; // the wash level now carries the phrase, once
+            if (m_r509Drops.count() >= 2)
+            {
+                int entryKicks = 0;
+                for (int i = first - 1; i < first + 15; ++i)
+                    if (m_audKick.at(i) >= 51)
+                        ++entryKicks;
+                if (entryKicks >= 8)
+                    r692Look = r692Profile(m_r509Drops, secStart, r532BigDropAt());
+            }
+        }
     }
     m_baseCover.clear();
     foreach (const QString &key, castSet)
@@ -19605,9 +19706,16 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // R493_A4_ROOM_LEVEL: the laser roof's bars steady from the slider and the wash low under
         // them; the disco ball dims the rest a little (both 1.0 when off). The dark still wins
         groupLevel = r493RoomLevel(key, groupLevel, still);
-        if (r691Amount > 0.0 && !g.strobes && !g.lasers && !g.patternDevice
-            && (g.hasDimmer || g.rgb) && (key == base || (smallWash(key) && key != m_rhythmLead)))
-            groupLevel *= r691Dim(r691Amount, fader, key == base);
+        if ((r691Amount > 0.0 || r692Amount >= 0.0 || r692Look != 0)
+            && !g.strobes && !g.lasers && !g.patternDevice && (g.hasDimmer || g.rgb)
+            && (key == base || (smallWash(key) && key != m_rhythmLead && !m_dropVocal)))
+        {
+            // Keep the short dip visible in the longer phrase. Let the
+            // stronger cut through in full and add only 40% of the other.
+            const qreal shortDim = r691Dim(r691Amount, fader, key == base);
+            const qreal longDim = r692Dim(r692Amount, r692Look, fader, key == base);
+            groupLevel *= qMin(shortDim, longDim) - 0.40 * (1.0 - qMax(shortDim, longDim));
+        }
         qreal glBase = darkGroups.contains(key) ? 0.0 : groupLevel;
         // the colour this group can actually show (a wheel has seven, the
         // palette has more) - and the motion pick below matches on it too,
@@ -20312,9 +20420,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     m_r658Gap.insert(key, 1);
                 }
             }
-            // TRACK_APP_MUSIC_R597 (6): the drop in waves - the wash's own kick pulse three quarters as deep in
-            // the drop's bars 9-16 (25-32 ...), full again from the next 8-bar line
-            if (m_r597Drop && m_r597Wave < 1.0 && g.heads && g.patternDevice == false && depth > 0.0)
+            // Keep the original depth wave except on the measured main wash.
+            const qreal washWave = key == m_compositionBase ? m_r692WashWave : m_r597Wave;
+            if (m_r597Drop && washWave < 1.0 && g.heads && g.patternDevice == false && depth > 0.0)
                 depth *= 0.75;
             // The fader, live, on the kick: the move drew its depth at
             // m_movesEnergy; between draws the fader scales it by the ratio
@@ -22928,8 +23036,9 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                 const qint64 r658Hit = m_r658HitAt.value(group, -1);
                 r655Deep = r655Now(group, now, r658Hit >= 0 ? qreal(now - r658Hit) : t);
                 depth += (R655_DEPTH - depth) * r655Deep;
-                if (r655Deep > 0.0 && m_r597Drop && m_r597Wave < 1.0)
-                    strength *= 1.0 - r655Deep * (1.0 - (0.40 + 0.60 * m_r597Wave));
+                const qreal washWave = group == m_compositionBase ? m_r692WashWave : m_r597Wave;
+                if (r655Deep > 0.0 && m_r597Drop && washWave < 1.0)
+                    strength *= 1.0 - r655Deep * (1.0 - (0.40 + 0.60 * washWave));
             }
             // Use one envelope even when the drop also has a move.
             // A re-hit between kicks owns its own clock and decay.

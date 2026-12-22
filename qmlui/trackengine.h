@@ -1144,6 +1144,7 @@ public:
     bool m_r597Drop = false;
     bool m_r597ProgOn = false;
     qreal m_r597Wave = 1.0;
+    qreal m_r692WashWave = 1.0; // fixed wave only when the wash has no measured phrase
     qint64 m_r597BeatAt = -1;
     qint64 m_r597KickAt = -1;
     qint64 m_r669AndAt = -1;             // TRACK_APP_ANDBASS_R669: the base's hit on the bass on the "and" - for the drop's own kick pump
