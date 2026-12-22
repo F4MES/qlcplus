@@ -2500,7 +2500,11 @@ private:
         qint64 clearMs = -1;             // first ms every function in `gone` was seen stopped
         QList<quint32> gone;             // what must be off the DMX first (the other laser type, an old picture)
         bool hit = false;                // the gate kept light off: relight when it opens
+        bool quick = false;              // TRACK_APP_LASERKICK_R693: a section's first kick - the proofs alone, no 150 ms on top
     };
+    bool m_r693Sec = false;              // ... this tick starts a section on a kick (R673's sections)
+    qint64 m_r693TickMs = 0;             // ... when this tick began (m_clock ms)
+    int m_r693Beat = -1;                 // ... the beat a laser type came in so (the event column)
     QHash<QString, R507SafeGate> m_r507Safe;
     void r507SafeHold(const QString &group, quint32 gone);       // a reason: dark from NOW
     bool r507SafeClosed(const QString &group);                    // still held?

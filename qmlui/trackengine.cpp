@@ -13458,6 +13458,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r673Hard.clear();
     }
     m_r673KickStart = false;
+    m_r693Sec = false;                   // TRACK_APP_LASERKICK_R693
+    m_r693TickMs = m_clock.elapsed();
     r493GenreBeat(bpm);          // R493_A2_G_BEAT: the track's genre profile, once per track
     m_curBeat = beat;            // runde 357
     lastTrackBeat(state, beat, secStart, bpm);      // R458_LAST_TRACK: armed, outro, or its end
@@ -18925,6 +18927,22 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // starts without it (run() / startFunction()); from the next beat its own fades are back. Not CALM or STILL
     m_r673KickStart = (isDrop || (isBreak == false && isBuild == false) || m_r580Bottom) && isCalm == false
                       && still == false && r501KickAt(beat, false) == 1;
+    // TRACK_APP_LASERKICK_R693 (Tobias 12-18: the lasers on a section's first kick): measured on real music, the bars
+    // were dark on it in 22 % of the drops, 25 % of the grooves and 56 % of the builds, the animation laser in all of
+    // them - R507's 150 ms, and in the builds the bars' programme fading in over two beats. On this tick the gate
+    // stands on its proofs alone, the hit starts when it opens, and the bars' programme starts as R673's do
+    m_r693Sec = sectionChanged && m_r673KickStart && m_mixing == false;
+    if (m_r693Sec)
+    {
+        // (the laser type that leaves was cut further up in this tick: its gate is this section's too)
+        for (QHash<QString, R507SafeGate>::iterator it = m_r507Safe.begin(); it != m_r507Safe.end(); ++it)
+        {
+            if (it->ms < m_r693TickMs)
+                continue;
+            it->quick = true;
+            m_r693Beat = beat;
+        }
+    }
     if (hold == false && isCalm == false && preDrop == false && r534MusicBeat(beat, isBuild) == 0)
     {
         m_r534Empty++;
@@ -21569,6 +21587,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_musicDarkEvent.isEmpty() == false) ev << m_musicDarkEvent;   // runde 356
         if (m_hardStart && sectionChanged) ev << "land-hard";
         if (m_r673HardBeat == beat && m_r673Hard.isEmpty() == false) ev << "kick-start";   // TRACK_APP_KICKSTART_R673
+        if (m_r693Beat == beat) ev << "laser-kick";   // TRACK_APP_LASERKICK_R693
         if (m_r673BuildDeep && isBuild && m_r655K.value(m_compositionBase, 0.0) > 0.0) ev << "build-deep";   // TRACK_APP_BUILDKICK_R673
         if (r674Moved) ev << "groove-kick-shift";   // TRACK_APP_GROOVEKICK_R674
         if (kickBack && m_kickBackLast == beat) ev << "kick-back-hit";   // runde 357
@@ -21579,6 +21598,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     qualityBeat();
     m_hardStart = false;                 // runde 356: only this tick's own starts
     m_r673KickStart = false;             // TRACK_APP_KICKSTART_R673
+    m_r693Sec = false;                   // TRACK_APP_LASERKICK_R693
     m_r673BuildDeep = false;             // TRACK_APP_BUILDKICK_R673
     m_report = QString("%1  |  %2%3  |  %4%5%6%7")
         .arg(moveNames.isEmpty() ? (silent ? tr("(silence)") : tr("(no groups)"))
@@ -27709,8 +27729,9 @@ static void followPace(Function *func, const QString &slot, int division, qreal 
 void TrackEngine::run(const QString &slot, quint32 fid, qreal level, int division, bool hard)
 {
     // TRACK_APP_KICKSTART_R673: a wash or a strobe group's programme (startFunction reads it) - not the lasers
-    m_r673Mot = slot.startsWith(QStringLiteral("mot:")) && m_groups.value(slotGroup(slot)).lasers == false
-                && m_groups.value(slotGroup(slot)).patternDevice == false;
+    // (TRACK_APP_LASERKICK_R693: ... and the laser bars' on a section's first kick)
+    m_r673Mot = slot.startsWith(QStringLiteral("mot:")) && m_groups.value(slotGroup(slot)).patternDevice == false
+                && (m_groups.value(slotGroup(slot)).lasers == false || m_r693Sec);
     if (fid == Function::invalidId())
     {
         stopSlot(slot, hard);
@@ -28105,6 +28126,10 @@ void TrackEngine::r507SafeHold(const QString &group, quint32 gone)
         gate.gone.clear();
         gate.hit = false;
     }
+    // TRACK_APP_LASERKICK_R693: an earlier reason keeps its own 150 ms
+    gate.quick = m_r693Sec && (gate.quick || gate.ms <= 0 || gate.ms >= m_r693TickMs || now - gate.ms >= R507_SAFE_MS);
+    if (gate.quick)
+        m_r693Beat = m_curBeat;
     gate.ms = now;
     gate.clearMs = -1;
     if (gone != Function::invalidId() && gate.gone.contains(gone) == false)
@@ -28137,7 +28162,8 @@ bool TrackEngine::r507SafeClosed(const QString &group)
     const qint64 since = now - it->ms;
     if (since >= R507_SAFE_CAP_MS)
         return false;                    // a stalled MasterTimer: at most a second, as R503_SAFE_DARK
-    bool closed = since < R507_SAFE_MS;
+    // TRACK_APP_LASERKICK_R693: on a section's first kick two frames and the proofs below
+    bool closed = since < (it->quick ? qint64(2 * MasterTimer::tick()) : qint64(R507_SAFE_MS));
     bool running = false;
     foreach (quint32 fid, it->gone)
     {
@@ -28254,6 +28280,15 @@ bool TrackEngine::r507SafeFrame()
         if (gate.hit)
         {
             relight = true;
+            // TRACK_APP_LASERKICK_R693: the kick's hit was stamped on the beat and fell while the gate was shut - it
+            // starts now. (R647 reads the bars' fall off the gap between two hits: this is the same hit, moved)
+            const qint64 hitAt = m_pulseStart.value(group, -1);
+            if (gate.quick && hitAt >= m_beatStartMs && now - hitAt <= R507_SAFE_MS && m_pulseDepth.value(group, 0.0) > 0.0)
+            {
+                m_pulseStart.insert(group, now);
+                if (m_r647LastHit.value(group, -1) == hitAt)
+                    m_r647LastHit.insert(group, now);
+            }
             crumb(QStringLiteral("r507 safe ") + group + QStringLiteral(" lit after ")
                   + QString::number(now - gate.ms) + QStringLiteral(" ms"));
         }
