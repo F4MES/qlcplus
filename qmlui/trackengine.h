@@ -1118,7 +1118,7 @@ public:
     // TRACK_APP_BUILDBASS_R580: a build with a bottom (kick or bass on 5 of the last 8 beats) - its pump and blinks
     // follow the kick and the bass; -1 without the curves
     int r580BuildBottom(int beat) const;
-    int r581BuildBottom(int beat, int secStart) const;   // TRACK_APP_BUILDWIN_R581
+    int r581BuildBottom(int beat, int secStart, int until = -1) const;   // TRACK_APP_BUILDWIN_R581 (until: TRACK_APP_LASTBAR_R696)
     bool r580QuarterHit(int beat, int quarter) const;
     bool m_r580Bottom = false;
     // TRACK_APP_WHITETOP_R592: the look's partner is white by the 90 % rule - the wash and the lasers only
@@ -1350,6 +1350,10 @@ public:
     int m_r694SixQ = 0;
     QHash<QString, int> m_r694SixSeen;
     QString m_r694LowKey;                // TRACK_APP_LOWGROOVE_R694: the wash plays every kick on this beat (pulseFactor's floor)
+    /** TRACK_APP_LASTBAR_R696: the breath before the landing - how much of its light a group keeps right now (1.0 = all) */
+    qreal r696Breath(const QString &group, qint64 now) const;
+    int m_r696Beat = -1;                 // the beat right before the landing, -1 not one
+    qreal m_r696Depth = 0.0;             // ... how far the wash falls over it
     /** TRACK_APP_NOTES_R695: the song's own notes in a break and a kickless build, played by the wash heads and the Minis */
     void r695Section(int secStart, int secEnd);
     qreal r695Note(const QString &group, int beat, int quarter) const;   // the hit's strength, 0 = none

@@ -1056,6 +1056,7 @@ void TrackEngine::slotPulseTimer()
         }
         if (m_pulseDepth.value(key, 0.0) <= 0.0 && m_breathe.value(key, 0) <= 0
             && r597Live(key) == false    // TRACK_APP_MUSIC_R597
+            && m_r696Beat != m_lastBeat  // TRACK_APP_LASTBAR_R696
             && !m_sequenceGroups.contains(key)
             && !(m_landSixteenths && blink16Now() && m_groups.value(key).strobes)   // runde 359 (R362: or the mini landing)
             && !(m_pluckSlots != 0 && smallWash(key)))                            // R461_BREAK_PLUCK
@@ -6660,14 +6661,15 @@ int TrackEngine::r580BuildBottom(int beat) const
     return n >= 5 ? 1 : 0;
 }
 
-int TrackEngine::r581BuildBottom(int beat, int secStart) const
+int TrackEngine::r581BuildBottom(int beat, int secStart, int until) const
 {
     // TRACK_APP_BUILDWIN_R581: kick or bass on 60 % of the build's own beats from 3 before this one to 4 after it
     // (at least 4 of them known); -1 without the curves
     if (r501KickAt(beat, false) < 0 && onsetLow(beat, 0) < 0)
         return -1;
     int n = 0, seen = 0;
-    for (int b = qMax(secStart, beat - 3); b <= beat + 4; b++)
+    // TRACK_APP_LASTBAR_R696: ... and not past `until` - the kicks of the drop behind it are not the build's
+    for (int b = qMax(secStart, beat - 3); b <= (until > 0 ? qMin(beat + 4, until) : beat + 4); b++)
     {
         const int k = r501KickAt(b, false);
         if (k < 0 && onsetLow(b, 0) < 0)
@@ -7644,6 +7646,7 @@ void TrackEngine::clearMusicDark()
     m_r694Own = false;                   // TRACK_APP_LEVELSTABS_R694
     m_r695Keys.clear();                  // TRACK_APP_NOTES_R695
     m_r695For = -1;
+    m_r696Beat = -1;                     // TRACK_APP_LASTBAR_R696
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -16227,7 +16230,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     else if (r678Refresh && isBreak && breakStabs())
         r678BreakRiff(secStart, secEnd);
     // TRACK_APP_NOTES_R695: the song's own notes - of a break, and of a build (a groove that turns into one too)
-    const int r695Want = isBreak || isBuild ? secStart : -1;
+    const int r695Want = isBreak || isBuild || preDrop ? secStart : -1;   // TRACK_APP_LASTBAR_R696: a groove's last bar
     if (sectionChanged || r695Want != m_r695For)
     {
         m_r695For = r695Want;
@@ -18256,6 +18259,29 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (aiEventAt(beat - 1) != 1)
             logSignal(QStringLiteral("sig:ai-detail:pre:%1").arg(beat));
     }
+    /* TRACK_APP_LASTBAR_R696: the breath before the landing. On 271 drops in 87 of his tracks the song goes from 0.45 to
+     * 0.85 of its top on the drop's beat and the kick from 22 to 95 % - the biggest thing a track does. From 62 % on the
+     * slider the beat before a drop is black (R356) and the drop lands out of the dark; under it the room stood at full in
+     * the build's last beats and the drop could not be seen to land: at 35 % its first beat was brighter than the last one
+     * before it on 42 % of the drops, at 45 % on 52, at 55 % on 76 (100 at 65 %). The same breath now, shallower the lower
+     * the slider: over the last beat the wash falls by 0.30 at 20 %, 0.51 at 35 %, 0.66 at 45 %, 0.80 at 55 % (the bars and
+     * the strobe lamps all the way: a beam a little weaker is not seen), a small drop six tenths of that - small drops
+     * above 62 %, which never had the black beat, too. The beat that lands is the kick's (r505DropLandAt), so a drop that
+     * waits for its kick has its breath there. The black beat's own guards */
+    m_r696Beat = -1;
+    m_r696Depth = 0.0;
+    if (dropBlack == false && fader >= 0.20 - 1e-9 && isCalm == false && hold == false && still == false && m_mixing == false
+        && m_flash == false && djLoopOn() == false && m_startScene == false
+        && ((preDrop && beatsToNext == 1) || dropWaiting))
+    {
+        const int flag = dropWaiting ? secStart : beat + 1;
+        if (r505DropLandAt(m_audKick, int(m_audLevel.count()), flag) == beat + 1)
+        {
+            m_r696Beat = beat;
+            m_r696Depth = (0.30 + 0.60 * qBound(0.0, (fader - 0.20) / 0.42, 1.0))
+                          * (0.60 + 0.40 * qBound(0.0, m_nextDropSize / 0.40, 1.0));
+        }
+    }
     m_silenceDark = (silenceNow && silenceLong == false && silenceGlow == false) || dropBlack;
     m_musicDarkEvent = silenceLong ? QStringLiteral("silence-dim")
                      : silenceGlow ? QStringLiteral("silence-glow")
@@ -19344,7 +19370,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // drop out (the classic last bars: kick out, snare roll up) the build's own roll takes over as before
     {
         const bool was = m_r580Bottom;
-        m_r580Bottom = isBuild && hold == false && isCalm == false && preDrop == false && r581BuildBottom(beat, secStart) == 1;   // TRACK_APP_BUILDWIN_R581
+        m_r580Bottom = isBuild && hold == false && isCalm == false
+                       && r581BuildBottom(beat, secStart, preDrop ? beat + beatsToNext - 1 : -1) == 1;   // TRACK_APP_BUILDWIN_R581, TRACK_APP_LASTBAR_R696
         if (was != m_r580Bottom)
             logSignal(m_r580Bottom ? QStringLiteral("sig:build-bottom") : QStringLiteral("sig:build-bottom-off"));
         m_r580Seen.clear();
@@ -20843,7 +20870,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                                        && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false;
                 if (key == base)
                     m_r673BuildDeep = r673Build;
-                const bool r658Off = isBreak || isCalm || (isBuild && r673Build == false) || preDrop || darkGroups.contains(key)
+                // TRACK_APP_LASTBAR_R696: the last bar before a drop too, where its kick runs on
+                const bool r696Runs = preDrop && (isBuild ? r673Build : (isBreak == false && m_kickGone < 2));
+                const bool r658Off = isBreak || isCalm || (isBuild && r673Build == false) || (preDrop && r696Runs == false)
+                                  || darkGroups.contains(key)
                                   || m_lastStage != 0   // TRACK_APP_FIXROUND_R659: a once-a-bar pulse - see m_r658Gap
                                   || (m_r507WaveOn && key == m_r507WaveKey)
                                   || (m_r597Melody && key == m_compositionBase);
@@ -20991,7 +21021,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // ten) left half its kicks unplayed: the kicks between come at 0.70-1.0 of the hit. Not a drop form.
             // From 55 % up the wash alone, or with the Minis, still played one kick a bar where that was drawn (R655 never
             // deepens such a pulse): every kick there too. Under 20 %: untouched
-            const bool r694Groove = isBuild == false && isBreak == false && preDrop == false && hold == false && isCalm == false
+            const bool r694Groove = isBuild == false && isBreak == false && hold == false && isCalm == false   // TRACK_APP_LASTBAR_R696: the last bar too
                 && still == false && m_mixing == false && m_blackout == false && m_lastStage == 0 && savedActive() == false
                 && silent == false && silenceNow == false && m_hitReturning == false && m_hitZero == false
                 && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false
@@ -21053,10 +21083,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             qreal strength = 1.0;
             // TRACK_APP_NOTES_R695: the song's own notes on the wash heads and the Minis - in a break, and in a build
             // without a kick or a bass
-            const bool r695Here = (isBreak || (isBuild && m_r580Bottom == false)) && fader >= R695_FROM - 1e-9
+            // TRACK_APP_LASTBAR_R696: ... to the very drop, and in a groove's last bar where its kick has stopped
+            const bool r695Here = (isBreak || (isBuild && m_r580Bottom == false)
+                                   || (preDrop && isBuild == false && m_kickGone >= 1)) && fader >= R695_FROM - 1e-9
                 && ((key == base && ambientBase(key)) || smallWash(key))
                 && (smallWash(key) ? m_r695Tops : m_r695Heads).isEmpty() == false
-                && m_r536Active == false && isCalm == false && hold == false && still == false && preDrop == false
+                && m_r536Active == false && isCalm == false && hold == false && still == false
                 && m_mixing == false && m_blackout == false && m_lastStage == 0 && savedActive() == false
                 && m_startScene == false && m_floorRound == false && m_r507WaveOn == false
                 && mv.bare == false && mv.sway <= 0.0 && mv.subSteps <= 1 && darkGroups.contains(key) == false
@@ -21415,6 +21447,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
 
+    if (m_r696Beat >= 0)
+        anyPulse = true;                 // TRACK_APP_LASTBAR_R696: the breath needs the frames
     if ((anyPulse || (m_landSixteenths && blink16Now()) || m_pluckSlots != 0 || m_r536Live || m_r651Live) && m_pulseTimer.isActive() == false)   // R536_TIMER_START   // runde 359 (R362: or the mini landing), R461_BREAK_PLUCK
     {
         m_pulseTimer.start();
@@ -22107,6 +22141,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_r694Six > 0) ev << QString("six-stab%1").arg(m_r694SixQ);   // TRACK_APP_SIXSTAB_R694
         if (m_pluckSlots != 0) ev << QString("pluck%1").arg(m_pluckSlots);
         if (m_r695Keys.isEmpty() == false) ev << "notes";              // TRACK_APP_NOTES_R695
+        if (m_r696Beat == beat) ev << QString("breath%1").arg(int(qRound(100.0 * m_r696Depth)));   // TRACK_APP_LASTBAR_R696
         if ((m_fallFrom >= 0 && beat >= m_fallFrom && beat < m_fallFrom + m_fallLen) || m_fallAheadMul < 1.0) ev << "fall";
         if (m_musicDarkEvent.isEmpty() == false) ev << m_musicDarkEvent;   // runde 356
         if (m_hardStart && sectionChanged) ev << "land-hard";
@@ -23471,10 +23506,28 @@ void TrackEngine::reapplyLevels()
     r509PauseFrame(m_clock.elapsed());   // R509_PAUSE_REAPPLY: the comeback hit follows the dark's end, BLACKOUT, MASTER
 }
 
+qreal TrackEngine::r696Breath(const QString &group, qint64 now) const
+{
+    // TRACK_APP_LASTBAR_R696: down over the first six tenths of the beat, held there; the drop's beat lets go (tick())
+    if (m_r696Beat < 0 || m_r696Beat != m_lastBeat || m_beatMs <= 0.0
+        || m_flashHeld.contains(group) || m_padFlash.contains(group))
+        return 1.0;
+    const TrackGroup &g = m_groups.value(group);
+    if (g.patternDevice)
+        return 1.0;                      // a switch, not a dimmer
+    const qreal beats = qreal(now - m_beatStartMs) / m_beatMs;
+    if (beats > 1.5)
+        return 1.0;                      // the drop never came (the deck stopped): the light is back
+    const qreal x = qBound(0.0, beats / 0.60, 1.0);
+    const qreal depth = g.lasers || g.strobes ? 0.99 : m_r696Depth;
+    return 1.0 - depth * x * x * (3.0 - 2.0 * x);
+}
+
 qreal TrackEngine::pulseFactor(const QString &group) const
 {
     qreal factor = 1.0;
     qint64 now = m_clock.elapsed();
+    const qreal r696 = r696Breath(group, now);   // TRACK_APP_LASTBAR_R696: on top of everything below, its floors too
 
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): the Minis twinkle on a break's own
     // pattern - 85 % between the notes, 100 % on them, a tenth of a beat to fall.
@@ -23501,7 +23554,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
     // beat the deck plays. MASTER and the trim are off for the landing (R357).
     if (m_landSixteenths && m_beatMs > 0.0 && blink16Now() && m_groups.value(group).strobes)   // R362: or the mini landing (under MASTER - landFree is the landing's alone)
     {
-        return r575Land16Gate(now);     // full on the sixteenths the music hits (TRACK_APP_MUSIC_R575): no kick's decay
+        return r696 * r575Land16Gate(now);     // full on the sixteenths the music hits (TRACK_APP_MUSIC_R575): no kick's decay
     }
 
     factor *= r597Pulse(group, now);     // TRACK_APP_MUSIC_R597: the kick pump and the drop's programme
@@ -23681,7 +23734,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             factor = qMax(factor, qMin(r694Own, ENGINE_OWN_FLOOR / ml)
                                       * (ml >= ENGINE_OWN_FLOOR ? 1.0 - r655Deep : 1.0));   // TRACK_APP_DEEPPUMP_R655
     }
-    return qMin(1.0, factor * r597Lift(group, now));   // TRACK_APP_MUSIC_R597 (11)
+    return r696 * qMin(1.0, factor * r597Lift(group, now));   // TRACK_APP_MUSIC_R597 (11)
 }
 
 QString TrackEngine::moveName(const TrackMove &move) const
@@ -29134,6 +29187,7 @@ void TrackEngine::stopAll()
     m_r584Live = false;
     m_r651Live = m_r651StrobeOn = m_r651BreakHigh = false;
     m_r695Keys.clear();                  // TRACK_APP_NOTES_R695
+    m_r696Beat = -1;                     // TRACK_APP_LASTBAR_R696
     m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666
     m_r651HitAt = -1;
     m_r653At = -1;
