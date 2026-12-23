@@ -49,6 +49,9 @@ button{font-family:inherit;cursor:pointer}
 .last{flex:1.9;min-width:0;background:var(--btn);color:var(--gold);border:2px solid var(--gold);justify-content:flex-start;gap:8px;white-space:nowrap;text-align:left;display:none;overflow:hidden}
 .last.on{background:var(--gold);color:#1A1408;border:0}
 .last small{display:block;font-weight:500;font-size:12px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
+/* TRACK_APP_FIX_R701: its lines end inside the frame; a CDJ warning gets the line under it (it was hidden while LAST TRACK showed) */
+.last>span:last-child{flex:1;min-width:0}
+.row2.both{flex-wrap:wrap}.row2.both .link{order:3;flex:1 0 100%;height:36px}
 .moon{width:14px;height:14px;border-radius:50%;box-shadow:inset -4px 2px 0 0 currentColor;flex:none}
 .offline{position:absolute;left:0;right:0;top:0;bottom:0;background:#2A1416;color:#FFB4B4;display:none;align-items:center;justify-content:center;font-weight:800;letter-spacing:.1em;font-size:13px;text-align:center;padding:0 16px}
 .offline.on{display:flex}
@@ -98,6 +101,10 @@ button{font-family:inherit;cursor:pointer}
 .chips{display:flex;gap:5px;margin-top:8px}
 .chips span{font-size:12px;font-weight:800;letter-spacing:.02em;padding:7px 8px;border-radius:6px;background:#2C2C34;color:#B4B4BE}
 .chips span.on{background:var(--gold);color:#1A1408}
+/* TRACK_APP_FIX_R701, as the desk: while STUTTER is on the rate it runs at is the dark one (gold on gold: it was the only one
+   you could not see); and a finger target down to the tile's foot - a near miss under a chip locked STUTTER or armed the HIT */
+.b.gold .chips span{background:rgba(0,0,0,.18);color:#1A1408}.b.gold .chips span.on{background:#101010;color:var(--gold)}
+.chips span{position:relative}.chips span:after{content:"";position:absolute;left:-3px;right:-3px;top:-4px;bottom:-26px}
 .b.armed{background:var(--red);color:#280808}
 .b.armed .chips span{background:#7A2020;color:#F0C8C8}.b.armed .chips span.on{background:var(--gold);color:#1A1408}
 .flash{box-shadow:inset 0 0 0 2px var(--text);background:#24242A}
@@ -131,6 +138,10 @@ button{font-family:inherit;cursor:pointer}
 .tog i:after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#9A9AA4}
 .tog.on i{background:var(--green)} .tog.on i:after{left:22px;background:#123012}
 .grp.off .fill{background:#26262C} .grp.off .grip{background:#4A4A54} .grp.off .name,.grp.off .val{color:var(--mute)}
+/* TRACK_APP_FIX_R701: whole names on the small phones */
+.switchonly .name{right:58px}
+@media (max-width:340px){.grp{grid-template-columns:42px 1fr 48px;gap:6px}.grp .name{left:10px;right:62px;font-size:11px;letter-spacing:0}.switchonly .name{right:44px}.grp .val{right:8px;padding:4px 6px;font-size:13px}.tog{padding:0}}
+@media (max-width:340px),(orientation:landscape) and (max-width:700px){.last{padding:0 8px;gap:6px}.last small{font-size:11px}}
 .switchonly .fill{display:none}.switchonly .grip{display:none}
 .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-top:1px solid #1E1E24}   /* TRACK_APP_UI_R560: 3 or 4 */
 .chip.link.dwarn{background:#D6962A;color:#140C02;font-size:11px;line-height:1.15;letter-spacing:.04em;white-space:normal;text-align:center} .chip.link.dwarn b{display:none}
@@ -188,6 +199,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 .status{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:6px 12px;align-items:center;padding:8px 12px}
 .status .row{grid-column:1;grid-row:1}.row2{grid-column:2;grid-row:1;margin:0}.strip{grid-column:1;margin:0}.nxt{grid-column:2;margin:0 2px}.nag{grid-column:1/-1;margin:0}
 .title .t{-webkit-line-clamp:1}.tabs button{height:44px}.pages{padding:10px 12px}}
+@media (orientation:landscape) and (max-width:640px){.status{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.title .t{word-break:break-all}}   /* TRACK_APP_FIX_R701: the buttons ran off the side */
 </style>
 </head>
 <body>
@@ -388,10 +400,15 @@ setInterval(() => {
 }, 250);
 
 /* ---------------- tabs ---------------- */
+// TRACK_APP_FIX_R701: every page keeps its own place - they share one scroller, so PLAY opened scrolled past ENERGY after LOOK's foot
+const tabTop = {}; let tabNow = 'live';
 function tab(p) {
+  const pages = document.querySelector('.pages');
+  if (p !== tabNow) { pageThrow(null, 0); tabTop[tabNow] = pages.scrollTop; }
   document.querySelectorAll('.page').forEach(e => e.classList.toggle('on', e.id === 'p-' + p));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   if (p === 'room' && S && Array.isArray(S.room)) drawRoom(S.room, S.colour);   // TRACK_APP_UI_R560
+  if (p !== tabNow) { tabNow = p; pages.scrollTop = tabTop[p] || 0; }
   if (p === 'cache') { send('cache'); send('cacheGet'); drawCache(); }        // TRACK_APP_CACHE_PHONE_R572: fresh from the reader
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.p));
@@ -434,12 +451,14 @@ function rateFlash(el) { el.classList.add('lit'); setTimeout(() => el.classList.
 function aimClose() { $('aim').className = 'aim'; clearTimeout(rate.aimTimer); }
 function aimOpen(v) {
   const g = $('aimGrid'); g.innerHTML = '';
+  const early = () => Date.now() - (rate.upAt || 0) < 350;   // TRACK_APP_FIX_R701: the lift of the hold that opened it is no answer
   rate.stage.forEach(k => { const b = document.createElement('button'); b.textContent = k.toUpperCase();
-    b.onclick = () => { if (!mockOn && !live()) { aimClose(); rateNote('NOT SENT - no connection'); return; }
+    b.onclick = () => { if (early()) return; if (!mockOn && !live()) { aimClose(); rateNote('NOT SENT - no connection'); return; }
       send('rate|' + v + '|' + k); aimClose(); rateNote((v > 0 ? 'GOOD' : 'BAD') + ' - ' + k + ' - noted'); }; g.appendChild(b); });
-  const x = document.createElement('button'); x.className = 'x'; x.textContent = 'CANCEL'; x.onclick = aimClose; g.appendChild(x);
+  const x = document.createElement('button'); x.className = 'x'; x.textContent = 'CANCEL'; x.onclick = () => { if (!early()) aimClose(); }; g.appendChild(x);
   $('aimT').textContent = (v > 0 ? 'GOOD' : 'BAD') + ' - WHICH GROUP?';
   $('aim').className = 'aim on ' + (v > 0 ? 'up' : 'down');
+  $('aim').scrollIntoView({block: 'nearest'});   // TRACK_APP_FIX_R701: on a small phone or one on its side it opened under the screen's foot
   clearTimeout(rate.aimTimer); rate.aimTimer = setTimeout(aimClose, 6000);
 }
 [['rateUp', 1], ['rateDown', -1]].forEach(([id, v]) => {
@@ -459,7 +478,7 @@ function aimOpen(v) {
     clearTimeout(rate.timer);
     if (!rate.v || rate.v !== v) return;
     if (!rate.held) { send('rate|' + v); rateFlash(el); aimClose(); rateNote((v > 0 ? 'GOOD' : 'BAD') + ' - the look - noted'); }
-    rate.v = 0;
+    rate.v = 0; rate.upAt = Date.now();
   };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', () => { clearTimeout(rate.timer); rate.v = 0; });
@@ -676,7 +695,9 @@ function drawRoom(room, roomColour) {
   // On a wide page the room fits the height it has; a phone is as it was
   const pagesEl = document.querySelector('.pages');
   if (w >= 600 && pagesEl && pagesEl.clientHeight > 0) {
-    const avail = Math.max(320, pagesEl.clientHeight - 2 * pad - 28);
+    // TRACK_APP_FIX_R701: and under the page's heading (R700) - it pushed the DJ booth off the bottom again
+    const above = cv.getBoundingClientRect().top - pagesEl.getBoundingClientRect().top + pagesEl.scrollTop;
+    const avail = Math.max(320, pagesEl.clientHeight - above - 2 * pad - 12);
     if (rh > avail) { rh = avail; rw = rh * asp; }
   }
   const h = Math.round(rh + 2 * pad);
@@ -812,8 +833,10 @@ function render() {
       el.style.display = on ? '' : 'none';
       if (on) {
         el.querySelector('.d').textContent = 'DECK ' + N.d;
-        const s = el.querySelector('.s'); s.className = 's ' + N.s;
-        s.textContent = N.s === 'ready' ? '✓ READY' : (N.s === 'failed' ? 'NOT ANALYSED' : 'ANALYSING…');
+        // TRACK_APP_FIX_R701: "nogrid" / "nowave" (R609) - the CDJ has not given it, red as on the desk; it said ANALYSING… for good
+        const no = N.s === 'nogrid' || N.s === 'nowave';
+        const s = el.querySelector('.s'); s.className = 's ' + (no ? 'failed' : N.s);
+        s.textContent = N.s === 'ready' ? '✓ READY' : (N.s === 'failed' ? 'NOT ANALYSED' : N.s === 'nogrid' ? 'NO BEAT GRID' : N.s === 'nowave' ? 'NO WAVEFORM' : 'ANALYSING…');
         el.querySelector('.t').textContent = N.t || '';
       }
     }
@@ -897,6 +920,10 @@ function render() {
     const shown = w && now - warnSince >= 5000 ? w : '';
     link.classList.toggle('warn', !!shown);
     if (shown) link.querySelector('span').textContent = shown;
+    // TRACK_APP_FIX_R701: LAST TRACK takes the tempo's place, never a warning's
+    const both = lastShown && (link.classList.contains('warn') || link.classList.contains('dwarn'));
+    if (both) link.style.display = 'flex';
+    link.parentNode.classList.toggle('both', both);
   }
 
   // --- LIVE

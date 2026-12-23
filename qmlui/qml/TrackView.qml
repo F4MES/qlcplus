@@ -87,8 +87,10 @@ Rectangle
     Timer { interval: 12000; running: trackViewRoot.aniListOpen; onTriggered: trackViewRoot.aniListOpen = false }
     Timer { interval: 12000; running: trackViewRoot.savedRecentOpen; onTriggered: trackViewRoot.savedRecentOpen = false }
     onPosPageChanged: aniListOpen = false
-    readonly property var savedRows: trackEngine ? trackEngine.savedLooks : []
-    readonly property var savedRecentRows: trackEngine ? trackEngine.recentSavedLooks : []
+    // TRACK_APP_FIX_R701: only while they are on the screen - the engine says savedLooksChanged at every section change
+    // that moves a look's next section, and both lists (every saved look, twice) were built again behind the page
+    readonly property var savedRows: trackEngine && savedFavoritesOpen && setupOpen ? trackEngine.savedLooks : []
+    readonly property var savedRecentRows: trackEngine && savedRecentOpen ? trackEngine.recentSavedLooks : []
     readonly property bool savedRecentEmpty: savedRecentRows.length === 0
     onSavedFavoritesOpenChanged: if (savedFavoritesOpen) savedRecentOpen = false
     onSetupOpenChanged: { savedRecentOpen = false; if (!setupOpen) savedFavoritesOpen = false }
@@ -1230,11 +1232,21 @@ Rectangle
                             font.pixelSize: trackViewRoot.fs(12)
                             font.letterSpacing: trackViewRoot.fs(12) * 0.06
                         }
-                        TouchInput
+                        // TRACK_APP_FIX_R701: a finger target bigger than the 17-26 px it draws - up to the screen's edge, and a little
+                        // to the sides and down over the clock (nothing there takes a finger)
+                        Item
                         {
-                            onReleasedAt: (x, y, inside) => {
-                                if (inside && !parent.on && typeof mainView !== "undefined" && typeof vcEntry !== "undefined")
-                                    mainView.switchToContext(vcEntry.ctxName, vcEntry.ctxRes)
+                            id: appTabTarget
+                            readonly property bool on: parent.on
+                            readonly property real up: Math.round(14 * trackViewRoot.ks) + appTabs.y
+                            x: -Math.round(10 * trackViewRoot.ks); y: -up
+                            width: parent.width - 2 * x; height: Math.max(44, up + parent.height + Math.round(8 * trackViewRoot.ks))
+                            TouchInput
+                            {
+                                onReleasedAt: (x, y, inside) => {
+                                    if (inside && !appTabTarget.on && typeof mainView !== "undefined" && typeof vcEntry !== "undefined")
+                                        mainView.switchToContext(vcEntry.ctxName, vcEntry.ctxRes)
+                                }
                             }
                         }
                     }
@@ -2443,9 +2455,14 @@ Rectangle
                                     font.pixelSize: trackViewRoot.fs(15)
                                     color: trackViewRoot.bltGuideOpen ? "#1A1408" : trackViewRoot.cMute
                                 }
-                                TouchInput
+                                Item
                                 {
-                                    onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.bltGuideOpen = !trackViewRoot.bltGuideOpen }
+                                    // TRACK_APP_FIX_R701: 44 px for the finger (it draws 17-26)
+                                    anchors.centerIn: parent; width: Math.max(44, parent.width); height: width
+                                    TouchInput
+                                    {
+                                        onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.bltGuideOpen = !trackViewRoot.bltGuideOpen }
+                                    }
                                 }
                             }
                         }
@@ -3073,7 +3090,8 @@ Rectangle
                         spacing: Math.round(6 * trackViewRoot.ks)
                         visible: verdictTools.blaming !== 0
                         property int cells: Math.max(1, verdictTools.stageRows.length)
-                        property real cellW: Math.max(64, Math.min(150, (rail.width - 90 - cells * spacing) / cells))
+                        // TRACK_APP_FIX_R701: 150 grows with the type (ANIMATION LASER ran out of its tile at 2560)
+                        property real cellW: Math.max(64, Math.min(Math.max(150, Math.round(150 * trackViewRoot.ks)), (rail.width - 90 - cells * spacing) / cells))
                         Repeater
                         {
                             model: verdictTools.stageRows
@@ -3620,6 +3638,7 @@ Rectangle
                                 model: [ "heads", "bars", "laser" ]
                                 Rectangle
                                 {
+                                    id: posDot
                                     objectName: "posDot:" + modelData
                                     // TRACK_APP_DOTPULSE_R602: the heads' own page counts too (a position held: not AUTO)
                                     readonly property bool hand: (modelData === "bars" && trackViewRoot.barsHand) || (modelData === "laser" && trackViewRoot.aniHand)
@@ -3632,7 +3651,9 @@ Rectangle
                                     opacity: pulsing ? pulse : 1.0
                                     SequentialAnimation on pulse
                                     {
-                                        running: parent.pulsing && trackViewRoot.animate
+                                        // TRACK_APP_FIX_R701: the dot by its name - "parent" was not there yet the first time (undefined to bool, three
+                                        // times in the log at every start)
+                                        running: posDot.pulsing && trackViewRoot.animate
                                         loops: Animation.Infinite
                                         NumberAnimation { to: 0.2; duration: 600; easing.type: Easing.InOutSine }
                                         NumberAnimation { to: 1.0; duration: 600; easing.type: Easing.InOutSine }
@@ -4836,7 +4857,7 @@ Rectangle
         id: hazeWarn
         objectName: "hazeWarn"
         visible: !!trackEngine && trackEngine.hazeCloseWarn === true
-        z: 70
+        z: 910             // TRACK_APP_FIX_R701: was 70, under SETTINGS (100), HELP (99) and SAVED LOOKS (900) - the show went off unannounced
         readonly property real moved: trackViewRoot.width + trackViewRoot.height + waveCard.x + waveCard.y + waveCard.width + waveCard.height
         readonly property point at: { var dep = moved; return waveCard.mapToItem(trackViewRoot, 0, 0) }
         x: at.x; y: at.y
@@ -5371,7 +5392,14 @@ Rectangle
                 height: helpOverlay.tagH * 1.25
                 arrow: "\u25B2"
                 head: qsTr("LAST SONG OF THE NIGHT")
-                body: qsTr("Tap LAST TRACK twice - up top, it shows from 02:50.")
+                // TRACK_APP_FIX_R701: ten minutes before the engine's closing time (New Year's night is an hour later), read as HELP opens
+                body: qsTr("Tap LAST TRACK twice - up top, it shows from %1.").arg(from)
+                readonly property string from:
+                {
+                    var at = (trackViewRoot.helpOpen && trackEngine && trackEngine.lastTrackCloseAt ? trackEngine.lastTrackCloseAt : "03:00").split(":")
+                    var m = (Number(at[0]) * 60 + Number(at[1]) + 24 * 60 - 10) % (24 * 60)
+                    return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2)
+                }
                 px: helpOverlay.tagPx
             }
         }
@@ -5430,7 +5458,11 @@ Rectangle
                 width: lookCard.cW - lookCard.inX
                 y: helpOverlay.rowY(index) + (trackViewRoot.rowH - height) / 2
                 height: helpOverlay.tagH
-                arrow: "\u25C0"; body: modelData.t; px: helpOverlay.tagPx
+                arrow: "\u25C0"; px: helpOverlay.tagPx
+                // TRACK_APP_FIX_R701: the POSITION row's page that shows (it said HEADS over BARS and LASER too)
+                body: index === 2 && trackViewRoot.trackApp && trackViewRoot.posPage === "bars" ? qsTr("BARS - the laser bars on, aimed or in a chase, by hand")
+                      : index === 2 && trackViewRoot.trackApp && trackViewRoot.posPage === "laser" ? qsTr("LASER - the animation laser on, and the look it plays")
+                      : modelData.t
             }
         }
 
@@ -5702,6 +5734,7 @@ Rectangle
         function onSetupOpenChanged() { if (trackViewRoot.setupOpen && trackViewRoot.midiLearnOn) trackManager.midiLearnStop(); midiScanLater.restart() }
         function onHelpOpenChanged() { if (trackViewRoot.helpOpen && trackViewRoot.midiLearnOn) trackManager.midiLearnStop(); midiScanLater.restart() }
         function onMidiLearnOnChanged() { midiScanLater.restart() }
+        function onPosPageChanged() { midiScanLater.restart() }        // TRACK_APP_FIX_R701: HEADS' marks stood on BARS' tiles for up to 3 s
         function onWidthChanged() { midiScanLater.restart() }
         function onHeightChanged() { midiScanLater.restart() }
     }
@@ -5931,7 +5964,7 @@ Rectangle
                 {
                     width: parent.width; height: 126 * trackViewRoot.ks
                     color: trackViewRoot.cBtn; radius: Math.round(10 * trackViewRoot.ks)
-                    Rectangle { x: 20 * trackViewRoot.ks; y: 24 * trackViewRoot.ks; width: 8 * trackViewRoot.ks; height: parent.height - 48 * trackViewRoot.ks; radius: 3; color: modelData.colour === "red" ? "#E03030" : (modelData.colour === "blue" ? "#3060E0" : trackViewRoot.cBlue) }
+                    Rectangle { x: 20 * trackViewRoot.ks; y: 24 * trackViewRoot.ks; width: 8 * trackViewRoot.ks; height: parent.height - 48 * trackViewRoot.ks; radius: 3; color: trackViewRoot.markerColor(modelData.section) }   // TRACK_APP_FIX_R701: its section's colour - it was blue on every look, a red one too
                     Text { x: 48 * trackViewRoot.ks; y: 19 * trackViewRoot.ks; width: parent.width - x - 310 * trackViewRoot.kw; elide: Text.ElideRight; text: modelData.name; color: trackViewRoot.cText; font.bold: true; font.pixelSize: trackViewRoot.fs(19) }
                     Rectangle
                     {

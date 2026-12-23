@@ -1028,12 +1028,31 @@ Rectangle
 
                 ListView
                 {
+                    id: cacheView
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
                     spacing: 2
                     boundsBehavior: Flickable.StopAtBounds
-                    model: (trackManager && setupRoot.cacheOpen) ? trackManager.cacheList : []   // TRACK_APP_SPEED_R571
+                    // TRACK_APP_FIX_R701: a new list puts a ListView back at the top - after every FORGET, and when the reader sent
+                    // one on its own. It stays on the track that stood on top (or the place, if that one is gone)
+                    property var rows: []
+                    readonly property bool shown: setupRoot.cacheOpen          // TRACK_APP_SPEED_R571: nothing while it is not shown
+                    onShownChanged: take()
+                    Component.onCompleted: take()
+                    function take()
+                    {
+                        var i = contentY > 0 ? indexAt(10, contentY + 1) : -1, it = i >= 0 ? itemAtIndex(i) : null
+                        var kept = !!it, off = it ? contentY - it.y : 0, title = it && rows[i] ? rows[i].title : ""
+                        rows = shown && trackManager ? trackManager.cacheList : []
+                        if (!kept || rows.length === 0) return
+                        for (var k = 0; k < rows.length; k++)
+                            if (rows[k].title === title) { i = k; break }
+                        positionViewAtIndex(Math.min(i, rows.length - 1), ListView.Beginning)
+                        contentY = Math.max(originY, Math.min(contentY + off, originY + Math.max(0, contentHeight - height)))
+                    }
+                    Connections { target: trackManager; function onCacheChanged() { cacheView.take() } }
+                    model: rows
 
                     // A date line above the first row of each day. cacheList is
                     // a plain list, not a model with roles, so ListView's own
@@ -1059,8 +1078,8 @@ Rectangle
                         // an empty day, and the first of THOSE needs its heading
                         // too - comparing against "" would swallow it.
                         property string prevDay:
-                            (index > 0 && trackManager && trackManager.cacheList[index - 1])
-                                ? dayOf(trackManager.cacheList[index - 1].playedAt)
+                            (index > 0 && cacheView.rows[index - 1])
+                                ? dayOf(cacheView.rows[index - 1].playedAt)
                                 : "\u0000"
 
                         Text
@@ -1671,7 +1690,7 @@ Rectangle
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
             contentHeight: handCol.height
-            readonly property var looks: trackEngine && trackEngine.savedLooks ? trackEngine.savedLooks : []
+            readonly property var looks: trackEngine && setupRoot.listMine && trackEngine.savedLooks ? trackEngine.savedLooks : []   // TRACK_APP_FIX_R701: only on this page
 
             Column
             {
@@ -1684,7 +1703,7 @@ Rectangle
                 {
                     visible: handList.looks.length === 0
                     leftPadding: 12
-                    text: qsTr("No saved looks yet - SAVE on the Track page keeps the look that runs")
+                    text: qsTr("No saved looks yet - thumbs up on the Track page keeps the look that plays")
                     color: "#6E6E78"; font.pixelSize: 13
                 }
                 Repeater
@@ -2989,7 +3008,7 @@ Rectangle
         {
             objectName: "casambiTestInfo"
             x: 16 + casPanel.labW + 10; y: 269; height: 40; width: testRow.x - x - 16; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-            text: casPanel.pickMode ? qsTr("Tap the lamps to use (gold edge = picked) - PICK LAMPS again when done")
+            text: casPanel.pickMode ? qsTr("Tap the lamps to use (gold edge = picked), then DONE")
                 : (casPanel.t.picked > 0 ? qsTr("%1 lamp(s) picked · TAP TEST finds the number to use").arg(casPanel.t.picked)
                                          : qsTr("No lamps picked yet - PICK LAMPS, then tap one or more"))
             color: casPanel.pickMode ? "#E3B44F" : "#A0A0AA"; font.pixelSize: 13

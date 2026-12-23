@@ -1302,7 +1302,7 @@ public:
     // TRACK_APP_TURNS_R657: the look and the colour turn where the music turns - the step at a bar line, whether it
     // is a turn's own line, the beats to the next one; the beat a turn drew the look / changed the colour (the log)
     qreal r657TurnD(int beat) const;
-    bool r657TurnPeak(int beat, int secStart, int secEnd) const;
+    bool r657TurnPeak(int beat, int secStart, int secEnd, qreal least = 0.25) const;   // R701: the voices' own line
     int r657TurnAhead(int beat, int secStart, int secEnd, int beats) const;
     int m_r657TurnBeat = -1;
     int m_r657ColourBeat = -1;
@@ -2859,6 +2859,11 @@ private:
     static qreal r670Sim(const QSet<int> &a, const QSet<int> &b);
     QHash<QString, QString> m_r670Stem;  // group -> the programme (its name without its colour) to find again in the new colour
     static QString r670StemOf(const TrackFuncInfo &info);
+    // TRACK_APP_NEWLOOK_R701: a look a voice calls for is another programme than the one the group wears
+    QHash<QString, QString> m_r701Worn;  // group -> the programme (without its colour) the next pick must not find again
+    QHash<QString, int> m_r701Turn;      // group -> looks its voice has called for in this section (its place in the pool)
+    void r701Leave(const QString &group);
+    int r701Part(int band, int beat, int secStart, int secEnd, qreal turnLine, const QSet<int> &fp) const;
     QSet<int> r585Print(int beat) const;
     qreal m_movesEnergy = -1.0;            // the energy the moves were last drawn at (the pulse's reference)
     qreal m_movesFader = -1.0;             // ... and the SLIDER then: a jump of a fifth redraws (runde 289)
