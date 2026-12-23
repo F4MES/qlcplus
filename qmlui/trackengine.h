@@ -1350,6 +1350,14 @@ public:
     int m_r694SixQ = 0;
     QHash<QString, int> m_r694SixSeen;
     QString m_r694LowKey;                // TRACK_APP_LOWGROOVE_R694: the wash plays every kick on this beat (pulseFactor's floor)
+    /** TRACK_APP_NOTES_R695: the song's own notes in a break and a kickless build, played by the wash heads and the Minis */
+    void r695Section(int secStart, int secEnd);
+    qreal r695Note(const QString &group, int beat, int quarter) const;   // the hit's strength, 0 = none
+    int m_r695For = -1;                  // the section start the notes were read for
+    QHash<int, qreal> m_r695Heads;       // beat * 4 + quarter -> how strong the note is among its two bars (0.5-1)
+    QHash<int, qreal> m_r695Tops;        // ... the same with the highs (the Minis)
+    QSet<QString> m_r695Keys;            // the groups that play them on this beat
+    QHash<QString, int> m_r695Seen;      // ... the last quarter each has looked at
     bool r536Owns(const QString &key) const { return m_r536Live && key == m_r536Key && heldFull(key) == false; }   // TRACK_APP_FIX_R574
     qreal r536PartOut(const QString &group, int index) const;
     bool r536StabFrame(qint64 now);

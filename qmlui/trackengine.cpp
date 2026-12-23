@@ -961,6 +961,7 @@ void TrackEngine::slotPulseTimer()
         // TRACK_APP_SIXSTAB_R694: ... and on the bar's own stab on a sixteenth (tick() read it) - the same groups, the
         // same short hit; a frame that comes 0.15 of a beat late lets it pass
         if (m_faderNow >= 0.45 && m_r694Six > 0 && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
+            && m_r695Keys.contains(key) == false      // TRACK_APP_NOTES_R695: it is one of the notes
             && (key == m_compositionBase || smallWash(key)) && m_liveMove.value(key).subSteps <= 1
             && m_r694SixSeen.value(key, 0) < m_r694SixQ)
         {
@@ -984,6 +985,23 @@ void TrackEngine::slotPulseTimer()
                         m_r688PickTau = tau;
                         m_r672PickSt = st;
                     }
+                }
+            }
+        }
+        // TRACK_APP_NOTES_R695: the song's notes between two beats (a frame 0.15 of a beat late lets it pass)
+        if (m_r695Keys.contains(key) && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0)
+        {
+            const qreal r695Within = qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999);
+            const int q = int(r695Within * 4.0);
+            if (q > 0 && m_r695Seen.value(key, 0) < q)
+            {
+                m_r695Seen.insert(key, q);
+                const qreal st = r695Note(key, m_lastBeat, q);
+                if (st > 0.0 && r695Within < 0.25 * qreal(q) + 0.15)
+                {
+                    m_pulseStart.insert(key, now);
+                    m_pulseStrength.insert(key, st);
+                    m_r672PickHit.remove(key);
                 }
             }
         }
@@ -5309,6 +5327,102 @@ void TrackEngine::r694Section(int secStart, int secEnd)
         logSignal(QStringLiteral("sig:break-jumps:%1:%2@%3").arg(m_r694Count).arg(m_r694Beats.count()).arg(secStart));
 }
 
+/* =====================================================================
+ * TRACK_APP_NOTES_R695 (Tobias 12-23: "du skal 'lytte' til sangene og regne ud hvad der skal ske hvornaar ift. lyset").
+ *
+ * The same 74 tracks at every step of the slider, seated in their breaks and builds: of the sounds a break makes (each
+ * weighed by how hard it hits) no lamp answered 82 % at 35 %, 66 % at 55 %, 43 % at 75 %; in the builds - four in five
+ * have no kick - 60, 43 and 34 %. The song's chords, bass notes and riff ARE the rhythm there, and nothing played them:
+ * a note that comes back is its own average, so R651 passes it by; the Minis' twinkle on a riff (R461) is 15 % deep for a
+ * tenth of a beat; and a build's wash stood at 70-100 % on beat after beat while the melody ran.
+ *
+ * Read once where the section starts. A note is a quarter whose onset - the louder of the lows and the mids for the wash
+ * heads, the highs too for the Minis - is 5 or more and at least half of the loudest within two bars either side (so a
+ * quiet break's quiet notes count, as they do for the ear), the louder first, half a beat apart. R651's hits (R694's stabs
+ * among them) and the kicks come first and are always in; inside a stab passage the other notes are a fifth smaller.
+ * Never a sung beat ("stille men vokal" - it keeps its breath). About 0.8 a beat on the 88 tracks, over 309 breaks and 181 kickless builds.
+ * The slider: which notes - from 80 % of the loudest at 20 % on the slider to half of it at the stop - and how deep the
+ * light falls between them (0.25 at 20 %, 0.34 at 35 %, 0.47 at 55 %, 0.59 at 75 %, 0.75 at the stop; in a build eight tenths of
+ * that on its first beat, all of it at its end). Two beats without a note and the light comes back up over two.
+ * It takes the place of the break's own pumps on those groups (R651 / R665's two and the twinkle), not on top of them.
+ * As before: a build with a kick or a bass (R580 / R667), a quiet stab break and Latch x Positive (R536), HOLD, CALM, a
+ * mix, a saved look, the pre-drop, BLACKOUT, LAST TRACK, his FLASH, a track without onsets, under 20 %.
+ *   sig:notes:<heads>:<minis>@<section start>
+ * ===================================================================== */
+#define R695_FROM   0.20
+#define R695_LEAST  5
+#define R695_SHARE  0.50
+#define R695_SPAN   8
+
+void TrackEngine::r695Section(int secStart, int secEnd)
+{
+    m_r695Heads.clear();
+    m_r695Tops.clear();
+    const int n = int(m_audLevel.count());
+    if (n == 0 || m_audKick.count() != n || m_audMid.count() != n || m_audHigh.count() != n
+        || m_onsetLow.count() != n || m_onsetMid.count() != n || m_onsetHigh.count() != n)
+        return;
+    const int a = qBound(1, secStart, n);
+    const int e = qBound(a + 1, secEnd > secStart ? secEnd : a + 64, n + 1);
+    auto sung = [this](int b) {
+        return m_audMid.at(b - 1) >= 0.55 * 255.0 && m_audKick.at(b - 1) < R618_KICK && m_audHigh.at(b - 1) < 128
+               && m_audLevel.at(b - 1) >= 0.15 * 255.0;
+    };
+    for (int tops = 0; tops < 2; tops++)
+    {
+        QHash<int, qreal> &out = tops == 0 ? m_r695Heads : m_r695Tops;
+        QVector<int> loud(4 * (e - a), 0);       // the onset per quarter of the section
+        for (int i = 0; i < loud.count(); i++)
+        {
+            const int b = a + i / 4, q = i % 4;
+            loud[i] = qMax(onsetLow(b, q), onsetMid(b, q));
+            if (tops == 1)
+                loud[i] = qMax(loud.at(i), onsetHigh(b, q));
+        }
+        // the kicks and the break's hits
+        for (int b = a; b < e; b++)
+        {
+            const int bits = m_r651Map.value(b, 0);
+            for (int q = 0; q < 4; q++)
+                if ((bits & (1 << q)) != 0)
+                    out.insert(4 * b + q, 0.80 + 0.20 * m_r651Str.value(4 * b + q, 0.5));
+            if (m_audKick.at(b - 1) >= R618_KICK)
+                out.insert(4 * b, 1.0);
+        }
+        // the notes, the strongest first
+        QList<QPair<qreal, int> > order;         // (-share, position)
+        for (int i = 4; i < loud.count(); i++)
+        {
+            const int b = a + i / 4;
+            if (loud.at(i) < R695_LEAST || sung(b))
+                continue;
+            int top = 8;                         // a break where nothing passes 8 is quiet all through
+            for (int k = qMax(0, i - 4 * R695_SPAN); k <= qMin(int(loud.count()) - 1, i + 4 * R695_SPAN); k++)
+                top = qMax(top, loud.at(k));
+            qreal share = qreal(loud.at(i)) / qreal(top);
+            if (m_r694Beats.contains(b))
+                share *= 0.8;                    // a stab passage: the stabs stand out of its other notes
+            if (share >= R695_SHARE - 1e-9)
+                order << qMakePair(-share, 4 * b + i % 4);
+        }
+        std::sort(order.begin(), order.end());
+        for (const QPair<qreal, int> &o : order)
+            if (out.contains(o.second) == false && out.contains(o.second - 1) == false && out.contains(o.second + 1) == false)
+                out.insert(o.second, qBound(0.0, -o.first, 1.0));
+    }
+    if (m_testTrack == false && (m_r695Heads.isEmpty() == false || m_r695Tops.isEmpty() == false))
+        logSignal(QStringLiteral("sig:notes:%1:%2@%3").arg(m_r695Heads.count()).arg(m_r695Tops.count()).arg(secStart));
+}
+
+qreal TrackEngine::r695Note(const QString &group, int beat, int quarter) const
+{
+    const qreal share = (smallWash(group) ? m_r695Tops : m_r695Heads).value(4 * beat + quarter, 0.0);
+    const qreal least = 0.80 - 0.30 * qBound(0.0, (m_faderNow - R695_FROM) / (1.0 - R695_FROM), 1.0);
+    if (share < least - 1e-9)
+        return 0.0;
+    return qBound(0.0, 0.40 + 1.20 * (share - 0.50), 1.0);
+}
+
 void TrackEngine::r651Fire(qint64 now)
 {
     // this frame's hit, if a quarter with one has just begun (none late)
@@ -6195,7 +6309,8 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
         return 1.0;
     // TRACK_APP_BREAKLIFE_R651: the wash heads in a break from 85 % - full on a hit, down to 65-40 % over the beat
     // (a big hit: the floor deeper), slowly back up after two beats with none; before the first hit as they were
-    if (m_r651Live && (g.heads || (m_r694Own && smallWash(group))) && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0)
+    if (m_r651Live && (g.heads || (m_r694Own && smallWash(group))) && g.lasers == false && g.patternDevice == false && g.strobes == false && m_r651HitAt >= 0
+        && m_r695Keys.contains(group) == false)   // TRACK_APP_NOTES_R695: its notes hold these hits
     {
         // TRACK_APP_BREAKLOW_R665: from 50 % - down to 0.85 there, 0.74 at 62 %, 0.62 at 75 %, 0.40 at the stop
         const qreal top = qBound(0.0, (m_faderReal - R665_BREAK_FROM) / (1.0 - R665_BREAK_FROM), 1.0);
@@ -7527,6 +7642,8 @@ void TrackEngine::clearMusicDark()
     m_r672PickHit.clear();
     m_r694Six = 0;                       // TRACK_APP_SIXSTAB_R694
     m_r694Own = false;                   // TRACK_APP_LEVELSTABS_R694
+    m_r695Keys.clear();                  // TRACK_APP_NOTES_R695
+    m_r695For = -1;
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -16109,6 +16226,19 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         r694Section(secStart, secEnd);   // TRACK_APP_LEVELSTABS_R694 (after R651's hits: it takes their place)
     else if (r678Refresh && isBreak && breakStabs())
         r678BreakRiff(secStart, secEnd);
+    // TRACK_APP_NOTES_R695: the song's own notes - of a break, and of a build (a groove that turns into one too)
+    const int r695Want = isBreak || isBuild ? secStart : -1;
+    if (sectionChanged || r695Want != m_r695For)
+    {
+        m_r695For = r695Want;
+        if (r695Want >= 0)
+            r695Section(secStart, secEnd);
+        else
+        {
+            m_r695Heads.clear();
+            m_r695Tops.clear();
+        }
+    }
     m_r651BreakHigh = isBreak && m_faderReal >= R651_FADER - 1e-9 && hold == false && isCalm == false && still == false;
     {
         const bool was = m_r651Live;
@@ -20792,6 +20922,18 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // and a programme's own floor hold the room as before. Not the floor round's bare blink, not under a saved
             // look, his own picked set, a mix, BLACKOUT or LAST TRACK (HOLD, CALM, pre-drop: never a bottom)
             bool r667Pump = false;
+            // TRACK_APP_BUILDLOW_R695: ... and from 20 % (R694's line for the groove's kicks): at 35 % the wash played
+            // 45 % of a build's kicks, beside 99 % in the groove before it, and alone or with the Minis
+            // it fell 0.27-0.38 deep where that groove falls 0.61-0.90. The groove's own depth, three quarters of it on
+            // the build's first beat, all of it at the end
+            const bool r695Low = m_r580Bottom && key == base && ambientBase(key) && mv.bare == false && fader >= R695_FROM - 1e-9
+                && depth > 0.0 && m_lastStage == 0 && m_mixing == false && m_blackout == false && savedActive() == false
+                && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false;
+            if (r695Low)
+            {
+                depth = qMax(depth, (0.40 + 0.50 * qBound(0.0, (fader - 0.20) / 0.35, 1.0)) * (0.75 + 0.25 * prog));
+                pulseBeat = r667Pump = true;
+            }
             if (m_r580Bottom && key == base && ambientBase(key) && mv.bare == false && depth > 0.0 && fader > R655_FROM
                 && m_lastStage == 0 && m_mixing == false && m_blackout == false && savedActive() == false
                 && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false)
@@ -20863,7 +21005,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (r694Low)
                 depth = qMax(depth, 0.40 + 0.50 * r694X);
             if (key == base)
-                m_r694LowKey = r694Low ? key : QString();
+                m_r694LowKey = r694Low || r695Low ? key : QString();   // TRACK_APP_BUILDLOW_R695
             // TRACK_APP_MINIPUMP_R694: the Minis stood flat through 59-79 % of the kicks of a groove or a drop at every
             // ENERGY (their pulse a few per cent of what the eye sees) while the heads, the bars and the strobes fall to
             // 1 % - the one light left on in the dark between two kicks. From 40 % they pump with the rest ("ligesom
@@ -20909,6 +21051,26 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // kick wait is a build too (isBuild) - its look holds, blink and
             // all. A groove, a drop and a break still listen to the kick.
             qreal strength = 1.0;
+            // TRACK_APP_NOTES_R695: the song's own notes on the wash heads and the Minis - in a break, and in a build
+            // without a kick or a bass
+            const bool r695Here = (isBreak || (isBuild && m_r580Bottom == false)) && fader >= R695_FROM - 1e-9
+                && ((key == base && ambientBase(key)) || smallWash(key))
+                && (smallWash(key) ? m_r695Tops : m_r695Heads).isEmpty() == false
+                && m_r536Active == false && isCalm == false && hold == false && still == false && preDrop == false
+                && m_mixing == false && m_blackout == false && m_lastStage == 0 && savedActive() == false
+                && m_startScene == false && m_floorRound == false && m_r507WaveOn == false
+                && mv.bare == false && mv.sway <= 0.0 && mv.subSteps <= 1 && darkGroups.contains(key) == false
+                && (m_forceOn && (beat >= m_forceFrom || state == m_forceSection)) == false
+                && m_flash == false && m_flashHeld.contains(key) == false && m_padFlash.contains(key) == false;
+            m_r695Seen.insert(key, 0);
+            if (r695Here)
+            {
+                depth = qMax(depth, (0.25 + 0.50 * qBound(0.0, (fader - R695_FROM) / (1.0 - R695_FROM), 1.0))
+                                    * (isBuild ? 0.8 + 0.2 * prog : 1.0));
+                m_r695Keys.insert(key);
+            }
+            else
+                m_r695Keys.remove(key);
             // TRACK_APP_BREAKLOW_R665: the break's pump from 50 % (it was 75 %) - under 75 % only where the onsets are known
             const bool r665Brk = isBreak && key == base && isCalm == false
                                  && (fader >= 0.75 || (fader >= R665_BREAK_FROM - 1e-9 && r501OnsetAt(beat, 0) >= 0));
@@ -21104,9 +21266,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                             && g.patternDevice == false && r506LevelHolds(beat);
                 }
             }
+            if (r695Here)                // TRACK_APP_NOTES_R695: a note on the beat is the hit, as strong as it is
+            {
+                strength = r695Note(key, beat, 0);
+                pulseBeat = strength > 0.0;
+                r506Hold = false;        // ... and the way back up is its own (pulseFactor)
+            }
             // TRACK_APP_BREAKLOW_R665: under 75 % a break's beat that is not a kick pumps gently - at most 0.18 deep at
             // 50 %, 0.50 at 75 % (where the pump has always been the move's own depth)
-            if (pulseBeat && r665Brk && fader < 0.75 && depth > 0.0 && r501KickAt(beat, false) != 1)
+            else if (pulseBeat && r665Brk && fader < 0.75 && depth > 0.0 && r501KickAt(beat, false) != 1)
                 depth = qMin(depth, 0.18 + 0.32 * qBound(0.0, (fader - R665_BREAK_FROM) / (0.75 - R665_BREAK_FROM), 1.0));
             if (g.patternDevice && pulseBeat == false)
                 depth = 0.0;
@@ -21938,6 +22106,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_andBass) ev << "and-bass";                               // R461
         if (m_r694Six > 0) ev << QString("six-stab%1").arg(m_r694SixQ);   // TRACK_APP_SIXSTAB_R694
         if (m_pluckSlots != 0) ev << QString("pluck%1").arg(m_pluckSlots);
+        if (m_r695Keys.isEmpty() == false) ev << "notes";              // TRACK_APP_NOTES_R695
         if ((m_fallFrom >= 0 && beat >= m_fallFrom && beat < m_fallFrom + m_fallLen) || m_fallAheadMul < 1.0) ev << "fall";
         if (m_musicDarkEvent.isEmpty() == false) ev << m_musicDarkEvent;   // runde 356
         if (m_hardStart && sectionChanged) ev << "land-hard";
@@ -23310,7 +23479,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): the Minis twinkle on a break's own
     // pattern - 85 % between the notes, 100 % on them, a tenth of a beat to fall.
     // Only where this beat has the note (a pattern that stops, stops the twinkle).
-    if (m_pluckSlots != 0 && m_beatMs > 0.0 && smallWash(group))
+    if (m_pluckSlots != 0 && m_beatMs > 0.0 && smallWash(group) && m_r695Keys.contains(group) == false)   // TRACK_APP_NOTES_R695
     {
         const qreal within = qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999);
         qreal since = 1.0e9;
@@ -23389,6 +23558,8 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             // TRACK_APP_PICKUP_R672: the hit on the bass's pick-up note falls in a tenth of a beat - with the wash's own
             // quarter the light still stood at 36-38 % of its top when the kick came (3 % on any other beat), and
             // the kick's own jump was half of what it is
+            if (m_r695Keys.contains(group))   // TRACK_APP_NOTES_R695: a note rings longer than a kick
+                tau = qMax(tau, m_beatMs * 0.33);
             const auto pickup = m_r672PickHit.constFind(group);
             if (pickup != m_r672PickHit.constEnd() && m_pulseStart.value(group, -1) == pickup.value().at)
                 tau = qMin(tau, pickup.value().tau);
@@ -23447,6 +23618,9 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             // to full over half a beat from where the last hit left it (no step, no new blink)
             if (m_r506HoldStart.contains(group) && pg.strobes == false && m_beatMs > 0.0)
                 pulsed += (1.0 - pulsed) * qBound(0.0, qreal(now - m_r506HoldStart.value(group)) / (m_beatMs * 0.5), 1.0);
+            // TRACK_APP_NOTES_R695: two beats without a note and the light comes back up over two (none yet: lit)
+            if (m_r695Keys.contains(group) && m_beatMs > 0.0)
+                pulsed += (1.0 - pulsed) * qBound(0.0, (t - 2.0 * m_beatMs) / (2.0 * m_beatMs), 1.0);
             // TRACK_APP_BARSBACK_R666: the laser bars in a break / a build open again after the hit - half a beat
             // after it in a break (over 3/4 of a beat: the beams duck on the hit and stand lit otherwise), a beat and
             // a half in a build (over a beat: a hit on every beat or two flashes as before); no hit yet: lit
@@ -23500,7 +23674,9 @@ qreal TrackEngine::pulseFactor(const QString &group) const
         const qreal ml = qMax(own.minLit, own.peakLit);
         // TRACK_APP_LOWGROOVE_R694: "Throb" and its like (every lamp at 47 % in the darkest step) held the pump up at 74 %:
         // under the low groove's kicks two fifths of the step's light may go, for the moment between two of them
-        const qreal r694Own = m_r694LowKey == group ? 0.60 : 1.0;
+        // TRACK_APP_NOTES_R695: ... and as far as a note's own fall
+        const qreal r694Own = m_r694LowKey == group ? 0.60
+            : m_r695Keys.contains(group) ? qBound(0.30, 1.0 - m_pulseDepth.value(group, 0.0), 1.0) : 1.0;
         if (ml > 0.0)
             factor = qMax(factor, qMin(r694Own, ENGINE_OWN_FLOOR / ml)
                                       * (ml >= ENGINE_OWN_FLOOR ? 1.0 - r655Deep : 1.0));   // TRACK_APP_DEEPPUMP_R655
@@ -28957,6 +29133,7 @@ void TrackEngine::stopAll()
     m_r536Live = false;                  // TRACK_APP_FIXROUND_R654: nothing of the last beat's stabs, hits or held burst
     m_r584Live = false;
     m_r651Live = m_r651StrobeOn = m_r651BreakHigh = false;
+    m_r695Keys.clear();                  // TRACK_APP_NOTES_R695
     m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666
     m_r651HitAt = -1;
     m_r653At = -1;
