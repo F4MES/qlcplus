@@ -34,37 +34,211 @@ Rectangle
     // section flag (runde 176).
     MouseArea { anchors.fill: parent }
 
-    // R436_LAB_MENU: one lab in the LAB menu
-    component LabCard: Rectangle
+    // ================================================= TRACK_APP_SETTINGS_R699: the building blocks
+    // Tobias 12-23: "ryd op i 'settings', UI'et er alt for rodet". One column of pages on the left, one kind of
+    // page on the right: a title and a line of help, grey headings, a row per setting - its name, what it does, the
+    // control at the right edge. Blue = chosen, green = ON, gold = SURE? (and an update that waits, and what is
+    // learned); a button that only does something is grey. What throws something away stands last on its page,
+    // under CAREFUL, and still asks SURE?
+
+    // a page in the column on the left
+    component NavTile: Rectangle
+    {
+        id: nav
+        property string page: ""
+        property string text: ""
+        readonly property bool open: setupRoot.page === page
+        width: parent ? parent.width : 0; height: navPanel.tileH; radius: 8
+        color: navMouse.pressed ? (open ? "#7FBDEB" : "#2A2A33") : (open ? "#4FA3E3" : "transparent")
+        Text
+        {
+            x: 14; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+            text: nav.text; color: nav.open ? "#101010" : "#D6D6DC"
+            font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7
+        }
+        MouseArea { id: navMouse; anchors.fill: parent; onClicked: setupRoot.openPage(nav.page) }
+    }
+
+    // the top of a page; what stands in it goes to its right edge
+    component PageHead: Item
+    {
+        id: head
+        property string title: ""
+        property string sub: ""
+        default property alias tools: headTools.data
+        width: parent ? parent.width : 0; height: 48
+        Text { id: headTitle; x: 2; y: 8; text: head.title; color: "#E6E6EA"; font.bold: true; font.pixelSize: 18; font.letterSpacing: 1.2 }
+        Text
+        {
+            x: headTitle.width + 20; width: parent.width - x - headTools.width - 16; y: 20 - height / 2
+            text: head.sub; color: "#8A8A94"; font.pixelSize: 13
+            wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+        }
+        Row { id: headTools; anchors.right: parent.right; height: 40; spacing: 8 }
+    }
+
+    // a page of rows; longer than the screen: it scrolls (the thin bar at the edge says so)
+    component SetPage: Item
+    {
+        id: sp
+        property string page: ""
+        property string title: ""
+        property string sub: ""
+        default property alias rows: spCol.data
+        visible: setupRoot.page === page
+        anchors.fill: pageArea
+        PageHead { title: sp.title; sub: sp.sub }
+        Flickable
+        {
+            id: spFlick
+            y: 48; width: parent.width; height: parent.height - y
+            contentWidth: width; contentHeight: spCol.height
+            clip: true
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            Column { id: spCol; width: spFlick.width; spacing: 6 }
+        }
+        Rectangle
+        {
+            visible: spFlick.interactive
+            x: parent.width + 4; width: 4; radius: 2; color: "#3A3A44"
+            y: spFlick.y + spFlick.visibleArea.yPosition * spFlick.height
+            height: spFlick.visibleArea.heightRatio * spFlick.height
+        }
+    }
+
+    // a heading inside a page
+    component Sect: Item
+    {
+        id: sect
+        property string title: ""
+        property string note: ""
+        width: parent ? parent.width : 0; height: 30
+        Text { id: sectTitle; x: 2; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; text: sect.title; color: "#8A8A94"; font.bold: true; font.pixelSize: 12; font.letterSpacing: 1.6 }
+        Text
+        {
+            x: sectTitle.width + 14; width: parent.width - x; anchors.baseline: sectTitle.baseline; elide: Text.ElideRight
+            text: sect.note; color: "#6E6E78"; font.pixelSize: 12
+        }
+    }
+
+    // a setting: its name, one line of what it does, the control at the right edge
+    component SetRow: Rectangle
+    {
+        id: sr
+        property string name: ""
+        property string help: ""
+        property alias helpName: srHelp.objectName
+        property alias nameItem: srName
+        default property alias controls: srCtl.data
+        width: parent ? parent.width : 0; height: Math.max(56, srHelp.implicitHeight + 16)
+        radius: 10; color: "#202027"
+        Text
+        {
+            id: srName
+            x: 16; width: Math.min(implicitWidth, 190); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+            text: sr.name; color: "#E6E6EA"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7
+        }
+        Text
+        {
+            id: srHelp
+            x: 214; width: parent.width - x - srCtl.width - 28; anchors.verticalCenter: parent.verticalCenter
+            text: sr.help; color: "#A0A0AA"; font.pixelSize: 13
+            wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+        }
+        Row { id: srCtl; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
+    }
+
+    // ON / OFF: the same switch everywhere (as the groups' in RIG)
+    component OnOff: TrackTile
+    {
+        id: onoff
+        width: 120; height: 40; radius: 20
+        label: active ? qsTr("ON") : qsTr("OFF")
+        activeColor: "#6ECD82"
+        Rectangle
+        {
+            width: 28; height: 28; radius: 14; y: 6; x: onoff.active ? onoff.width - width - 6 : 6
+            color: onoff.active ? "#123012" : "#7E7E86"
+        }
+    }
+
+    // two taps: the first asks SURE?, the second within 4 s does it
+    component SureTile: TrackTile
+    {
+        id: sure
+        property string text: ""
+        property bool armed: false
+        signal confirmed()
+        width: 170; height: 40
+        label: armed ? qsTr("SURE?") : text
+        active: armed
+        activeColor: "#E3B44F"
+        onTapped:
+        {
+            if (armed === false) { armed = true; sureArm.restart(); return }
+            armed = false
+            sure.confirmed()
+        }
+        Timer { id: sureArm; interval: 4000; onTriggered: sure.armed = false }
+    }
+
+    // under a clock's points: what the edges mean, and LEARN - then a tap on a point gives that point back to the learning
+    component LearnBar: Item
+    {
+        id: lb
+        property string own: ""
+        property bool can: false
+        property string tileName: ""
+        property bool armed: false
+        width: parent ? parent.width : 0; height: 40
+        Row
+        {
+            x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Rectangle { width: 5; height: 16; color: "#E3B44F"; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: qsTr("learned from your hand"); color: "#A0A0AA"; font.pixelSize: 12 }
+            Item { width: 8; height: 1 }
+            Rectangle { width: 5; height: 16; color: "#FFFFFF"; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: lb.own; color: "#A0A0AA"; font.pixelSize: 12 }
+        }
+        Text
+        {
+            visible: lb.can
+            anchors.right: parent.right; anchors.rightMargin: 186; anchors.verticalCenter: parent.verticalCenter
+            text: lb.armed ? qsTr("now tap the point it should learn again") : qsTr("LEARN, then a point: it learns that one again"); color: "#A0A0AA"; font.pixelSize: 12
+        }
+        TrackTile
+        {
+            objectName: lb.tileName
+            visible: lb.can
+            anchors.right: parent.right; width: 170; height: 40
+            label: lb.armed ? qsTr("TAP A POINT") : qsTr("LEARN")
+            active: lb.armed
+            activeColor: "#E3B44F"
+            onTapped: { lb.armed = !lb.armed; if (lb.armed) lbArm.restart() }
+            Timer { id: lbArm; interval: 6000; onTriggered: lb.armed = false }
+        }
+    }
+
+    // R436_LAB_MENU: one lab on the LAB page
+    component LabCard: SetRow
     {
         id: card
         property bool showOn: false
-        property string title: ""
         property string sub: ""
         property string line1: ""
         property string line2: ""
-        property bool live: true
         property bool can: true
         property string openName: ""
         signal open()
-        height: 190; radius: 10
-        color: live ? "#2A2A31" : "#232327"
-        border.width: live ? 0 : 1
-        border.color: "#34343A"
-        Rectangle { visible: card.live; x: 18; y: 18; width: 5; height: 40; color: "#E3B44F" }
-        Text { x: card.live ? 34 : 18; y: 14; text: card.title; color: card.live ? "#EEEEEE" : "#5E5E68"; font.bold: true; font.pixelSize: 20 }
-        Text { x: card.live ? 34 : 18; y: 42; width: card.width - 50; elide: Text.ElideRight; text: card.sub; color: card.live ? "#9A9AA4" : "#55555E"; font.pixelSize: 13 }
-        Text { x: 22; y: 78; width: card.width - 44; elide: Text.ElideRight; text: card.line1; color: "#E0E0E6"; font.pixelSize: 13 }
-        Text { x: 22; y: 100; width: card.width - 44; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: card.line2; color: "#E0E0E6"; font.pixelSize: 13 }
-        Text { visible: !card.live; x: 18; y: card.height - 34; text: qsTr("proposal - not built"); color: "#55555E"; font.pixelSize: 13 }
+        help: sub + "\n" + line1 + "  ·  " + line2
         TrackTile
         {
             objectName: card.openName
-            visible: card.live
-            x: 22; y: card.height - 56; width: card.width - 44; height: 40
+            width: 170; height: 40
             label: !card.can ? qsTr("NOT IN THIS SHOW") : (card.showOn ? qsTr("SHOW OFF FIRST") : qsTr("OPEN"))
             active: card.can && !card.showOn
-            activeColor: "#E3B44F"
+            activeColor: setupRoot.cGo
             onTapped: if (card.can && !card.showOn) card.open()
         }
     }
@@ -77,32 +251,33 @@ Rectangle
     readonly property color cDim:  trackApp ? "#8A8A94" : "#9A9A9A"
     readonly property color cLine: trackApp ? "#2A2A33" : (setupRoot.trackApp ? "#2A2A33" : "#555555")
 
+    // TRACK_APP_SETTINGS_R699: a button that does something, and a clock's point that is in use (the tiles' text is dark outside the TRACK app)
+    readonly property color cGo:    trackApp ? "#3E3E49" : "#4FA3E3"
+    readonly property color cPoint: trackApp ? "#22374D" : "#4FA3E3"
     property string filter: ""
-    property bool advancedOpen: false
     // TRACK_APP_SETUP_R550: the TRACK app's SETUP - no RE-GUESS / FULL AUTO / SELF TEST up top, RE-GUESS ROLES
-    // in ADVANCED, and a group switches on / off with two taps
+    // on SYSTEM, and a group switches on / off with two taps
     readonly property bool trackApp: typeof trackAppCtl !== "undefined" && !!trackAppCtl && trackAppCtl.active === true
-    property bool cacheOpen: false
-    property bool roomOpen: false        // TRACK_APP_UI_R560: ROOM - the room map, over the lists
-    property bool casambiOpen: false     // TRACK_APP_CASAMBIPAGE_R632: CASAMBI - the restaurant's lights, over the lists
-    onRoomOpenChanged: if (roomOpen) casambiOpen = false
-    onCacheOpenChanged: if (cacheOpen) casambiOpen = false
-    onCasambiOpenChanged: if (casambiOpen) { roomOpen = false; cacheOpen = false }
-    // TRACK_APP_FIX_R570: what opens under ROOM closes it
-    onLabMenuOpenChanged: if (labMenuOpen) { roomOpen = false; casambiOpen = false }
-    onLearnedOpenChanged: if (learnedOpen) { roomOpen = false; casambiOpen = false }
-    onMidiOpenChanged: if (midiOpen) { roomOpen = false; casambiOpen = false }
-    onAdvancedOpenChanged: if (advancedOpen) { roomOpen = false; casambiOpen = false }
-    onFullListChanged: if (fullList) roomOpen = false
-    onFilterChanged: if (filter !== "") roomOpen = false
+    // TRACK_APP_SETTINGS_R699: the open page - one at a time. It opens on YOUR LOOKS as before
+    property string page: trackApp ? "looks" : "programmes"
+    function openPage(name)
+    {
+        if (name === page)
+            return
+        page = name
+        if (name === "cache" && trackManager)    // BLT's analysis cache: asked for when it is opened
+            trackManager.requestCache()
+    }
+    readonly property bool cacheOpen: page === "cache"
+    readonly property bool roomOpen: page === "room"           // TRACK_APP_UI_R560: the room map
+    readonly property bool casambiOpen: page === "casambi"     // TRACK_APP_CASAMBIPAGE_R632: the restaurant's lights
+    readonly property bool learnedOpen: page === "learned"     // R436_LEARNED
+    readonly property bool midiOpen: page === "midi"           // R486_MI_SETUP_OPEN
     // TRACK_APP_LIST_R557 (Tobias 11-04: "gemme listen over alle programmer under show all og maaske kun vise en
-    // liste over sidste gemte og manuelt vaegtede looks/programmer"): in the TRACK app the list is SAVED LOOKS
-    // + YOUR CHANGES; SHOW ALL shows every programme as before (HIDDEN: the hidden ones too)
-    property bool fullList: false
-    // TRACK_APP_CACHE_R557 ("cache siden i settings skal fylde hele skaermen")
-    readonly property bool cacheFull: trackApp && cacheOpen
-    readonly property bool listMine: trackApp && !fullList && !cacheFull
-    readonly property bool advShown: advancedOpen && !cacheFull
+    // liste over sidste gemte og manuelt vaegtede looks/programmer"): YOUR LOOKS is SAVED LOOKS + YOUR CHANGES;
+    // ALL PROGRAMMES is the full list (HIDDEN: the hidden ones too)
+    readonly property bool fullList: page === "programmes"
+    readonly property bool listMine: page === "looks"
     property var handRows: []
     function reloadHand()
     {
@@ -111,17 +286,14 @@ Rectangle
     // EDIT on a row of YOUR CHANGES: the full list, searched for it
     function editProgramme(name)
     {
-        fullList = true
+        openPage("programmes")
         if (trackEngine && trackEngine.showAll === false)
             trackEngine.showAll = true           // TRACK_APP_FIX_R570: the hidden ones too
         filterInput.text = name
     }
-    property bool learnedOpen: false     // R436_LEARNED
-    property bool midiOpen: false        // R486_MI_SETUP_OPEN
     property bool midiMap: true          // TRACK_APP_MIDIMAP_R611: SETUP > MIDI shows the controller drawing (LIST: the list)
-    property bool labMenuOpen: false     // R436_LAB_MENU
     property string ioMessage: ""
-
+    property bool ioImport: false        // the message is IMPORT's (else EXPORT's)
     function roleColor(role)
     {
         switch (role)
@@ -174,10 +346,10 @@ Rectangle
         allRows = trackEngine ? trackEngine.table() : []
         rowsDirty = false                // TRACK_APP_SPEED_R571
     }
-    // TRACK_APP_SPEED_R571: the full list only while it is on screen (SHOW ALL); a change while it is not
+    // TRACK_APP_SPEED_R571: the full list only while it is on screen (ALL PROGRAMMES); a change while it is not
     // marks it, and showing it fetches it
     property bool rowsDirty: true
-    readonly property bool rowsShown: !trackApp || (!cacheFull && !listMine)
+    readonly property bool rowsShown: fullList
     onRowsShownChanged: if (rowsShown && rowsDirty) reloadRows()
 
     Component.onCompleted:
@@ -207,333 +379,66 @@ Rectangle
             Qt.callLater(function() { funcList.contentY = Math.min(y, Math.max(0, funcList.contentHeight - funcList.height)) })
         }
     }
-
-    ColumnLayout
+    // ================================================= TRACK_APP_SETTINGS_R699: the pages, always in sight
+    Rectangle
     {
-        anchors.fill: parent
-        anchors.margins: 8
-        spacing: 8
-
-        // Nested layouts fill the height by default in Qt Quick Layouts, so
-        // every row here pins itself and only the list below may grow.
-
-        // ------------------------------------------------- header
-        RowLayout
+        id: navPanel
+        objectName: "setupNav"
+        x: 8; y: 8; width: Math.round(Math.max(168, Math.min(210, setupRoot.width * 0.12))); height: parent.height - 16
+        radius: 10; color: "#0E0E11"
+        readonly property real gap: height < 680 ? 8 : 18
+        readonly property real tileH: Math.max(44, Math.min(54, Math.floor((height - 12 - 4 * gap - 30) / 12)))   // 12 pages fit at 1280x720
+        Column
         {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 40
-            Layout.maximumHeight: 40
-            spacing: 8
-
-            Text
-            {
-                visible: setupRoot.width >= 1640    // R437_SETUP_FITS
-                text: qsTr("WHAT DOES EACH LOOK DO?")
-                color: setupRoot.cText
-                font.bold: true
-                font.pixelSize: 15
-            }
-
-            Rectangle
-            {
-                Layout.preferredWidth: setupRoot.width >= 1640 ? 200 : 120
-                Layout.preferredHeight: 34
-                color: (setupRoot.trackApp ? "#0E0E11" : "#1B1B1B")
-                radius: setupRoot.trackApp ? 8 : 3
-                border.width: 1
-                border.color: setupRoot.cLine
-
-                TextInput
-                {
-                    id: filterInput
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: setupRoot.cText
-                    font.pixelSize: 14
-                    clip: true
-                    onTextChanged: setupRoot.filter = text.toLowerCase()
-                }
-
-                Text
-                {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    verticalAlignment: Text.AlignVCenter
-                    visible: filterInput.text.length === 0
-                    text: qsTr("search…")
-                    color: (setupRoot.trackApp ? "#5E5E68" : "#666666")
-                    font.pixelSize: 14
-                }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            TrackTile
-            {
-                Layout.preferredWidth: 100
-                Layout.preferredHeight: 34
-                objectName: "showAllTile"
-                label: qsTr("SHOW ALL")
-                // TRACK_APP_LIST_R557: in the TRACK app SHOW ALL is the full list of programmes
-                active: setupRoot.trackApp ? setupRoot.fullList : (trackEngine ? trackEngine.showAll : false)
-                onTapped:
-                {
-                    if (setupRoot.trackApp)
-                        setupRoot.fullList = !setupRoot.fullList
-                    else if (trackEngine)
-                        trackEngine.showAll = !trackEngine.showAll
-                }
-            }
-            // TRACK_APP_LIST_R557: the full list's own SHOW ALL of before - the hidden rows too
-            TrackTile
-            {
-                objectName: "hiddenTile"
-                visible: setupRoot.trackApp && setupRoot.fullList
-                Layout.preferredWidth: 90
-                Layout.preferredHeight: 34
-                label: qsTr("HIDDEN")
-                active: trackEngine ? trackEngine.showAll : false
-                onTapped: if (trackEngine) trackEngine.showAll = !trackEngine.showAll
-            }
-
-            // Do the thumbs count? Off by default. The verdicts are recorded
-            // either way - this only decides whether they steer what gets
-            // picked. Off is the honest starting point: nobody has looked at
-            // the numbers yet, and a night should not go quiet because of a
-            // score that has three votes behind it.
-            TrackTile
-            {
-                Layout.preferredWidth: 110
-                Layout.preferredHeight: 34
-                label: qsTr("RATINGS")
-                active: trackEngine ? trackEngine.ratingEnabled : false
-                activeColor: "#4FA36B"
-                onTapped: if (trackEngine) trackEngine.ratingEnabled = !trackEngine.ratingEnabled
-            }
-
-            // the forcing variant: it re-guesses roles the operator set by
-            // hand, and nothing here can put them back. So: two taps.
-            TrackTile
-            {
-                id: reguessTile
-                visible: !setupRoot.trackApp          // TRACK_APP_SETUP_R550: in ADVANCED (TRACK ANALYSIS)
-                property bool armed: false
-                Layout.preferredWidth: 100
-                Layout.preferredHeight: 34
-                label: armed ? qsTr("SURE?") : qsTr("RE-GUESS")
-                active: armed
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (armed === false) { armed = true; reguessArm.restart(); return }
-                    armed = false
-                    if (trackEngine) trackEngine.autoAssign(true)
-                }
-                Timer { id: reguessArm; interval: 4000; onTriggered: reguessTile.armed = false }
-            }
-
-            // the engine makes everything from the DMX channels; the user's
-            // scenes step aside (animation lasers and laser positions excepted)
-            TrackTile
-            {
-                Layout.preferredWidth: 110
-                Layout.preferredHeight: 34
-                id: fullAutoTile
-                visible: !setupRoot.trackApp          // TRACK_APP_SETUP_R550: always on in the TRACK app
-                property bool armed: false
-                label: armed ? qsTr("SURE?") : qsTr("FULL AUTO")
-                active: armed || (trackEngine ? trackEngine.fullAuto : false)
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (!trackEngine) return
-                    // runde 296 (Tobias: "skal også have en bekræftelse inden den
-                    // slår fra", B20 U5): ON is one tap, OFF asks SURE?
-                    if (trackEngine.fullAuto && armed === false) { armed = true; fullAutoArm.restart(); return }
-                    armed = false
-                    trackEngine.fullAuto = !trackEngine.fullAuto
-                }
-                Timer { id: fullAutoArm; interval: 4000; onTriggered: fullAutoTile.armed = false }
-            }
-
-            // every enabled group in red, green, blue, white - two seconds
-            // each, no track needed. Tap again to stop. What it shows is in
-            // the report line, so a dark group can be named, not guessed.
-            TrackTile
-            {
-                Layout.preferredWidth: 100
-                Layout.preferredHeight: 34
-                visible: !setupRoot.trackApp          // TRACK_APP_SETUP_R550
-                label: (trackEngine && trackEngine.testing) ? qsTr("STOP TEST") : qsTr("SELF TEST")
-                active: trackEngine ? trackEngine.testing : false
-                activeColor: "#4FB3C8"
-                onTapped: if (trackEngine) trackEngine.selfTest()
-            }
-
-            // R436_LAB_MENU (Tobias 10-12: "lav laser-lab om til at hedde LAB"):
-            // the tile opens the LAB menu - LASER LAB, STROBE LAB, more later.
-            // A lab still opens with SHOW OFF only (the menu's OPEN says so).
-            TrackTile
-            {
-                objectName: "labTile"
-                Layout.preferredWidth: 80
-                Layout.preferredHeight: 34
-                visible: trackEngine ? true : false      // R467_MIC_CHECK: MIC CHECK needs no lamps
-                label: qsTr("LAB")
-                active: setupRoot.labMenuOpen
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    setupRoot.labMenuOpen = !setupRoot.labMenuOpen
-                    if (setupRoot.labMenuOpen) setupRoot.learnedOpen = false
-                }
-            }
-
-            // R436_LEARNED: what the engine learned from the taps in RIG
-            TrackTile
-            {
-                objectName: "learnedTile"
-                Layout.preferredWidth: 100
-                Layout.preferredHeight: 34
-                label: qsTr("LEARNED")
-                active: setupRoot.learnedOpen
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    setupRoot.learnedOpen = !setupRoot.learnedOpen
-                    if (setupRoot.learnedOpen) setupRoot.labMenuOpen = false
-                }
-            }
-
-            // R486_MI_SETUP_TILE: MIDI LEARN's list (64 wide: the row still fits at 1366)
-            TrackTile
-            {
-                objectName: "midiTile"
-                Layout.preferredWidth: 64
-                Layout.preferredHeight: 34
-                label: qsTr("MIDI")
-                active: setupRoot.midiOpen
-                activeColor: "#4FA3E3"
-                onTapped: setupRoot.midiOpen = !setupRoot.midiOpen
-            }
-
-            // TRACK_APP_CASAMBIPAGE_R632: CASAMBI - the restaurant's room light: what TRACK sees, a hand on it,
-            // LAST TRACK LIGHTS on / off
-            TrackTile
-            {
-                objectName: "casambiTile"
-                visible: setupRoot.trackApp
-                Layout.preferredWidth: 96
-                Layout.preferredHeight: 34
-                label: qsTr("CASAMBI")
-                active: setupRoot.casambiOpen
-                activeColor: "#4FA3E3"
-                onTapped: setupRoot.casambiOpen = !setupRoot.casambiOpen
-            }
-
-            TrackTile
-            {
-                Layout.preferredWidth: 120
-                Layout.preferredHeight: 34
-                label: setupRoot.advancedOpen ? qsTr("HIDE ADVANCED") : qsTr("ADVANCED")
-                active: setupRoot.advancedOpen
-                onTapped: setupRoot.advancedOpen = !setupRoot.advancedOpen
-            }
-
-            // BLT's analysis cache: which tracks are known, hand-corrected
-            // or automatic, and a way to forget one (re-analyse next time)
-            TrackTile
-            {
-                Layout.preferredWidth: 100
-                Layout.preferredHeight: 34
-                label: setupRoot.cacheOpen ? qsTr("HIDE CACHE") : qsTr("CACHE")
-                active: setupRoot.cacheOpen
-                activeColor: "#4FA3E3"
-                onTapped:
-                {
-                    setupRoot.cacheOpen = !setupRoot.cacheOpen
-                    if (setupRoot.cacheOpen) setupRoot.roomOpen = false      // TRACK_APP_UI_R560
-                    if (setupRoot.cacheOpen && trackManager) trackManager.requestCache()
-                }
-            }
-
-            // TRACK_APP_UI_R560: ROOM - the room map with every lamp as it is lit now
-            TrackTile
-            {
-                objectName: "roomTile"
-                visible: setupRoot.trackApp
-                Layout.preferredWidth: 90
-                Layout.preferredHeight: 34
-                label: qsTr("ROOM")
-                active: setupRoot.roomOpen
-                activeColor: "#4FA3E3"
-                onTapped:
-                {
-                    setupRoot.roomOpen = !setupRoot.roomOpen
-                    if (setupRoot.roomOpen) setupRoot.cacheOpen = false
-                }
-            }
-
-            // R462_FULLSCREEN (Tobias 10-15): the window in and out of full screen -
-            // kiosk (-k) has no menu, so this is the way out without Alt+F4. Lit
-            // while it is full screen. SETUP closes with the top bar's CLOSE.
-            TrackTile
-            {
-                objectName: "fullscreenTile"
-                Layout.preferredWidth: 120
-                Layout.preferredHeight: 34
-                readonly property bool on: Window.window ? Window.window.visibility === Window.FullScreen : false
-                label: qsTr("FULLSCREEN")
-                active: on
-                activeColor: "#4FB3C8"
-                onTapped: if (typeof qlcplus !== "undefined" && qlcplus) qlcplus.toggleFullscreen()
-            }
+            x: 6; y: 6; width: parent.width - 12; spacing: 2
+            NavTile { objectName: "looksTile"; page: "looks"; text: qsTr("YOUR LOOKS"); visible: setupRoot.trackApp }
+            NavTile { objectName: "showAllTile"; page: "programmes"; text: qsTr("ALL PROGRAMMES") }
+            NavTile { objectName: "learnedTile"; page: "learned"; text: qsTr("LEARNED") }
+            Item { width: 1; height: navPanel.gap }
+            NavTile { objectName: "showTile"; page: "show"; text: qsTr("SHOW") }
+            NavTile { objectName: "clockTile"; page: "clock"; text: qsTr("CLOCK & HAZE") }
+            Item { width: 1; height: navPanel.gap }
+            NavTile { objectName: "musicTile"; page: "music"; text: qsTr("MUSIC & CDJ") }
+            NavTile { objectName: "cacheTile"; page: "cache"; text: qsTr("CACHE") }
+            Item { width: 1; height: navPanel.gap }
+            NavTile { objectName: "labTile"; page: "lab"; text: qsTr("LAB"); visible: trackEngine ? true : false }   // R467_MIC_CHECK: MIC CHECK needs no lamps
+            NavTile { objectName: "roomTile"; page: "room"; text: qsTr("ROOM"); visible: setupRoot.trackApp }
+            NavTile { objectName: "casambiTile"; page: "casambi"; text: qsTr("CASAMBI"); visible: setupRoot.trackApp }
+            Item { width: 1; height: navPanel.gap }
+            NavTile { objectName: "midiTile"; page: "midi"; text: qsTr("MIDI") }
+            NavTile { objectName: "systemTile"; page: "system"; text: qsTr("SYSTEM") }
         }
+    }
+    // where a page stands
+    Item { id: pageArea; x: navPanel.x + navPanel.width + 14; y: 8; width: parent.width - x - 14; height: parent.height - 16 }
 
-        // SAVED_LOOKS_SETUP: separate row keeps the 1366 toolbar intact.
-        TrackTile {
-            objectName: "savedLooksSetup"
-            visible: setupRoot.host && setupRoot.host.savedUiAvailable === true && !setupRoot.trackApp   // TRACK_APP_LIST_R557: in the list
-            Layout.preferredWidth: 180; Layout.preferredHeight: visible ? 40 : 0
-            label: qsTr("SAVED LOOKS")
-            onTapped: if (setupRoot.host) setupRoot.host.savedFavoritesOpen = true
-        }
-
-        // ------------------------------------------------- R486_MI_SETUP (fold-out)
-        // Tobias 10-21 (mockups 1 + 6 approved): where QLC+ hears MIDI, the last message
-        // (input only - the one feedback there is), LEARN, the list with CLEAR, CLEAR ALL (SURE?)
+    // ================================================= MIDI (R486_MI_SETUP)
+    // Tobias 10-21 (mockups 1 + 6 approved): where QLC+ hears MIDI, the last message
+    // (input only - the one feedback there is), LEARN, the list with CLEAR, CLEAR ALL (SURE?)
+    SetPage
+    {
+        page: "midi"
+        title: qsTr("MIDI CONTROLLER")
+        sub: qsTr("Input only - nothing is sent back. A fader takes over when it passes the value on the screen.")
         Rectangle
         {
             id: midiPanel
             objectName: "midiPanel"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
+            width: parent.width; height: headH + (setupRoot.midiMap ? 8 + mapH : 36 + Math.max(1, rows.length) * 48)
+            readonly property real headH: Math.max(56, midiStatus.height + 16)
             readonly property var rows: trackManager && trackManager.midiMappings ? trackManager.midiMappings : []
             readonly property string listen: trackManager && trackManager.midiListen ? trackManager.midiListen : ""
-            readonly property real listH: Math.min(Math.max(1, rows.length) * 38, Math.max(38 * 3, setupRoot.height - 330))
             // TRACK_APP_MIDIMAP_R611: the drawing, and a line for each learned control that is not on it
             readonly property real mapH: 448 + (mapRest > 0 ? 28 + mapRest * 20 : 0)
             readonly property int mapRest: setupRoot.midiMap && midiMapView.placed ? midiMapView.placed["_rest"].length : 0
-            readonly property real wantH: setupRoot.midiMap ? 108 + mapH + 14 : 124 + listH + 10
-            Layout.preferredHeight: visible ? wantH : 0
-            Layout.maximumHeight: visible ? wantH : 0
             visible: setupRoot.midiOpen
             onVisibleChanged: if (visible && trackManager) trackManager.midiRefresh()
-            color: "#1E1E21"
-            radius: 6
+            color: "transparent"
             readonly property real cName: 190
             readonly property real cFrom: 300
             readonly property real cKind: 96
 
-            Text { x: 20; y: 14; text: qsTr("MIDI CONTROLLER"); color: setupRoot.cText; font.bold: true; font.pixelSize: 16 }
-            Text
-            {
-                x: 190; y: 16; width: parent.width - 190 - 290; elide: Text.ElideRight
-                text: qsTr("Input only - nothing is sent back. A fader takes over when it passes the value on the screen.")
-                color: setupRoot.cDim; font.pixelSize: 13
-            }
+            Rectangle { width: parent.width; height: midiPanel.headH; radius: 10; color: "#202027" }
             // TRACK_APP_MIDIMAP_R611 (Tobias 11-14, forslag 9, mockup approved: "Ja byg 5 og 9"): MAP draws the Akai
             // MIDImix as it leaves the factory (knobs CC 16-31 / 46-61 three a strip, the strips' faders 19 23 27 31 49 53
             // 57 61, the master fader 62; MUTE notes 1 4 .. 22, REC ARM 3 6 .. 24, BANK LEFT 25, BANK RIGHT 26, SOLO 27) and
@@ -543,14 +448,14 @@ Rectangle
             TrackTile
             {
                 objectName: "midiMapTile"
-                x: parent.width - 20 - 120 - 8 - 130 - 8 - 90 - 4 - 90; y: 8; width: 90; height: 34
+                x: parent.width - 8 - 130 - 24 - 90 - 8 - 90; y: 8; width: 90; height: 40
                 label: qsTr("MAP"); active: setupRoot.midiMap; activeColor: "#4FA3E3"
                 onTapped: setupRoot.midiMap = true
             }
             TrackTile
             {
                 objectName: "midiListTile"
-                x: parent.width - 20 - 120 - 8 - 130 - 8 - 90; y: 8; width: 90; height: 34
+                x: parent.width - 8 - 130 - 24 - 90; y: 8; width: 90; height: 40
                 label: qsTr("LIST"); active: !setupRoot.midiMap; activeColor: "#4FA3E3"
                 onTapped: setupRoot.midiMap = false
             }
@@ -559,7 +464,7 @@ Rectangle
                 id: midiMapView
                 objectName: "midiMapView"
                 visible: setupRoot.midiMap
-                x: 20; y: 108; width: parent.width - 40; height: midiPanel.mapH
+                x: 0; y: midiPanel.headH + 8; width: parent.width; height: midiPanel.mapH
                 // the factory layout: CC / note -> place
                 function placeOf(r)
                 {
@@ -735,8 +640,8 @@ Rectangle
             TrackTile
             {
                 objectName: "midiLearnTile"
-                x: parent.width - 20 - 120 - 8 - 130; y: 8; width: 130; height: 34
-                label: qsTr("LEARN"); active: true; activeColor: "#4FA3E3"
+                x: parent.width - 8 - 130; y: 8; width: 130; height: 40
+                label: qsTr("LEARN"); active: true; activeColor: setupRoot.cGo
                 onTapped:
                 {
                     if (!trackManager) return
@@ -745,30 +650,16 @@ Rectangle
                     if (setupRoot.host) setupRoot.host.setupOpen = false
                 }
             }
-            TrackTile
-            {
-                id: midiClearAllTile
-                objectName: "midiClearAll"
-                property bool armed: false
-                x: parent.width - 20 - 120; y: 8; width: 120; height: 34
-                label: armed ? qsTr("SURE?") : qsTr("CLEAR ALL")
-                active: armed; activeColor: "#E3B44F"
-                enabled: midiPanel.rows.length > 0
-                opacity: enabled ? 1 : 0.4
-                onTapped:
-                {
-                    if (armed === false) { armed = true; midiClearArm.restart(); return }
-                    armed = false
-                    if (trackManager) trackManager.midiClearAll()
-                }
-                Timer { id: midiClearArm; interval: 4000; onTriggered: midiClearAllTile.armed = false }
-            }
             // where QLC+ hears MIDI
-            Rectangle { x: 20; y: 56; width: 10; height: 10; radius: 5; color: (trackManager && trackManager.midiOk === true) ? "#6ECD82" : "#F05050" }   // TRACK_APP_FIX_R590 (#15)
+            Rectangle { x: 16; y: 14; width: 10; height: 10; radius: 5; color: (trackManager && trackManager.midiOk === true) ? "#6ECD82" : "#F05050" }   // TRACK_APP_FIX_R590 (#15)
+            Column
+            {
+            id: midiStatus
+            x: 36; y: 8; width: parent.width - x - 370; spacing: 2
             Text
             {
                 objectName: "midiListen"
-                x: 38; y: 50; width: parent.width - 58; elide: Text.ElideRight
+                width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
                 text: midiPanel.listen !== "" ? midiPanel.listen
                       : (typeof trackAppCtl !== "undefined" && !!trackAppCtl && trackAppCtl.active === true)   // TRACK_APP_NAME_R549
                         ? qsTr("No MIDI input patched in the show - patch your controller once in QLC+ under Inputs/Outputs and save the show")
@@ -778,32 +669,32 @@ Rectangle
             Text
             {
                 objectName: "midiLast"
-                x: 38; y: 72; width: parent.width - 58; elide: Text.ElideRight
+                width: parent.width; elide: Text.ElideRight
                 text: trackManager && trackManager.midiLast ? trackManager.midiLast : qsTr("Last heard: nothing yet")
-                color: "#6A6A74"; font.pixelSize: 13
+                color: "#8A8A94"; font.pixelSize: 13
+            }
             }
             Repeater
             {
-                model: [ { x: 20, t: qsTr("CONTROL") }, { x: 20 + midiPanel.cName, t: qsTr("FROM YOUR CONTROLLER") },
-                         { x: 20 + midiPanel.cName + midiPanel.cFrom, t: qsTr("KIND") },
-                         { x: 20 + midiPanel.cName + midiPanel.cFrom + midiPanel.cKind, t: qsTr("NOW") } ]
+                model: [ { x: 8, t: qsTr("CONTROL") }, { x: 8 + midiPanel.cName, t: qsTr("FROM YOUR CONTROLLER") },
+                         { x: 8 + midiPanel.cName + midiPanel.cFrom, t: qsTr("KIND") },
+                         { x: 8 + midiPanel.cName + midiPanel.cFrom + midiPanel.cKind, t: qsTr("NOW") } ]
                 Text { visible: !setupRoot.midiMap   // TRACK_APP_MIDIMAP_R611
-                       x: modelData.x; y: 100; text: modelData.t; color: "#6A6A74"; font.bold: true; font.pixelSize: 11; font.letterSpacing: 1 }
+                       x: modelData.x; y: midiPanel.headH + 12; text: modelData.t; color: "#6A6A74"; font.bold: true; font.pixelSize: 11; font.letterSpacing: 1 }
             }
             Text
             {
                 visible: midiPanel.rows.length === 0 && !setupRoot.midiMap   // TRACK_APP_MIDIMAP_R611
-                x: 20; y: 124; width: parent.width - 40; height: 38; verticalAlignment: Text.AlignVCenter
+                x: 8; y: midiPanel.headH + 32; width: parent.width - 16; height: 38; verticalAlignment: Text.AlignVCenter
                 text: qsTr("Nothing learned yet. Tap LEARN, tap a control on the page, then move a fader or press a button on your controller.")
                 color: setupRoot.cDim; font.pixelSize: 14; elide: Text.ElideRight
             }
             ListView
             {
                 visible: !setupRoot.midiMap      // TRACK_APP_MIDIMAP_R611
-                x: 12; y: 120; width: parent.width - 24; height: midiPanel.listH
+                y: midiPanel.headH + 32; width: parent.width; height: contentHeight
                 clip: true
-                interactive: contentHeight > height
-                boundsBehavior: Flickable.StopAtBounds
+                interactive: false               // the page scrolls
                 // R491_M_CLEAR_TAP: the rows by index - a new list (a mapped fader moving, 10 a second) rebuilt
                 // every row, and a CLEAR under the finger died between press and release
                 model: midiPanel.rows.length
@@ -812,67 +703,91 @@ Rectangle
                     id: mrow
                     readonly property var r: midiPanel.rows[index] || ({})
                     objectName: "midiRow:" + mrow.r.t
-                    width: ListView.view.width; height: 38
+                    width: ListView.view.width; height: 48
                     color: "transparent"
                     Rectangle
                     {
-                        anchors.fill: parent; anchors.bottomMargin: 4; radius: 4
-                        color: index % 2 === 0 ? "#242428" : "#1E1E21"
+                        anchors.fill: parent; anchors.bottomMargin: 4; radius: 10
+                        color: "#202027"
                     }
-                    Text { x: 8; width: midiPanel.cName - 12; y: 8; elide: Text.ElideRight
+                    Text { x: 8; width: midiPanel.cName - 12; y: 12; elide: Text.ElideRight
                            text: mrow.r.n; color: setupRoot.cText; font.bold: true; font.pixelSize: 14 }
-                    Text { x: 8 + midiPanel.cName; width: midiPanel.cFrom - 12; y: 8; elide: Text.ElideRight
+                    Text { x: 8 + midiPanel.cName; width: midiPanel.cFrom - 12; y: 12; elide: Text.ElideRight
                            text: mrow.r.f; color: "#4FA3E3"; font.pixelSize: 14 }
                     Rectangle
                     {
-                        x: 8 + midiPanel.cName + midiPanel.cFrom; y: 7
+                        x: 8 + midiPanel.cName + midiPanel.cFrom; y: 12
                         width: 70; height: 20; radius: 3; color: "transparent"; border.width: 1; border.color: "#4A4A52"
                         Text { anchors.centerIn: parent; text: mrow.r.k; color: setupRoot.cDim; font.bold: true; font.pixelSize: 11 }
                     }
-                    Text { x: 8 + midiPanel.cName + midiPanel.cFrom + midiPanel.cKind; width: mrow.width - x - 100; y: 9
+                    Text { x: 8 + midiPanel.cName + midiPanel.cFrom + midiPanel.cKind; width: mrow.width - x - 112; y: 13
                            elide: Text.ElideRight; text: mrow.r.s; color: mrow.r.w ? "#E3B44F" : setupRoot.cDim; font.pixelSize: 13 }
                     TrackTile
                     {
                         objectName: "midiClear:" + mrow.r.t
-                        anchors.right: parent.right; anchors.rightMargin: 4; y: 4
-                        width: 84; height: 26; label: qsTr("CLEAR")
+                        anchors.right: parent.right; anchors.rightMargin: 8; y: 2
+                        width: 92; height: 40; label: qsTr("CLEAR")
                         onTapped: if (trackManager) trackManager.midiClear(mrow.r.t)
                     }
                 }
             }
         }
+        Sect { title: qsTr("CAREFUL"); note: qsTr("two taps") }
+        SetRow
+        {
+            name: qsTr("CLEAR ALL")
+            help: qsTr("Every learned fader, knob and button is forgotten.")
+            SureTile
+            {
+                objectName: "midiClearAll"
+                text: qsTr("CLEAR ALL")
+                enabled: midiPanel.rows.length > 0
+                onConfirmed: if (trackManager) trackManager.midiClearAll()
+            }
+        }
+    }
 
-        // ------------------------------------------------- R436_LEARNED (fold-out)
+    // ================================================= LEARNED (R436_LEARNED): from the taps in RIG
+    SetPage
+    {
+        page: "learned"
+        title: qsTr("LEARNED")
+        sub: qsTr("Each tap on a name in RIG teaches the engine what that kind of section should hold. It glides 10 % back to neutral every night.")
+
+        // Do the thumbs count? Off by default. The verdicts are recorded
+        // either way - this only decides whether they steer what gets
+        // picked. Off is the honest starting point: nobody has looked at
+        // the numbers yet, and a night should not go quiet because of a
+        // score that has three votes behind it.
+        SetRow
+        {
+            name: qsTr("RATINGS")
+            help: qsTr("ON: your thumbs steer what the engine picks, and it learns from your taps in RIG. OFF: the thumbs are only written down.")
+            OnOff
+            {
+                objectName: "ratingsTile"
+                active: trackEngine ? trackEngine.ratingEnabled : false
+                onTapped: if (trackEngine) trackEngine.ratingEnabled = !trackEngine.ratingEnabled
+            }
+        }
         Rectangle
         {
             id: learnedPanel
             objectName: "learnedPanel"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            readonly property var rows: trackEngine ? trackEngine.tasteTable : []
-            readonly property real wantH: 170 + rows.length * 54
-            Layout.preferredHeight: visible ? wantH : 0
-            Layout.maximumHeight: visible ? wantH : 0
+            width: parent.width; height: 30 + rows.length * 54 + 44
+            readonly property var rows: trackEngine && setupRoot.learnedOpen ? trackEngine.tasteTable : []      // TRACK_APP_SETTINGS_R699: built when the page is opened
             visible: setupRoot.learnedOpen
-            color: "#1E1E21"
-            radius: 6
+            color: "transparent"
             readonly property var kinds: [ "break", "build", "normal", "drop" ]
             readonly property real nameW: 250
-            readonly property real cellW: Math.max(120, Math.min(300, (width - nameW - 40 - 3 * 16) / 4))
+            readonly property real cellW: Math.max(120, Math.min(400, (width - nameW - 32 - 3 * 16) / 4))
 
-            Text { x: 20; y: 14; text: qsTr("LEARNED FROM YOUR TAPS IN RIG"); color: setupRoot.cText; font.bold: true; font.pixelSize: 16 }
-            Text
-            {
-                x: 20; y: 38; width: parent.width - 40; elide: Text.ElideRight
-                text: qsTr("Each tap on a name in RIG teaches the engine what that kind of section should hold. It glides 10 % back to neutral every night.")
-                color: setupRoot.cDim; font.pixelSize: 13
-            }
             Repeater
             {
                 model: learnedPanel.kinds
                 Text
                 {
-                    x: 20 + learnedPanel.nameW + index * (learnedPanel.cellW + 16); y: 66
+                    x: 16 + learnedPanel.nameW + index * (learnedPanel.cellW + 16); y: 6
                     width: learnedPanel.cellW; horizontalAlignment: Text.AlignHCenter
                     text: modelData.toUpperCase(); color: setupRoot.cDim; font.bold: true; font.pixelSize: 13
                 }
@@ -883,8 +798,8 @@ Rectangle
                 Item
                 {
                     id: lrow
-                    x: 20; y: 92 + index * 54
-                    width: learnedPanel.width - 40; height: 46
+                    x: 16; y: 30 + index * 54
+                    width: learnedPanel.width - 32; height: 46
                     readonly property var md: modelData ? modelData : ({ key: "", base: false, cells: [] })
                     Text
                     {
@@ -940,217 +855,168 @@ Rectangle
             }
             Text
             {
-                x: 20; y: learnedPanel.height - 62; width: parent.width - 280; elide: Text.ElideRight
+                x: 16; y: learnedPanel.height - 42; width: parent.width - 32; elide: Text.ElideRight
                 text: qsTr("Tap a box = back to neutral (that box only).   ▲ above 1.0 = drawn more often.   ▼ under 1.0 = less often.   ✕ under 0.60 = left out (a wash out of breaks, the strobes not in front).")
                 color: setupRoot.cDim; font.pixelSize: 12
             }
             Text
             {
-                x: 20; y: learnedPanel.height - 38; width: parent.width - 280; elide: Text.ElideRight
+                x: 16; y: learnedPanel.height - 22; width: parent.width - 32; elide: Text.ElideRight
                 text: qsTr("Learns only with RATINGS on (now %1).").arg(trackEngine && trackEngine.ratingEnabled ? qsTr("ON") : qsTr("OFF"))
                       + "   " + ((trackEngine && trackEngine.tasteNight !== "") ? qsTr("Last glided back: %1.").arg(trackEngine.tasteNight) : "")
                       + "   " + qsTr("Your tap in RIG always wins over what it learned.")
                 color: setupRoot.cDim; font.pixelSize: 12
             }
-            TrackTile
+        }
+        Sect { title: qsTr("CAREFUL"); note: qsTr("two taps") }
+        SetRow
+        {
+            name: qsTr("RESET ALL")
+            help: qsTr("Every box back to neutral. What it learned is gone.")
+            SureTile
             {
-                id: tasteResetTile
                 objectName: "tasteResetAll"
-                property bool armed: false
-                x: parent.width - 240; y: parent.height - 56; width: 220; height: 40
-                label: armed ? qsTr("SURE? TAP AGAIN") : qsTr("RESET ALL")
-                active: armed
-                activeColor: "#E36B6B"
-                onTapped:
-                {
-                    if (armed === false) { armed = true; tasteResetArm.restart(); return }
-                    armed = false
-                    if (trackEngine) trackEngine.resetSectionTaste("", "")
-                }
-                Timer { id: tasteResetArm; interval: 4000; onTriggered: tasteResetTile.armed = false }
+                text: qsTr("RESET ALL")
+                onConfirmed: if (trackEngine) trackEngine.resetSectionTaste("", "")
             }
         }
+    }
 
-        // ------------------------------------------------- R436_LAB_MENU (fold-out)
-        Rectangle
+    // ================================================= LAB (R436_LAB_MENU, Tobias 10-12: "lav laser-lab om til at
+    // hedde LAB"). A lab opens with SHOW OFF only (its OPEN says so)
+    SetPage
+    {
+        page: "lab"
+        title: qsTr("LAB")
+        sub: qsTr("One lamp type at a time - see every look on the rig, keep it or not.")
+        Column
         {
             id: labMenu
             objectName: "labMenu"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: visible ? 470 : 0
-            Layout.maximumHeight: visible ? 470 : 0
-            visible: setupRoot.labMenuOpen
-            color: "#1E1E21"
-            radius: 6
+            width: parent.width; spacing: 6
             readonly property bool showOn: trackManager ? trackManager.autoRun : false
-            readonly property real cw: Math.max(200, Math.min(340, (width - 40 - 3 * 24) / 4))   // R470_SYNC: four a row
             // R440_BARS_LAB: each card from its own summary (strobes [0], bars [1])
-            readonly property var sums: trackEngine ? trackEngine.slabSummaries : []
+            readonly property var sums: trackEngine && setupRoot.page === "lab" ? trackEngine.slabSummaries : []
             function sum(kind, field, dflt) { return (sums.length > kind && sums[kind][field] !== undefined) ? sums[kind][field] : dflt }
 
-            Text { x: 20; y: 14; text: "LAB"; color: "#E3B44F"; font.bold: true; font.pixelSize: 18 }
-            Text
+            Sect { title: qsTr("THE LABS"); note: qsTr("SHOW OFF only") }
+            LabCard
             {
-                x: 70; y: 17; width: parent.width - 90; elide: Text.ElideRight
-                text: qsTr("one lamp type at a time - see every look on the rig, keep it or not.  SHOW OFF only (MIC CHECK, SYNC: any time).")
-                color: setupRoot.cDim; font.pixelSize: 13
+                name: qsTr("LASER LAB")
+                showOn: labMenu.showOn
+                sub: qsTr("The animation laser")
+                can: trackEngine ? trackEngine.labAvailable : false
+                line1: qsTr("%1 approved looks").arg(trackEngine ? trackEngine.labApprovedCount : 0)
+                line2: trackEngine && trackEngine.labMessage !== "" ? trackEngine.labMessage
+                       : qsTr("height held at yours · no tilt toward the room")
+                openName: "labOpen:laser"
+                onOpen: if (trackEngine) trackEngine.labOpen()
             }
-            Grid
+            LabCard
             {
-                x: 20; y: 52
-                columns: 4
-                spacing: 24
-                LabCard
-                {
-                    title: qsTr("LASER LAB")
-                    width: labMenu.cw; showOn: labMenu.showOn
-                    sub: qsTr("the animation laser")
-                    can: trackEngine ? trackEngine.labAvailable : false
-                    line1: qsTr("%1 approved looks").arg(trackEngine ? trackEngine.labApprovedCount : 0)
-                    line2: trackEngine && trackEngine.labMessage !== "" ? trackEngine.labMessage
-                           : qsTr("height held at yours · no tilt toward the room")
-                    openName: "labOpen:laser"
-                    onOpen: if (trackEngine) trackEngine.labOpen()
-                }
-                LabCard
-                {
-                    title: qsTr("STROBE LAB")
-                    width: labMenu.cw; showOn: labMenu.showOn
-                    sub: labMenu.sum(0, "group", "") !== ""
-                         ? labMenu.sum(0, "group", "") + "  ·  " + labMenu.sum(0, "lamps", 0) + " " + qsTr("lamps") : qsTr("the strobes")
-                    can: labMenu.sum(0, "available", false)
-                    line1: qsTr("%1 calm break  ·  %2 groove  ·  %3 drop").arg(labMenu.sum(0, "counts", [0, 0, 0])[0]).arg(labMenu.sum(0, "counts", [0, 0, 0])[1]).arg(labMenu.sum(0, "counts", [0, 0, 0])[2])
-                    line2: trackEngine && trackEngine.slabKind === 0 && trackEngine.slabMessage !== "" ? trackEngine.slabMessage
-                           : qsTr("✕ %1 banned  ·  ✓ %2 kept").arg(labMenu.sum(0, "banned", 0)).arg(labMenu.sum(0, "good", 0))
-                    openName: "labOpen:strobe"
-                    onOpen: if (trackEngine) trackEngine.slabOpenKind(0)
-                }
-                // R440_BARS_LAB
-                LabCard
-                {
-                    title: qsTr("BARS LAB")
-                    width: labMenu.cw; showOn: labMenu.showOn
-                    sub: labMenu.sum(1, "group", "") !== ""
-                         ? labMenu.sum(1, "group", "") + "  ·  " + labMenu.sum(1, "lamps", 0) + " " + qsTr("bars") : qsTr("the laser bars")
-                    can: labMenu.sum(1, "available", false)
-                    line1: qsTr("%1 break  ·  %2 groove  ·  %3 drop").arg(labMenu.sum(1, "counts", [0, 0, 0])[0]).arg(labMenu.sum(1, "counts", [0, 0, 0])[1]).arg(labMenu.sum(1, "counts", [0, 0, 0])[2])
-                    line2: trackEngine && trackEngine.slabKind === 1 && trackEngine.slabMessage !== "" ? trackEngine.slabMessage
-                           : qsTr("✕ %1 banned  ·  ✓ %2 kept").arg(labMenu.sum(1, "banned", 0)).arg(labMenu.sum(1, "good", 0))
-                    openName: "labOpen:bars"
-                    onOpen: if (trackEngine) trackEngine.slabOpenKind(1)
-                }
-                // R440_COLOUR_LAB
-                LabCard
-                {
-                    title: qsTr("COLOUR LAB")
-                    width: labMenu.cw; showOn: labMenu.showOn
-                    sub: qsTr("every lamp type  ·  one colour at a time")
-                    can: trackEngine ? trackEngine.clabColours.length > 0 : false
-                    line1: qsTr("how bright each group is IN each colour")
-                    line2: trackEngine && trackEngine.clabMessage !== "" ? trackEngine.clabMessage
-                           : trackEngine && trackEngine.clabChanges > 0 ? qsTr("%1 levels set by you").arg(trackEngine.clabChanges)   // R542_CLAB_CARD
-                                                                     : qsTr("every colour as it has always been")
-                    openName: "labOpen:colour"
-                    onOpen: if (trackEngine) trackEngine.clabOpen()
-                }
-                // R467_MIC_CHECK: only listens, so SHOW ON is fine
-                LabCard
-                {
-                    title: qsTr("MIC CHECK")
-                    width: labMenu.cw; showOn: false
-                    sub: qsTr("this PC's microphone  ·  SHOW ON is fine")
-                    can: true
-                    line1: qsTr("the level, 16 bands, the room's shape against the track")
-                    line2: trackEngine && trackEngine.micRecs.length > 0 ? qsTr("%1 recordings tonight").arg(trackEngine.micRecs.length)
-                                                                        : qsTr("only listens - nothing on the rig changes")
-                    openName: "labOpen:mic"
-                    onOpen: if (trackEngine) trackEngine.micOpen()
-                }
-                // R470_SYNC: the light against the sound - live, the show on is fine
-                LabCard
-                {
-                    title: qsTr("SYNC")
-                    width: labMenu.cw; showOn: false
-                    sub: qsTr("is the light on time with the sound?  ·  SHOW ON is fine")
-                    can: true
-                    line1: qsTr("two rounds of 16 taps with the music playing")
-                    line2: trackEngine && trackEngine.syncOffset !== 0 ? qsTr("the light is moved %1 ms").arg((trackEngine.syncOffset > 0 ? "+" : "") + trackEngine.syncOffset)
-                                                                     : qsTr("the light runs as it always did (0 ms)")
-                    openName: "labOpen:sync"
-                    onOpen: if (trackEngine) trackEngine.syncOpen()
-                }
-                LabCard { width: labMenu.cw; title: qsTr("WASH LAB"); sub: qsTr("the moving heads"); live: false }
+                name: qsTr("STROBE LAB")
+                showOn: labMenu.showOn
+                sub: labMenu.sum(0, "group", "") !== ""
+                     ? labMenu.sum(0, "group", "") + "  ·  " + labMenu.sum(0, "lamps", 0) + " " + qsTr("lamps") : qsTr("The strobes")
+                can: labMenu.sum(0, "available", false)
+                line1: qsTr("%1 calm break  ·  %2 groove  ·  %3 drop").arg(labMenu.sum(0, "counts", [0, 0, 0])[0]).arg(labMenu.sum(0, "counts", [0, 0, 0])[1]).arg(labMenu.sum(0, "counts", [0, 0, 0])[2])
+                line2: trackEngine && trackEngine.slabKind === 0 && trackEngine.slabMessage !== "" ? trackEngine.slabMessage
+                       : qsTr("✕ %1 banned  ·  ✓ %2 kept").arg(labMenu.sum(0, "banned", 0)).arg(labMenu.sum(0, "good", 0))
+                openName: "labOpen:strobe"
+                onOpen: if (trackEngine) trackEngine.slabOpenKind(0)
+            }
+            // R440_BARS_LAB
+            LabCard
+            {
+                name: qsTr("BARS LAB")
+                showOn: labMenu.showOn
+                sub: labMenu.sum(1, "group", "") !== ""
+                     ? labMenu.sum(1, "group", "") + "  ·  " + labMenu.sum(1, "lamps", 0) + " " + qsTr("bars") : qsTr("The laser bars")
+                can: labMenu.sum(1, "available", false)
+                line1: qsTr("%1 break  ·  %2 groove  ·  %3 drop").arg(labMenu.sum(1, "counts", [0, 0, 0])[0]).arg(labMenu.sum(1, "counts", [0, 0, 0])[1]).arg(labMenu.sum(1, "counts", [0, 0, 0])[2])
+                line2: trackEngine && trackEngine.slabKind === 1 && trackEngine.slabMessage !== "" ? trackEngine.slabMessage
+                       : qsTr("✕ %1 banned  ·  ✓ %2 kept").arg(labMenu.sum(1, "banned", 0)).arg(labMenu.sum(1, "good", 0))
+                openName: "labOpen:bars"
+                onOpen: if (trackEngine) trackEngine.slabOpenKind(1)
+            }
+            // R440_COLOUR_LAB
+            LabCard
+            {
+                name: qsTr("COLOUR LAB")
+                showOn: labMenu.showOn
+                sub: qsTr("Every lamp type, one colour at a time")
+                can: trackEngine ? trackEngine.clabColours.length > 0 : false
+                line1: qsTr("how bright each group is IN each colour")
+                line2: trackEngine && trackEngine.clabMessage !== "" ? trackEngine.clabMessage
+                       : trackEngine && trackEngine.clabChanges > 0 ? qsTr("%1 levels set by you").arg(trackEngine.clabChanges)   // R542_CLAB_CARD
+                                                                 : qsTr("every colour as it has always been")
+                openName: "labOpen:colour"
+                onOpen: if (trackEngine) trackEngine.clabOpen()
+            }
+            SetRow { name: qsTr("WASH LAB"); help: qsTr("The moving heads  ·  proposal - not built"); opacity: 0.45 }
+
+            Sect { title: qsTr("CHECKS"); note: qsTr("any time - SHOW ON is fine") }
+            // R467_MIC_CHECK: only listens, so SHOW ON is fine
+            LabCard
+            {
+                name: qsTr("MIC CHECK")
+                showOn: false
+                sub: qsTr("This PC's microphone")
+                can: true
+                line1: qsTr("the level, 16 bands, the room's shape against the track")
+                line2: trackEngine && trackEngine.micRecs.length > 0 ? qsTr("%1 recordings tonight").arg(trackEngine.micRecs.length)
+                                                                    : qsTr("only listens - nothing on the rig changes")
+                openName: "labOpen:mic"
+                onOpen: if (trackEngine) trackEngine.micOpen()
+            }
+            // R470_SYNC: the light against the sound - live, the show on is fine
+            LabCard
+            {
+                name: qsTr("SYNC")
+                showOn: false
+                sub: qsTr("Is the light on time with the sound?")
+                can: true
+                line1: qsTr("two rounds of 16 taps with the music playing")
+                line2: trackEngine && trackEngine.syncOffset !== 0 ? qsTr("the light is moved %1 ms").arg((trackEngine.syncOffset > 0 ? "+" : "") + trackEngine.syncOffset)
+                                                                 : qsTr("the light runs as it always did (0 ms)")
+                openName: "labOpen:sync"
+                onOpen: if (trackEngine) trackEngine.syncOpen()
             }
         }
+    }
 
-        // ------------------------------------------------- cache (fold-out)
-        Rectangle
+    // ================================================= CACHE: which tracks are known, hand-corrected
+    // or automatic, and a way to forget one (re-analyse next time)
+    Item
+    {
+        visible: setupRoot.cacheOpen
+        anchors.fill: pageArea
+        PageHead
         {
-            Layout.fillWidth: true
-            Layout.fillHeight: setupRoot.cacheFull          // TRACK_APP_CACHE_R557: all of SETUP in the TRACK app
-            Layout.preferredHeight: visible ? 260 : 0
-            Layout.maximumHeight: setupRoot.cacheFull ? 100000 : 260
-            visible: setupRoot.cacheOpen
-            color: (setupRoot.trackApp ? "#17171C" : "#181818")
-            radius: setupRoot.trackApp ? 10 : 4
-            border.width: 1
-            border.color: (setupRoot.trackApp ? "#2A2A33" : "#333333")
-
-            ColumnLayout
-            {
-                anchors.fill: parent
-                anchors.margins: 6
-                spacing: 4
-
-                RowLayout
-                {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: false
-                    Layout.preferredHeight: 30
-                    Layout.maximumHeight: 30
-                    spacing: 8
-
-                    Text
-                    {
-                        Layout.fillWidth: true
-                        text: !trackManager ? ""
+            title: qsTr("CACHE")
+            sub: !trackManager ? ""
                               : (trackManager.connected === false
                                  ? ((typeof trackAppCtl !== "undefined" && !!trackAppCtl && trackAppCtl.active === true) ? qsTr("TRACK's CDJ reader is not running - the cache lives there")   // TRACK_APP_UI_R548
                                                                    : qsTr("Beat Link Trigger is not connected - the cache lives there"))
                                  : ((typeof trackAppCtl !== "undefined" && !!trackAppCtl && trackAppCtl.active === true) ? qsTr("%1 tracks in the cache - MANUAL ones are your corrections and never re-analysed").arg(trackManager.cacheList.length)
                                                                    : qsTr("%1 tracks in BLT's cache - MANUAL ones are your corrections and never re-analysed").arg(trackManager.cacheList.length)))
-                        color: setupRoot.cDim
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                    }
-                    TrackTile
-                    {
-                        Layout.preferredWidth: 90
-                        Layout.preferredHeight: 28
-                        label: qsTr("REFRESH")
-                        onTapped: if (trackManager) trackManager.requestCache()
-                    }
-                    // two taps, like RE-GUESS: one throws away every analysis
-                    // of the night, rekordbox' too (runde 209)
-                    TrackTile
-                    {
-                        id: forgetAutoTile
-                        property bool armed: false
-                        Layout.preferredWidth: 190
-                        Layout.preferredHeight: 28
-                        label: armed ? qsTr("SURE?") : qsTr("FORGET ALL AUTOMATIC")
-                        active: armed
-                        activeColor: "#E36B6B"
-                        onTapped:
-                        {
-                            if (armed === false) { armed = true; forgetAutoArm.restart(); return }
-                            armed = false
-                            if (trackManager) trackManager.forgetAutomatic()
-                        }
-                        Timer { id: forgetAutoArm; interval: 4000; onTriggered: forgetAutoTile.armed = false }
-                    }
-                }
+            TrackTile
+            {
+                objectName: "cacheRefresh"
+                width: 130; height: 40
+                label: qsTr("REFRESH")
+                onTapped: if (trackManager) trackManager.requestCache()
+            }
+        }
+        Rectangle
+        {
+            y: 48; width: parent.width; height: parent.height - y - 98          // TRACK_APP_CACHE_R557: the whole page
+            color: "transparent"
+
+            ColumnLayout
+            {
+                anchors.fill: parent
+                spacing: 4
 
                 ListView
                 {
@@ -1195,7 +1061,7 @@ Rectangle
                             visible: thisDay !== prevDay
                             height: visible ? 24 : 0
                             verticalAlignment: Text.AlignBottom
-                            leftPadding: 4
+                            leftPadding: 2; bottomPadding: 3
                             text:
                             {
                                 if (thisDay === "")
@@ -1206,22 +1072,23 @@ Rectangle
                                 if (thisDay === Qt.formatDate(y, "yyyy-MM-dd")) return qsTr("yesterday")
                                 return thisDay
                             }
-                            color: "#E3B44F"
+                            color: "#8A8A94"
                             font.bold: true
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                         }
 
                         Rectangle
                         {
                         width: parent.width
-                        height: 42
+                        height: 48
                         color: (setupRoot.trackApp ? "#202027" : "#1F1F1F")
                         radius: setupRoot.trackApp ? 8 : 3
 
                         RowLayout
                         {
                             anchors.fill: parent
-                            anchors.margins: 3
+                            anchors.margins: 4
+                            anchors.leftMargin: 16
                             spacing: 8
 
                             Text
@@ -1244,7 +1111,7 @@ Rectangle
                                 Layout.preferredWidth: 72
                                 Layout.preferredHeight: 22
                                 radius: 11
-                                color: md.manual ? "#E3B44F" : (setupRoot.trackApp ? "#202027" : "#3A3A3A")
+                                color: md.manual ? "#4FA3E3" : (setupRoot.trackApp ? "#2A2A33" : "#3A3A3A")
                                 Text
                                 {
                                     anchors.centerIn: parent
@@ -1257,22 +1124,12 @@ Rectangle
                             // two taps, and a target a finger can hit: this
                             // throws away the flags for that track for good,
                             // and it sits in a list the operator flicks
-                            TrackTile
+                            SureTile
                             {
-                                id: forgetTile
-                                property bool armed: false
-                                Layout.preferredWidth: 88
-                                Layout.preferredHeight: 34
-                                label: armed ? qsTr("SURE?") : qsTr("FORGET")
-                                active: armed
-                                activeColor: "#E36B6B"
-                                onTapped:
-                                {
-                                    if (armed === false) { armed = true; forgetArm.restart(); return }
-                                    armed = false
-                                    if (trackManager) trackManager.forgetTrack(md.title)
-                                }
-                                Timer { id: forgetArm; interval: 4000; onTriggered: forgetTile.armed = false }
+                                Layout.preferredWidth: 100
+                                Layout.preferredHeight: 40
+                                text: qsTr("FORGET")
+                                onConfirmed: if (trackManager) trackManager.forgetTrack(md.title)
                             }
                         }
                         }
@@ -1280,28 +1137,41 @@ Rectangle
                 }
             }
         }
+        Column
+        {
+            width: parent.width; anchors.bottom: parent.bottom; spacing: 6
+            Sect { title: qsTr("CAREFUL"); note: qsTr("two taps") }
+            // two taps, like RE-GUESS: one throws away every analysis
+            // of the night, rekordbox' too (runde 209)
+            SetRow
+            {
+                name: qsTr("FORGET ALL")
+                help: qsTr("Every automatic analysis is thrown away, rekordbox' too. MANUAL ones stay.")
+                SureTile
+                {
+                    objectName: "forgetAuto"
+                    width: 210
+                    text: qsTr("FORGET ALL AUTOMATIC")
+                    onConfirmed: if (trackManager) trackManager.forgetAutomatic()
+                }
+            }
+        }
+    }
 
+    // ================================================= SHOW
+    SetPage
+    {
+        page: "show"
+        title: qsTr("SHOW")
+        sub: qsTr("Which lamps play, and how the show behaves.")
+
+        Sect { title: qsTr("GROUPS"); note: setupRoot.trackApp ? qsTr("two taps: on / off  ·  press and hold: BASE, the lamps that are always lit")   // TRACK_APP_SETUP_R550
+                                                              : qsTr("tap: on / off  ·  press and hold: BASE, the lamps that are always lit") }   // runde 234 changed the tap (fixed runde 248)
         // ------------------------------------------------- groups
         RowLayout
         {
-            visible: !setupRoot.cacheFull        // TRACK_APP_CACHE_R557
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 56
-            Layout.maximumHeight: 56
+            width: parent.width; height: 60
             spacing: 6
-
-            Text
-            {
-                Layout.preferredWidth: 96
-                Layout.minimumWidth: 96
-                text: qsTr("GROUPS") + "\n" + (setupRoot.trackApp ? qsTr("2 taps: on / off") + "\n" + qsTr("hold: base")   // TRACK_APP_SETUP_R550
-                                                              : qsTr("tap: on / off · hold: base"))   // runde 234 changed the tap (fixed runde 248)
-                lineHeight: 0.9
-                color: setupRoot.cDim
-                font.bold: true
-                font.pixelSize: 12
-            }
 
             Repeater
             {
@@ -1381,77 +1251,189 @@ Rectangle
                 }
             }
         }
-
-        // ------------------------------------------------- role legend
-        RowLayout
+        Sect { title: qsTr("COLOUR") }
+        // runde 189: by default the ENERGY fader picks the hold - gliding
+        // 64 -> 8 bars since runde 291. A bars tile fixes it (the override
+        // Tobias asked for); tap the lit tile again (or ENERGY) to give it
+        // back to the fader.
+        SetRow
         {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 28
-            Layout.maximumHeight: 28
-            visible: !setupRoot.cacheFull && !setupRoot.listMine   // TRACK_APP_LIST_R557: with SHOW ALL's list
-            spacing: 4
-
-            Item { Layout.fillWidth: true }
-
+            name: qsTr("COLOUR HOLDS FOR")
+            help: qsTr("ENERGY: the fader picks it, from 64 bars when it is low to 8 when it is high. A number of bars stays until you tap it again.")
+            TrackTile
+            {
+                width: 90; height: 40
+                label: qsTr("ENERGY")
+                active: trackEngine ? trackEngine.holdAuto : false
+                activeColor: "#4FA3E3"
+                onTapped: if (trackEngine) trackEngine.holdAuto = true
+            }
             Repeater
             {
-                model: trackEngine ? trackEngine.roleCount : 0
-
-                Rectangle
+                // 8 added 2026-09-15 on Tobias' ask: "lav en ny knap saa vi
+                // kan skifte sceneskift til hvert 8 bar ogsaa". setHoldBars()
+                // already bounds to 4..128, so the value itself needed nothing.
+                model: [ 8, 16, 32, 64 ]
+                TrackTile
                 {
-                    Layout.preferredWidth: 110
-                    Layout.minimumWidth: 110
-                    Layout.maximumWidth: 110
-                    Layout.fillHeight: true
-                    color: (setupRoot.trackApp ? "#0E0E11" : "#1B1B1B")
-                    radius: setupRoot.trackApp ? 8 : 3
-                    border.width: 1
-                    border.color: setupRoot.roleColor(index)
-
-                    Text
-                    {
-                        anchors.fill: parent
-                        anchors.margins: 3
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        text: trackEngine ? trackEngine.roleHint(index) : ""
-                        color: setupRoot.cDim
-                        font.pixelSize: 9
+                    width: 74; height: 40
+                    label: modelData + qsTr(" bars")
+                    active: trackEngine ? (trackEngine.holdAuto === false && trackEngine.holdBars === modelData) : false
+                    activeColor: "#4FA3E3"
+                    onTapped: {
+                        if (!trackEngine)
+                            return
+                        if (active)
+                            trackEngine.holdAuto = true
+                        else
+                            trackEngine.holdBars = modelData
                     }
                 }
             }
+        }
+        SetRow
+        {
+            name: qsTr("ACCENT COLOUR")
+            help: qsTr("In a drop one group of lamps gets a second colour.")
+            OnOff
+            {
+                objectName: "accentTile"
+                active: trackEngine ? trackEngine.accent : false
+                onTapped: if (trackEngine) trackEngine.accent = !trackEngine.accent
+            }
+        }
 
+        Sect { title: qsTr("BREAKS AND CLOSING") }
+        // ------------------------------------------------- R536_UI_ROW
+        // Tobias 11-02 ("tilfoej en knap i advanced (default off), jeg kan slaa det til og fra paa"; mockup approved
+        // the same day): BREAK STABS - quiet breaks from 80 %: a random strobe head blinks on each sharp sound,
+        // in the room colour. One tap on, one tap off; kept for the next time.
+        SetRow
+        {
+            objectName: "breakStabsRow"
+            name: qsTr("BREAK STABS")
+            helpName: "breakStabsSub"
+            help: qsTr("From 75 % ENERGY: one strobe lamp blinks on each sudden jump in a break, and on the big hits in a drop.")
+            OnOff
+            {
+                objectName: "breakStabsTile"
+                active: trackEngine ? trackEngine.breakStabs === true : false
+                onTapped: if (trackEngine) trackEngine.breakStabs = !trackEngine.breakStabs
+            }
+        }
+        // the closing sequence (runde 211): the last five minutes to
+        // closing bring the room to dark and the hazer off. Off until
+        // switched on since R458_CLOSING_OFF - LAST TRACK is the DJ's end
+        SetRow
+        {
+            name: qsTr("CLOSING SEQUENCE")
+            help: qsTr("The last 5 minutes before closing time take the light down to dark by themselves. Only while ENERGY BY CLOCK is on.")
+            OnOff
+            {
+                objectName: "closingTile"
+                active: trackEngine ? trackEngine.closingSequence : false
+                onTapped: if (trackEngine) trackEngine.closingSequence = !trackEngine.closingSequence
+            }
+        }
+
+        Sect { title: qsTr("NOW") }
+        SetRow { name: qsTr("RUNNING"); helpName: "runningText"; help: trackEngine ? trackEngine.report : "" }
+    }
+
+    // ================================================= ALL PROGRAMMES (SHOW ALL before TRACK_APP_SETTINGS_R699)
+    Item
+    {
+        id: progPage
+        visible: setupRoot.fullList
+        anchors.fill: pageArea
+        readonly property real roleW: width >= 1400 ? 110 : 90
+        PageHead
+        {
+            title: qsTr("ALL PROGRAMMES")
+            sub: qsTr("What does each look do? One tap per row.")
+            // SAVED_LOOKS_SETUP (not in the TRACK app: YOUR LOOKS has them, TRACK_APP_LIST_R557)
+            TrackTile
+            {
+                objectName: "savedLooksSetup"
+                visible: setupRoot.host && setupRoot.host.savedUiAvailable === true && !setupRoot.trackApp ? true : false
+                width: 150; height: 40
+                label: qsTr("SAVED LOOKS")
+                onTapped: if (setupRoot.host) setupRoot.host.savedFavoritesOpen = true
+            }
             Rectangle
             {
-                Layout.preferredWidth: 100
-                Layout.minimumWidth: 100
-                Layout.maximumWidth: 100
-                Layout.fillHeight: true
+                width: 260; height: 40
                 color: (setupRoot.trackApp ? "#0E0E11" : "#1B1B1B")
                 radius: setupRoot.trackApp ? 8 : 3
-                border.width: 1
-                border.color: "#E3B44F"
-
+                TextInput
+                {
+                    id: filterInput
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    anchors.rightMargin: 44
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: setupRoot.cText
+                    font.pixelSize: 14
+                    clip: true
+                    onTextChanged: setupRoot.filter = text.toLowerCase()
+                }
                 Text
                 {
                     anchors.fill: parent
-                    anchors.margins: 3
+                    anchors.margins: 10
                     verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
+                    visible: filterInput.text.length === 0
+                    text: qsTr("search a name, a group, a colour…")
+                    color: (setupRoot.trackApp ? "#5E5E68" : "#666666")
+                    font.pixelSize: 14
                     elide: Text.ElideRight
-                    text: qsTr("energy: 1 any, 2 groove, 3 drop only")
-                    color: setupRoot.cDim
-                    font.pixelSize: 9
+                }
+                // EDIT fills the search in; without this only a keyboard could empty it
+                TrackTile
+                {
+                    objectName: "searchClear"
+                    visible: filterInput.text.length > 0
+                    anchors.right: parent.right; width: 40; height: 40
+                    label: "✕"
+                    onTapped: filterInput.text = ""
                 }
             }
+            Text { height: 40; leftPadding: 8; verticalAlignment: Text.AlignVCenter; text: qsTr("HIDDEN TOO"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
+            OnOff
+            {
+                objectName: "hiddenTile"
+                active: trackEngine ? trackEngine.showAll : false
+                onTapped: if (trackEngine) trackEngine.showAll = !trackEngine.showAll
+            }
+        }
 
-            Item { Layout.preferredWidth: 60; Layout.minimumWidth: 60 }
+        // ------------------------------------------------- role legend: over the list's own columns
+        Row
+        {
+            id: roleHead
+            y: 48; anchors.right: parent.right; anchors.rightMargin: 4; spacing: 4
+            Repeater
+            {
+                model: trackEngine ? trackEngine.roleCount : 0
+                Column
+                {
+                    width: progPage.roleW; spacing: 4
+                    Rectangle { width: parent.width; height: 3; color: setupRoot.roleColor(index) }
+                    Text
+                    {
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: trackEngine ? trackEngine.roleHint(index) : ""
+                        color: setupRoot.cDim; font.pixelSize: 10
+                    }
+                }
+            }
+            Column
+            {
+                width: 100; spacing: 4
+                Rectangle { width: parent.width; height: 3; color: "#E3B44F" }
+                Text { width: parent.width; wrapMode: Text.WordWrap; text: qsTr("energy: 1 any, 2 groove, 3 drop only"); color: setupRoot.cDim; font.pixelSize: 10 }
+            }
+            Text { topPadding: 7; width: 180; wrapMode: Text.WordWrap; text: qsTr("your thumbs  ·  BAN: never again (two taps)  ·  –: no role"); color: setupRoot.cDim; font.pixelSize: 10 }
         }
 
         // ------------------------------------------------- function rows
@@ -1459,11 +1441,7 @@ Rectangle
         {
             id: funcList
             objectName: "funcList"
-            visible: !setupRoot.cacheFull && !setupRoot.listMine   // TRACK_APP_LIST_R557: SHOW ALL
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredHeight: 300
-            Layout.minimumHeight: 120
+            y: 48 + roleHead.height + 6; width: parent.width; height: parent.height - y
             clip: true
             spacing: 3
             boundsBehavior: Flickable.StopAtBounds
@@ -1491,7 +1469,7 @@ Rectangle
             {
                 id: funcRow
                 width: funcList.width
-                height: 44
+                height: 48
                 color: (modelData && modelData.hidden) ? (setupRoot.trackApp ? "#17171C" : "#181818") : (setupRoot.trackApp ? "#202027" : "#1F1F1F")
                 radius: setupRoot.trackApp ? 8 : 3
 
@@ -1552,9 +1530,9 @@ Rectangle
                         // fixed width: a finger-sized target whatever the name column does
                         TrackTile
                         {
-                            Layout.preferredWidth: 110
-                            Layout.minimumWidth: 110
-                            Layout.maximumWidth: 110
+                            Layout.preferredWidth: progPage.roleW
+                            Layout.minimumWidth: Layout.preferredWidth
+                            Layout.maximumWidth: Layout.preferredWidth
                             Layout.fillHeight: true
                             label: setupRoot.roleShort(index)
                             active: funcRow.rowRole === index
@@ -1572,7 +1550,8 @@ Rectangle
                         Layout.maximumWidth: 100
                         Layout.fillHeight: true
                         spacing: 2
-                        visible: funcRow.rowRole === 1
+                        opacity: funcRow.rowRole === 1 ? 1 : 0      // TRACK_APP_SETTINGS_R699: the place stays, so the columns stand straight
+                        enabled: funcRow.rowRole === 1
 
                         Repeater
                         {
@@ -1598,7 +1577,6 @@ Rectangle
                         horizontalAlignment: Text.AlignRight
                         verticalAlignment: Text.AlignVCenter
                         Layout.fillHeight: true
-                        visible: (md.rateUp + md.rateDown) > 0
                         text: (md.rateUp > 0 ? "+" + md.rateUp : "")
                               + (md.rateDown > 0 ? " -" + md.rateDown : "")
                         color: md.rateUp >= md.rateDown ? "#7ED07E" : "#E36B6B"
@@ -1619,11 +1597,11 @@ Rectangle
                         // group without a colour, and setBanned() refuses
                         // anyway - a button that does nothing is worse than
                         // no button
-                        visible: funcRow.rowRole >= 0 && md.generated !== true
+                        enabled: funcRow.rowRole >= 0 && md.generated !== true
                         label: armed ? qsTr("SURE?") : (isBanned ? qsTr("BANNED") : qsTr("BAN"))
                         active: armed || isBanned
                         activeColor: armed ? "#E3B44F" : "#B03030"
-                        opacity: isBanned ? 1.0 : 0.55
+                        opacity: !enabled ? 0 : (isBanned ? 1.0 : 0.55)
                         onTapped:
                         {
                             if (trackEngine === null) return
@@ -1634,14 +1612,6 @@ Rectangle
                             trackEngine.setBanned(funcRow.rowId, true)
                         }
                         Timer { id: banArm; interval: 4000; onTriggered: banTile.armed = false }
-                    }
-
-                    Item
-                    {
-                        Layout.preferredWidth: 100
-                        Layout.minimumWidth: 100
-                        Layout.maximumWidth: 100
-                        visible: funcRow.rowRole !== 1
                     }
 
                     TrackTile
@@ -1657,23 +1627,42 @@ Rectangle
                 }
             }
         }
+    }
+
+    // ================================================= YOUR LOOKS
+    Item
+    {
+        visible: setupRoot.listMine
+        anchors.fill: pageArea
+        PageHead
+        {
+            title: qsTr("YOUR LOOKS"); sub: qsTr("What you saved, and what you changed by hand.")
+            // R462_FULLSCREEN (Tobias 10-15): the window in and out of full screen -
+            // kiosk (-k) has no menu, so this is the way out without Alt+F4. SETUP closes with the top bar's CLOSE.
+            // TRACK_APP_SETTINGS_R699 (Tobias 12-23): a plain button, on the page SETUP opens on - two taps from the show
+            TrackTile
+            {
+                objectName: "fullscreenTile"
+                width: 190; height: 40
+                readonly property bool on: Window.window ? Window.window.visibility === Window.FullScreen : false
+                label: on ? qsTr("EXIT FULLSCREEN") : qsTr("FULLSCREEN")
+                onTapped: if (typeof qlcplus !== "undefined" && qlcplus) qlcplus.toggleFullscreen()
+            }
+        }
 
         // ------------------------------------------------- TRACK_APP_LIST_R557: SAVED LOOKS + YOUR CHANGES
-        // Tobias 11-04 (mockup approved): the TRACK app's SETUP lists what is his - the saved looks (newest first,
+        // Tobias 11-04 (mockup approved): SETUP opens on what is his - the saved looks (newest first,
         // NEXT queues one for its section, REMOVE two taps) and the programmes he changed (a role, energy stars,
-        // a ban, a thumb - newest first; EDIT opens it in SHOW ALL's list, RESET two taps gives it back)
+        // a ban, a thumb - newest first; EDIT opens it in ALL PROGRAMMES, RESET two taps gives it back)
         Flickable
         {
             id: handList
             objectName: "handList"
-            visible: setupRoot.listMine
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 120
+            y: 48; width: parent.width; height: parent.height - y
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
-            contentHeight: handCol.height + 8
+            contentHeight: handCol.height
             readonly property var looks: trackEngine && trackEngine.savedLooks ? trackEngine.savedLooks : []
 
             Column
@@ -1682,13 +1671,7 @@ Rectangle
                 width: handList.width
                 spacing: 6
 
-                Row
-                {
-                    spacing: 12
-                    height: 26
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("SAVED LOOKS"); color: "#8A8A94"; font.bold: true; font.pixelSize: 12; font.letterSpacing: 1.6 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("newest first · NEXT plays it at its next section"); color: "#6E6E78"; font.pixelSize: 12 }
-                }
+                Sect { title: qsTr("SAVED LOOKS"); note: qsTr("newest first · NEXT plays it at its next section") }
                 Text
                 {
                     visible: handList.looks.length === 0
@@ -1704,19 +1687,20 @@ Rectangle
                         id: lookRow
                         objectName: "handLook:" + index
                         width: handCol.width
-                        height: 44
+                        height: 48
+                        readonly property bool wide: width >= 1400       // TRACK_APP_SETTINGS_R699: the columns at 1280 / 1366
                         radius: 10
                         color: "#202027"
                         property bool armed: false
                         Timer { id: lookArm; interval: 4000; onTriggered: lookRow.armed = false }
                         Text
                         {
-                            x: 14; width: 300; anchors.verticalCenter: parent.verticalCenter
+                            x: 16; width: lookRow.wide ? 300 : 230; anchors.verticalCenter: parent.verticalCenter
                             text: modelData.name || ""; color: "#E6E6EA"; font.bold: true; font.pixelSize: 13; elide: Text.ElideRight
                         }
                         Rectangle
                         {
-                            x: 324; anchors.verticalCenter: parent.verticalCenter
+                            x: lookRow.wide ? 330 : 256; anchors.verticalCenter: parent.verticalCenter
                             width: 64; height: 22; radius: 8
                             readonly property string sec: (modelData.section || "").toUpperCase()
                             color: sec === "DROP" ? "#402126" : (sec === "BREAK" ? "#183148" : "#303039")
@@ -1724,15 +1708,15 @@ Rectangle
                         }
                         Text
                         {
-                            x: 404; width: parent.width - 404 - 260; anchors.verticalCenter: parent.verticalCenter
+                            x: lookRow.wide ? 412 : 334; width: parent.width - x - 284; anchors.verticalCenter: parent.verticalCenter
                             text: (modelData.title || "") + (modelData.groups && modelData.groups.length ? "  ·  " + modelData.groups.join(" · ") : "")
                             color: "#A0A0AA"; font.pixelSize: 12; elide: Text.ElideRight
                         }
                         TrackTile
                         {
                             objectName: "handLookNext:" + index
-                            x: parent.width - 252; anchors.verticalCenter: parent.verticalCenter
-                            width: 140; height: 32
+                            x: parent.width - 264; anchors.verticalCenter: parent.verticalCenter
+                            width: 140; height: 40
                             enabled: modelData.canQueue === true
                             active: modelData.queued === true
                             activeColor: "#6ECD82"
@@ -1742,11 +1726,11 @@ Rectangle
                         TrackTile
                         {
                             objectName: "handLookRemove:" + index
-                            x: parent.width - 104; anchors.verticalCenter: parent.verticalCenter
-                            width: 92; height: 32
+                            x: parent.width - 100; anchors.verticalCenter: parent.verticalCenter
+                            width: 92; height: 40
                             label: lookRow.armed ? qsTr("SURE?") : qsTr("REMOVE")
                             active: lookRow.armed
-                            activeColor: "#E36B6B"
+                            activeColor: "#E3B44F"
                             onTapped:
                             {
                                 if (lookRow.armed === false) { lookRow.armed = true; lookArm.restart(); return }
@@ -1757,19 +1741,12 @@ Rectangle
                     }
                 }
 
-                Item { width: 1; height: 6 }
-                Row
-                {
-                    spacing: 12
-                    height: 26
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("YOUR CHANGES"); color: "#8A8A94"; font.bold: true; font.pixelSize: 12; font.letterSpacing: 1.6 }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("a role, energy stars, a ban or a thumb you gave - newest first · RESET gives it back to the engine (2 taps)"); color: "#6E6E78"; font.pixelSize: 12 }
-                }
+                Sect { title: qsTr("YOUR CHANGES"); note: qsTr("a role, energy stars, a ban or a thumb you gave - newest first · RESET gives it back to the engine (2 taps)") }
                 Text
                 {
                     visible: setupRoot.handRows.length === 0
                     leftPadding: 12
-                    text: qsTr("Nothing changed by hand yet - SHOW ALL lists every programme")
+                    text: qsTr("Nothing changed by hand yet - ALL PROGRAMMES lists every one")
                     color: "#6E6E78"; font.pixelSize: 13
                 }
                 Repeater
@@ -1780,7 +1757,8 @@ Rectangle
                         id: handRow
                         objectName: "handRow:" + index
                         width: handCol.width
-                        height: 44
+                        height: 48
+                        readonly property bool wide: width >= 1400       // TRACK_APP_SETTINGS_R699: the columns at 1280 / 1366
                         radius: 10
                         color: "#202027"
                         property bool armed: false
@@ -1788,17 +1766,17 @@ Rectangle
                         readonly property var md: modelData || ({})
                         Text
                         {
-                            x: 14; width: 330; anchors.verticalCenter: parent.verticalCenter
+                            x: 16; width: handRow.wide ? 330 : 230; anchors.verticalCenter: parent.verticalCenter
                             text: handRow.md.name || ""; color: "#E6E6EA"; font.bold: true; font.pixelSize: 13; elide: Text.ElideRight
                         }
                         Text
                         {
-                            x: 352; width: 150; anchors.verticalCenter: parent.verticalCenter
+                            x: handRow.wide ? 360 : 256; width: handRow.wide ? 200 : 130; anchors.verticalCenter: parent.verticalCenter
                             text: handRow.md.group || ""; color: "#8A8A94"; font.pixelSize: 12; elide: Text.ElideRight
                         }
                         Row
                         {
-                            x: 512; anchors.verticalCenter: parent.verticalCenter
+                            x: handRow.wide ? 572 : 396; width: parent.width - x - (handRow.wide ? 330 : 290); clip: true; anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
                             // what of it is his
                             Rectangle
@@ -1832,22 +1810,22 @@ Rectangle
                         }
                         Text
                         {
-                            x: parent.width - 330; width: 110; anchors.verticalCenter: parent.verticalCenter
+                            x: parent.width - 324; width: 100; anchors.verticalCenter: parent.verticalCenter
                             text: handRow.md.when || ""; color: "#8A8A94"; font.pixelSize: 12; horizontalAlignment: Text.AlignRight
                         }
                         TrackTile
                         {
                             objectName: "handEdit:" + index
-                            x: parent.width - 204; anchors.verticalCenter: parent.verticalCenter
-                            width: 92; height: 32
+                            x: parent.width - 212; anchors.verticalCenter: parent.verticalCenter
+                            width: 92; height: 40
                             label: qsTr("EDIT")
                             onTapped: setupRoot.editProgramme(handRow.md.name || "")
                         }
                         TrackTile
                         {
                             objectName: "handReset:" + index
-                            x: parent.width - 104; anchors.verticalCenter: parent.verticalCenter
-                            width: 92; height: 32
+                            x: parent.width - 100; anchors.verticalCenter: parent.verticalCenter
+                            width: 92; height: 40
                             label: handRow.armed ? qsTr("SURE?") : qsTr("RESET")
                             active: handRow.armed
                             activeColor: "#E3B44F"
@@ -1864,365 +1842,92 @@ Rectangle
                 {
                     leftPadding: 4
                     text: setupRoot.handRows.length + " " + qsTr("changes") + "  ·  " + handList.looks.length + " " + qsTr("saved looks")
-                          + "  ·  " + qsTr("SHOW ALL = every programme, as the list was - with roles, stars, BAN and the search")
+                          + "  ·  " + qsTr("ALL PROGRAMMES has every one, with roles, stars, BAN and the search")
                     color: "#6E6E78"; font.pixelSize: 12
                 }
             }
         }
+    }
 
-        // ------------------------------------------------- advanced
-        RowLayout
-        {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 40
-            Layout.maximumHeight: 40
-            visible: setupRoot.advShown
-            spacing: 8
-
-            Text
-            {
-                text: qsTr("Colour holds for")
-                color: setupRoot.cDim
-                font.pixelSize: 13
-            }
-
-            // runde 189: by default the ENERGY fader picks the hold - gliding
-            // 64 -> 8 bars since runde 291. A bars tile fixes it (the override
-            // Tobias asked for); tap the lit tile again (or ENERGY) to give it
-            // back to the fader.
-            TrackTile
-            {
-                Layout.preferredWidth: 96
-                Layout.preferredHeight: 34
-                label: qsTr("ENERGY")
-                active: trackEngine ? trackEngine.holdAuto : false
-                activeColor: "#4FA3E3"
-                onTapped: if (trackEngine) trackEngine.holdAuto = true
-            }
-
-            Repeater
-            {
-                // 8 added 2026-09-15 on Tobias' ask: "lav en ny knap saa vi
-                // kan skifte sceneskift til hvert 8 bar ogsaa". setHoldBars()
-                // already bounds to 4..128, so the value itself needed nothing.
-                model: [ 8, 16, 32, 64 ]
-                TrackTile
-                {
-                    Layout.preferredWidth: 66   // TRACK_APP_FIX_R570
-                    Layout.preferredHeight: 34
-                    label: modelData + qsTr(" bars")
-                    active: trackEngine ? (trackEngine.holdAuto === false && trackEngine.holdBars === modelData) : false
-                    activeColor: "#4FA3E3"
-                    onTapped: {
-                        if (!trackEngine)
-                            return
-                        if (active)
-                            trackEngine.holdAuto = true
-                        else
-                            trackEngine.holdBars = modelData
-                    }
-                }
-            }
-
-            // (runde 215: the row's spacers went and its tiles narrowed - it was
-            // 1478 px wanted in 1264 at 1280x720, the EXPORT/IMPORT reply got no
-            // width at all and "Colour holds for" drew over the ENERGY tile)
-            TrackTile
-            {
-                Layout.preferredWidth: 150
-                Layout.preferredHeight: 34
-                label: qsTr("Accent colour in drops")
-                active: trackEngine ? trackEngine.accent : false
-                activeColor: "#7ED07E"
-                onTapped: if (trackEngine) trackEngine.accent = !trackEngine.accent
-            }
-
-            // the clock creeps the ENERGY slider up through the night; a
-            // hand on the slider turns it off, this turns it back on
-            TrackTile
-            {
-                Layout.preferredWidth: 118
-                Layout.preferredHeight: 34
-                label: qsTr("ENERGY by clock")
-                active: trackEngine ? trackEngine.roomAuto : false
-                activeColor: "#7ED07E"
-                onTapped: if (trackEngine) trackEngine.roomAuto = !trackEngine.roomAuto
-            }
-
-            // the closing sequence (runde 211): the last five minutes to
-            // closing bring the room to dark and the hazer off. Off until
-            // switched on since R458_CLOSING_OFF - LAST TRACK is the DJ's end
-            TrackTile
-            {
-                Layout.preferredWidth: 118
-                Layout.preferredHeight: 34
-                label: qsTr("Closing sequence")
-                active: trackEngine ? trackEngine.closingSequence : false
-                activeColor: "#7ED07E"
-                onTapped: if (trackEngine) trackEngine.closingSequence = !trackEngine.closingSequence
-            }
-
-            // the clock curve's points are in their own rows below (runde 211)
-
-            // R440_SEND: everything from tonight in one zip, for Claude
-            TrackTile
-            {
-                objectName: "sendOpen"
-                Layout.preferredWidth: 132
-                Layout.preferredHeight: 34
-                label: qsTr("SEND TO CLAUDE")
-                active: true
-                activeColor: "#4FA3E3"
-                onTapped: setupRoot.openSend()
-            }
-
-            // every Track setting to / from Documents/QLC+/track-settings.json
-            // two taps each (runde 209): IMPORT replaces every role, star
-            // and ban with the file's, and EXPORT overwrites the only backup
-            TrackTile
-            {
-                id: exportTile
-                property bool armed: false
-                Layout.preferredWidth: 76
-                Layout.preferredHeight: 34
-                label: armed ? qsTr("SURE?") : qsTr("EXPORT")
-                active: armed
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (armed === false) { armed = true; exportArm.restart(); return }
-                    armed = false
-                    if (trackEngine) setupRoot.ioMessage = trackEngine.exportSettings()
-                }
-                Timer { id: exportArm; interval: 4000; onTriggered: exportTile.armed = false }
-            }
-            TrackTile
-            {
-                id: importTile
-                property bool armed: false
-                Layout.preferredWidth: 76
-                Layout.preferredHeight: 34
-                label: armed ? qsTr("SURE?") : qsTr("IMPORT")
-                active: armed
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (armed === false) { armed = true; importArm.restart(); return }
-                    armed = false
-                    if (trackEngine) setupRoot.ioMessage = trackEngine.importSettings()
-                }
-                Timer { id: importArm; interval: 4000; onTriggered: importTile.armed = false }
-            }
-
-            Text
-            {
-                Layout.fillWidth: true
-                text: setupRoot.ioMessage
-                color: setupRoot.cDim
-                font.pixelSize: 11
-                elide: Text.ElideLeft
-            }
-        }
-
-        // ------------------------------------------------- R526_ANALYSIS_ROW
-        // Tobias 11-01 ("slaa punkt 3 til og fra inde i selve programmet ... saa vi kan teste det naeste gang
-        // paa riggen"; mockup approved the same day): AI SECTIONS / CLASSIC picks whose sections the track
-        // gets, AI DETAILS switches the fine events (R527_AI_ROWDOC: the pre-drop starts the blink early, the
-        // dips in a drop reach the pause hit; the outro is not used). A switch reads
-        // the playing track again at once; flags set by hand always win.
-        RowLayout
-        {
-            objectName: "analysisRow"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 40
-            visible: setupRoot.advShown
-            spacing: 10
-            Text { text: qsTr("TRACK ANALYSIS"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4 }
-            TrackTile
-            {
-                objectName: "analysisAi"
-                Layout.preferredWidth: 130
-                Layout.preferredHeight: 34
-                label: qsTr("AI SECTIONS")
-                active: trackManager ? trackManager.aiSections === true : false
-                activeColor: "#4FA3E3"
-                onTapped: if (trackManager) trackManager.aiSections = true
-            }
-            TrackTile
-            {
-                objectName: "analysisClassic"
-                Layout.preferredWidth: 110
-                Layout.preferredHeight: 34
-                label: qsTr("CLASSIC")
-                active: trackManager ? trackManager.aiSections === false : false
-                activeColor: "#4FA3E3"
-                onTapped: if (trackManager) trackManager.aiSections = false
-            }
-            Item { Layout.preferredWidth: 14 }
-            TrackTile
-            {
-                objectName: "analysisDetails"
-                Layout.preferredWidth: 130
-                Layout.preferredHeight: 34
-                label: qsTr("AI DETAILS")
-                active: trackManager ? trackManager.aiDetails === true : false
-                activeColor: "#7ED07E"
-                onTapped: if (trackManager) trackManager.aiDetails = !trackManager.aiDetails
-            }
-            Text
-            {
-                objectName: "analysisSub"
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: (trackManager && trackManager.aiSections === false ? qsTr("our own analysis") : qsTr("sections learnt from Time-line Live"))
-                      + "  ·  " + (trackManager && trackManager.aiDetails === true ? qsTr("details on: the blink starts earlier, the pause hit takes the drop's dips too") /* R527_AI_SUB */
-                                                                                    : qsTr("details off"))
-                      + "  ·  " + qsTr("your own flags always win")
-                color: setupRoot.cDim
-                font.pixelSize: 12
-            }
-            // TRACK_APP_SETUP_R550: RE-GUESS, out of the top row - it re-guesses roles set by hand: two taps
-            TrackTile
-            {
-                id: appReguessTile
-                objectName: "appReguess"
-                visible: setupRoot.trackApp
-                property bool armed: false
-                Layout.preferredWidth: 150
-                Layout.preferredHeight: 34
-                label: armed ? qsTr("SURE?") : qsTr("RE-GUESS ROLES")
-                active: armed
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (armed === false) { armed = true; appReguessArm.restart(); return }
-                    armed = false
-                    if (trackEngine) trackEngine.autoAssign(true)
-                }
-                Timer { id: appReguessArm; interval: 4000; onTriggered: appReguessTile.armed = false }
-            }
-        }
-
-        // ------------------------------------------------- R536_UI_ROW
-        // Tobias 11-02 ("tilfoej en knap i advanced (default off), jeg kan slaa det til og fra paa"; mockup approved
-        // the same day): BREAK STABS - quiet breaks from 80 %: a random strobe head blinks on each sharp sound,
-        // in the room colour. One tap on, one tap off; kept for the next time.
-        RowLayout
-        {
-            objectName: "breakStabsRow"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 40
-            visible: setupRoot.advShown
-            spacing: 10
-            Text { text: qsTr("BREAK STABS"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4 }
-            TrackTile
-            {
-                objectName: "breakStabsTile"
-                Layout.preferredWidth: 130
-                Layout.preferredHeight: 34
-                label: trackEngine && trackEngine.breakStabs === true ? qsTr("ON") : qsTr("OFF")
-                active: trackEngine ? trackEngine.breakStabs === true : false
-                activeColor: "#7ED07E"
-                onTapped: if (trackEngine) trackEngine.breakStabs = !trackEngine.breakStabs
-            }
-            Text
-            {
-                objectName: "breakStabsSub"
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: qsTr("quiet breaks from 80 %: a random strobe head blinks on each sharp sound, in the room colour")
-                      + "  ·  " + (trackEngine && trackEngine.breakStabs === true ? qsTr("on") : qsTr("off"))
-                color: setupRoot.cDim
-                font.pixelSize: 12
-            }
-        }
+    // ================================================= CLOCK & HAZE
+    SetPage
+    {
+        page: "clock"
+        title: qsTr("CLOCK & HAZE")
+        sub: qsTr("What AUTO plays at each time of the night.")
 
         // ------------------------------------------------- R484_EH_ROW_LEGEND
         // Tobias 10-20: "energi skal saette by hand i advanced saadan at den saetter tidspunkterne,
         // men vi kan 'override' ved manuelt at aendre i tidspunkt. Men laeringen skal skrives i
         // raekken." - what the row is: gold edge = his hand's, white edge = his own (a tap);
         // LEARN, then a tap on a point, gives it back to the learning
-        RowLayout
+        Sect { title: qsTr("ENERGY") }
+        // the clock creeps the ENERGY slider up through the night; a
+        // hand on the slider turns it off, this turns it back on
+        SetRow
+        {
+            name: qsTr("ENERGY BY CLOCK")
+            help: qsTr("ENERGY follows the times below through the night. A hand on the ENERGY fader switches it off.")
+            OnOff
+            {
+                objectName: "roomAutoTile"
+                active: trackEngine ? trackEngine.roomAuto : false
+                onTapped: if (trackEngine) trackEngine.roomAuto = !trackEngine.roomAuto
+            }
+        }
+        // R484_EH_VIEW (Tobias 10-20: "samme valg som haze ... (efterlign haze)"): HAZE & FAN BY
+        // CLOCK's three views - which nights the row learns from (kept; the last 2 weekends first)
+        SetRow
         {
             objectName: "clockLegend"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            visible: setupRoot.advShown
-            spacing: 10
-            Text { text: qsTr("ENERGY BY CLOCK"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4 }
-            TrackTile
-            {
-                id: clockLearnTile
-                objectName: "clockLearn"
-                property bool armed: false
-                visible: trackEngine ? trackEngine.clockSource.indexOf(2) >= 0 : false
-                Layout.preferredWidth: 110
-                Layout.preferredHeight: 30
-                label: armed ? qsTr("TAP A POINT") : qsTr("LEARN")
-                active: armed
-                activeColor: "#E3B44F"
-                onTapped: { armed = !armed; if (armed) clockLearnArm.restart() }
-                Timer { id: clockLearnArm; interval: 6000; onTriggered: clockLearnTile.armed = false }
-            }
-            Text
-            {
-                objectName: "clockLegendSub"
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                readonly property int view: trackEngine ? trackEngine.clockView : 0
-                readonly property var nights: trackEngine ? trackEngine.clockHandNights : []
-                text: qsTr("learned from your hand: ") + (view === 0 ? qsTr("Fri + Sat, the last 2 weekends") : view === 1 ? qsTr("every Fri + Sat") : qsTr("the other nights"))
-                      + " - " + (nights.length > 0 ? qsTr("%1 nights (%2)").arg(nights.length).arg(nights.join(", ")) : qsTr("no nights yet"))
-                      + "  ·  " + qsTr("gold edge = learned, white edge = set by you (a tap)  ·  AUTO plays it")
-                color: setupRoot.cDim
-                font.pixelSize: 12
-            }
-            // R484_EH_VIEW (Tobias 10-20: "samme valg som haze ... (efterlign haze)"): HAZE & FAN BY
-            // CLOCK's three views - which nights the row learns from (kept; the last 2 weekends first)
+            name: qsTr("LEARNS FROM")
+            helpName: "clockLegendSub"
+            readonly property int view: trackEngine ? trackEngine.clockView : 0
+            readonly property var nights: trackEngine ? trackEngine.clockHandNights : []
+            help: qsTr("Learned from your hand: ") + (view === 0 ? qsTr("Fri + Sat, the last 2 weekends") : view === 1 ? qsTr("every Fri + Sat") : qsTr("the other nights"))
+                  + " - " + (nights.length > 0 ? qsTr("%1 nights (%2)").arg(nights.length).arg(nights.join(", ")) : qsTr("no nights yet"))
             Repeater
             {
                 model: [qsTr("LAST 2 WEEKENDS"), qsTr("ALL FRI + SAT"), qsTr("OTHER NIGHTS")]
                 TrackTile
                 {
                     objectName: "clockView:" + index
-                    Layout.preferredWidth: 140
-                    Layout.preferredHeight: 34
+                    width: 136; height: 40
                     label: modelData
                     active: trackEngine ? trackEngine.clockView === index : false
-                    activeColor: "#E3B44F"
+                    activeColor: "#4FA3E3"
                     onTapped: if (trackEngine) trackEngine.clockView = index
                 }
             }
         }
-
         // ------------------------------------------------- ENERGY by clock
         // Runde 211 (Tobias, 2026-09-24): a point every fifteen minutes from
         // 20:00 to 02:45 - two rows of fourteen, the evening and the night.
         // A tap steps up ten percent, past a hundred it comes round to nought.
+        Rectangle
+        {
+            width: parent.width; height: clockGrid.height + 60; radius: 10; color: "#202027"
         GridLayout
         {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            visible: setupRoot.advShown
-            columns: 14
+            id: clockGrid
+            x: 8; y: 8; width: parent.width - 16
+            columns: pageArea.width >= 1200 ? 14 : 7       // TRACK_APP_SETTINGS_R699: room for a finger at 1280 too
             columnSpacing: 4
             rowSpacing: 4
 
             Repeater
             {
-                model: trackEngine ? trackEngine.clockCurve : []
+                model: trackEngine && setupRoot.page === "clock" ? trackEngine.clockCurve : []      // TRACK_APP_SETTINGS_R699: built when the page is opened
                 TrackTile
                 {
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 60
-                    Layout.preferredHeight: 34
+                    Layout.preferredHeight: 44
                     property int at: 20 * 60 + 15 * index
                     label: ("0" + (Math.floor(at / 60) % 24)).slice(-2) + ":" + ("0" + (at % 60)).slice(-2)
                            + "\n" + modelData + "%"
                     active: trackEngine ? trackEngine.roomAuto : false
-                    activeColor: "#4FA3E3"
+                    activeColor: setupRoot.cPoint
                     // R484_EH_ROW_MARK: a tap is his point (white edge); after LEARN a tap gives it back
                     objectName: "clockPoint:" + index
                     readonly property int source: trackEngine && trackEngine.clockSource.length > index ? trackEngine.clockSource[index] : 0
@@ -2254,23 +1959,31 @@ Rectangle
                 }
             }
         }
-
+            LearnBar
+            {
+                id: clockLearnTile
+                x: 8; y: clockGrid.height + 14; width: parent.width - 16
+                tileName: "clockLearn"
+                can: trackEngine ? trackEngine.clockSource.indexOf(2) >= 0 : false
+                own: qsTr("set by you (a tap adds 10 %)")
+            }
+        }
         // ------------------------------------------------- R470_CLOCK_HAND
         // R484_EH_ROW_MERGED (Tobias 10-20: "laeringen skal skrives i raekken"): YOUR HAND is
         // written into ENERGY BY CLOCK's row now - its legend says how many nights; the gold
         // row and USE YOURS are gone
 
-        RowLayout
+        Sect { title: qsTr("HAZE"); visible: atmosHand.visible || hazeRow.visible }
+        SetRow
         {
+            id: hazeRow
             objectName: "hazeLimitRow"
-            Layout.fillWidth: true
-            visible: setupRoot.advShown && trackEngine && trackEngine.hazeAvailable
-            Layout.preferredHeight: 48
-            spacing: 10
-            Text { text: qsTr("HAZE LIMIT"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4; Layout.preferredWidth: 165 }
+            visible: trackEngine && trackEngine.hazeAvailable ? true : false
+            name: qsTr("HAZE LIMIT")
+            help: qsTr("Release the fader to return here. Hold above it for extra haze. 5 % steps, saved.")
             TrackTile {
                 objectName: "hazeLimitMinus"
-                Layout.preferredWidth: 48; Layout.preferredHeight: 40
+                width: 48; height: 40
                 label: "−"; enabled: trackEngine && trackEngine.hazeLimit > 0
                 onTapped: if (trackEngine) trackEngine.hazeLimit = Math.max(0, trackEngine.hazeLimit - 5)
             }
@@ -2278,90 +1991,66 @@ Rectangle
                 objectName: "hazeLimitValue"
                 text: (trackEngine ? trackEngine.hazeLimit : 70) + "%"
                 color: "#EEEEEE"; font.pixelSize: 20; font.bold: true
-                horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 70
+                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; width: 70; height: 40
             }
             TrackTile {
                 objectName: "hazeLimitPlus"
-                Layout.preferredWidth: 48; Layout.preferredHeight: 40
+                width: 48; height: 40
                 label: "+"; enabled: trackEngine && trackEngine.hazeLimit < 100
                 onTapped: if (trackEngine) trackEngine.hazeLimit = Math.min(100, trackEngine.hazeLimit + 5)
             }
-            Text {
-                Layout.leftMargin: 12; Layout.fillWidth: true
-                text: qsTr("Release the fader to return here. Hold above it for extra haze.")
-                color: "#9A9A9A"; font.pixelSize: 13
-            }
-            Text { text: qsTr("5% steps · saved"); color: "#9A9A9A"; font.pixelSize: 12 }
         }
         // ------------------------------------------------- R473_ATMOS
         // HAZE & FAN BY CLOCK (R484_HZ_SETUP_ROW, Tobias 10-20: "Det samme princip skal gaelde for
         // haze"): was HAZE & FAN BY HAND (R473) - the row AUTO plays. His hand is learned into it
         // (gold edge); a tap on H or F is his (white edge), LEARN + a tap gives it back
-        ColumnLayout
+        Column
         {
+            id: atmosHand
             objectName: "atmosHand"
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            visible: setupRoot.advShown && trackEngine && (trackEngine.atmosKnown === true || trackEngine.hazeAvailable === true)
+            width: parent.width
+            visible: trackEngine && (trackEngine.atmosKnown === true || trackEngine.hazeAvailable === true) ? true : false
             spacing: 6
-            RowLayout
+            SetRow
             {
-                Layout.fillWidth: true
-                spacing: 10
-                Text { text: qsTr("HAZE & FAN BY CLOCK"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4 }
-                TrackTile
-                {
-                    id: atmosLearnTile
-                    objectName: "atmosLearn"
-                    property bool armed: false
-                    visible: trackEngine && trackEngine.atmosCurve ? trackEngine.atmosCurve.some(function(p) { return p.src === 2 }) : false
-                    Layout.preferredWidth: 110
-                    Layout.preferredHeight: 30
-                    label: armed ? qsTr("TAP A POINT") : qsTr("LEARN")
-                    active: armed
-                    activeColor: "#E3B44F"
-                    onTapped: { armed = !armed; if (armed) atmosLearnArm.restart() }
-                    Timer { id: atmosLearnArm; interval: 6000; onTriggered: atmosLearnTile.armed = false }
-                }
-                Text
-                {
-                    objectName: "atmosSub"
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    readonly property int view: trackEngine ? trackEngine.atmosView : 0
-                    readonly property var nights: trackEngine ? trackEngine.atmosNights : []
-                    text: qsTr("learned from your hand: ") + (view === 0 ? qsTr("Fri + Sat, the last 2 weekends") : view === 1 ? qsTr("every Fri + Sat") : qsTr("the other nights"))
-                          + " - " + (nights.length > 0 ? qsTr("%1 nights (%2)").arg(nights.length).arg(nights.join(", ")) : qsTr("no nights yet"))
-                          + "  ·  " + qsTr("gold edge = learned, white edge = set by you (tap H or F)  ·  AUTO plays it")
-                    color: setupRoot.cDim; font.pixelSize: 12
-                }
+                name: qsTr("HAZE & FAN BY CLOCK")
+                helpName: "atmosSub"
+                readonly property int view: trackEngine ? trackEngine.atmosView : 0
+                readonly property var nights: trackEngine ? trackEngine.atmosNights : []
+                help: qsTr("Learned from your hand: ") + (view === 0 ? qsTr("Fri + Sat, the last 2 weekends") : view === 1 ? qsTr("every Fri + Sat") : qsTr("the other nights"))
+                      + " - " + (nights.length > 0 ? qsTr("%1 nights (%2)").arg(nights.length).arg(nights.join(", ")) : qsTr("no nights yet"))
                 Repeater
                 {
                     model: [qsTr("LAST 2 WEEKENDS"), qsTr("ALL FRI + SAT"), qsTr("OTHER NIGHTS")]
                     TrackTile
                     {
                         objectName: "atmosView:" + index
-                        Layout.preferredWidth: 140; Layout.preferredHeight: 34
+                        width: 136; height: 40
                         label: modelData
                         active: trackEngine ? trackEngine.atmosView === index : false
-                        activeColor: "#E3B44F"
+                        activeColor: "#4FA3E3"
                         onTapped: if (trackEngine) trackEngine.atmosView = index
                     }
                 }
             }
+            Rectangle
+            {
+            width: parent.width; height: atmosGrid.height + 60; radius: 10; color: "#202027"
             GridLayout
             {
-                Layout.fillWidth: true
-                columns: 14; columnSpacing: 4; rowSpacing: 4
+                id: atmosGrid
+                x: 8; y: 8; width: parent.width - 16
+                columns: clockGrid.columns; columnSpacing: 4; rowSpacing: 4
                 Repeater
                 {
-                    model: trackEngine ? trackEngine.atmosCurve : []
+                    model: trackEngine && setupRoot.page === "clock" ? trackEngine.atmosCurve : []
                     TrackTile
                     {
                         id: atmosPoint
                         objectName: "atmosHand:" + index
-                        Layout.preferredWidth: 84         // "H60 F100" beside the edge - wider than ENERGY's 60
-                        Layout.preferredHeight: 34
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 60
+                        Layout.preferredHeight: 44
                         property int at: 20 * 60 + 15 * index
                         readonly property int h: modelData !== undefined ? modelData.h : -1
                         readonly property int f: modelData !== undefined ? modelData.f : -1
@@ -2370,7 +2059,7 @@ Rectangle
                         label: ("0" + (Math.floor(at / 60) % 24)).slice(-2) + ":" + ("0" + (at % 60)).slice(-2)
                                + "\n" + (has ? "H" + (h >= 0 ? h : "-") + " F" + (f >= 0 ? f : "-") : "-")
                         active: has
-                        activeColor: "#8C8C96"
+                        activeColor: setupRoot.cPoint
                         opacity: has ? 1.0 : 0.45
                         function tap(which)
                         {
@@ -2404,6 +2093,55 @@ Rectangle
                     }
                 }
             }
+            LearnBar
+            {
+                id: atmosLearnTile
+                x: 8; y: atmosGrid.height + 14; width: parent.width - 16
+                tileName: "atmosLearn"
+                can: trackEngine && trackEngine.atmosCurve ? trackEngine.atmosCurve.some(function(p) { return p.src === 2 }) : false
+                own: qsTr("set by you (tap H, the haze, or F, the fan)")
+            }
+            }
+        }
+    }
+
+    // ================================================= SYSTEM
+    SetPage
+    {
+        page: "system"
+        title: qsTr("SYSTEM")
+        sub: qsTr("The night's files and the show file.")
+
+        Sect { title: qsTr("SEND AND SAVE") }
+        // R440_SEND: everything from tonight in one zip, for Claude
+        SetRow
+        {
+            name: qsTr("SEND TO CLAUDE")
+            help: qsTr("One zip with everything from tonight. Nothing leaves the PC by itself.")
+            TrackTile
+            {
+                objectName: "sendOpen"
+                width: 170; height: 40
+                label: qsTr("OPEN")
+                active: true
+                activeColor: setupRoot.cGo
+                onTapped: setupRoot.openSend()
+            }
+        }
+        // every Track setting to / from Documents/QLC+/track-settings.json
+        // two taps each (runde 209): IMPORT replaces every role, star
+        // and ban with the file's, and EXPORT overwrites the only backup
+        SetRow
+        {
+            name: qsTr("EXPORT SETTINGS")
+            help: setupRoot.ioMessage !== "" && !setupRoot.ioImport ? setupRoot.ioMessage
+                  : qsTr("Every setting, role, star and ban to Documents\\QLC+\\track-settings.json. Writes over the last one.")
+            SureTile
+            {
+                objectName: "exportTile"
+                text: qsTr("EXPORT")
+                onConfirmed: if (trackEngine) { setupRoot.ioImport = false; setupRoot.ioMessage = trackEngine.exportSettings() }
+            }
         }
 
         // ------------------------------------------------- TRACK_APP_SHOW_R558: SHOW
@@ -2411,71 +2149,43 @@ Rectangle
         // aendre stien i advanced"): the show TRACK opens (show.txt - a shortcut needs no file) and the rig's
         // PSMAIN.qxw, which comes with UPDATE TRACK. CHANGE picks another, OPEN NOW starts TRACK on it (two taps,
         // SHOW OFF), FOLLOW THE RIG on/off, TAKE THE RIG'S when his PSMAIN was saved since (two taps)
-        RowLayout
+        Sect { title: qsTr("SHOW FILE"); visible: showRow.visible }
+        SetRow
         {
             id: showRow
             objectName: "showRow"
             readonly property var sh: setupRoot.trackApp && trackAppCtl && trackAppCtl.show ? trackAppCtl.show : null
             readonly property bool showOn: trackManager ? trackManager.autoRun === true : false
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 40
-            visible: setupRoot.advShown && sh !== null
-            spacing: 10
+            visible: sh !== null
             property bool armOpen: false
             property bool armTake: false
             Timer { id: showArm; interval: 4000; onTriggered: { showRow.armOpen = false; showRow.armTake = false } }
-            Text { text: qsTr("SHOW"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4 }
-            Text
+            name: qsTr("SHOW")
+            helpName: "showText"
+            help:
             {
-                objectName: "showText"
-                Layout.fillWidth: true
-                elide: Text.ElideMiddle
-                color: setupRoot.cDim
-                font.pixelSize: 12
-                text:
-                {
-                    var s = showRow.sh
-                    if (!s) return ""
-                    if (!s.available) return qsTr("the file the shortcut names · the show is chosen here only in an installed TRACK")
-                    var t = (s.fileName !== "" ? s.fileName + "  ·  " + s.folder : qsTr("no show yet"))
-                    var st = ""
-                    switch (s.state) {
-                    case 1: st = qsTr("the rig's newest (%1)").arg(s.rigDate); break
-                    case 2: st = qsTr("the rig's new PSMAIN (%1) is here - comes with UPDATE TRACK").arg(s.rigDate); break
-                    case 3: st = qsTr("saved since the rig's - yours stays (the rig's of %1: TAKE THE RIG'S)").arg(s.rigDate); break
-                    case 4: st = qsTr("your own show - the rig's PSMAIN is not followed"); break
-                    case 7: st = qsTr("FOLLOW THE RIG is off - the rig has another PSMAIN (%1)").arg(s.rigDate); break
-                    default: st = s.note; break
-                    }
-                    if (st !== "") t += "  ·  " + st
-                    if (s.restartNeeded) t += "  ·  " + qsTr("%1 is open - OPEN NOW switches").arg(s.opened.split(/[\\/]/).pop())
-                    return t
+                var s = showRow.sh
+                if (!s) return ""
+                if (!s.available) return qsTr("the file the shortcut names · the show is chosen here only in an installed TRACK")
+                var t = (s.fileName !== "" ? s.fileName + "  ·  " + s.folder : qsTr("no show yet"))
+                var st = ""
+                switch (s.state) {
+                case 1: st = qsTr("the rig's newest (%1)").arg(s.rigDate); break
+                case 2: st = qsTr("the rig's new PSMAIN (%1) is here - comes with UPDATE TRACK").arg(s.rigDate); break
+                case 3: st = qsTr("saved since the rig's - yours stays (the rig's of %1: TAKE THE RIG'S)").arg(s.rigDate); break
+                case 4: st = qsTr("your own show - the rig's PSMAIN is not followed"); break
+                case 7: st = qsTr("FOLLOW THE RIG is off - the rig has another PSMAIN (%1)").arg(s.rigDate); break
+                default: st = s.note; break
                 }
-            }
-            TrackTile
-            {
-                objectName: "showTake"
-                visible: showRow.sh && showRow.sh.available && showRow.sh.state === 3
-                Layout.preferredWidth: 190
-                Layout.preferredHeight: 34
-                label: showRow.armTake ? qsTr("SURE? - TAP AGAIN") : qsTr("TAKE THE RIG'S")
-                active: showRow.armTake
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (!showRow.sh) return
-                    if (showRow.armTake === false) { showRow.armTake = true; showRow.armOpen = false; showArm.restart(); return }
-                    showRow.armTake = false
-                    showRow.sh.takeRig()
-                }
+                if (st !== "") t += "  ·  " + st
+                if (s.restartNeeded) t += "  ·  " + qsTr("%1 is open - OPEN NOW switches").arg(s.opened.split(/[\\/]/).pop())
+                return t
             }
             TrackTile
             {
                 objectName: "showOpen"
                 visible: showRow.sh && showRow.sh.available && showRow.sh.restartNeeded
-                Layout.preferredWidth: 170
-                Layout.preferredHeight: 34
+                width: 190; height: 40
                 readonly property int st: showRow.sh ? trackAppCtl.updateStep : 0
                 enabled: st !== 1
                 label: st === 3 ? qsTr("SHOW OFF FIRST")
@@ -2493,21 +2203,9 @@ Rectangle
             }
             TrackTile
             {
-                objectName: "showFollow"
-                visible: showRow.sh && showRow.sh.available
-                Layout.preferredWidth: 170
-                Layout.preferredHeight: 34
-                label: qsTr("FOLLOW THE RIG")
-                active: showRow.sh ? showRow.sh.follow === true : false
-                activeColor: "#4FA3E3"
-                onTapped: if (showRow.sh) showRow.sh.setFollow(!showRow.sh.follow)
-            }
-            TrackTile
-            {
                 objectName: "showChange"
                 visible: showRow.sh && showRow.sh.available
-                Layout.preferredWidth: 120
-                Layout.preferredHeight: 34
+                width: 130; height: 40
                 label: qsTr("CHANGE")
                 onTapped: showDialog.open()
             }
@@ -2521,94 +2219,223 @@ Rectangle
                 onAccepted: if (showRow.sh) showRow.sh.setPath(selectedFile.toString())
             }
         }
+        SetRow
+        {
+            visible: showRow.sh && showRow.sh.available ? true : false
+            name: qsTr("FOLLOW THE RIG")
+            help: qsTr("The rig's newest PSMAIN comes with UPDATE TRACK.")
+            OnOff
+            {
+                objectName: "showFollow"
+                active: showRow.sh ? showRow.sh.follow === true : false
+                onTapped: if (showRow.sh) showRow.sh.setFollow(!showRow.sh.follow)
+            }
+        }
+        SetRow
+        {
+            visible: showRow.sh && showRow.sh.available && showRow.sh.state === 3 ? true : false
+            name: qsTr("TAKE THE RIG'S")
+            help: qsTr("The rig's PSMAIN is written over yours at the next UPDATE. Yours is kept beside it.")
+            TrackTile
+            {
+                objectName: "showTake"
+                width: 190; height: 40
+                label: showRow.armTake ? qsTr("SURE? - TAP AGAIN") : qsTr("TAKE THE RIG'S")
+                active: showRow.armTake
+                activeColor: "#E3B44F"
+                onTapped:
+                {
+                    if (!showRow.sh) return
+                    if (showRow.armTake === false) { showRow.armTake = true; showRow.armOpen = false; showArm.restart(); return }
+                    showRow.armTake = false
+                    showRow.sh.takeRig()
+                }
+            }
+        }
+
+        // TRACK_APP_SETUP_R550: not in the TRACK app - FULL AUTO is always on there
+        Sect { title: qsTr("ENGINE"); visible: !setupRoot.trackApp }
+        // the engine makes everything from the DMX channels; the user's
+        // scenes step aside (animation lasers and laser positions excepted)
+        SetRow
+        {
+            visible: !setupRoot.trackApp
+            name: qsTr("FULL AUTO")
+            help: qsTr("The engine makes every look from the lamps' own channels. Your scenes step aside.")
+            OnOff
+            {
+                id: fullAutoTile
+                property bool armed: false
+                label: armed ? qsTr("SURE?") : (active ? qsTr("ON") : qsTr("OFF"))
+                active: trackEngine ? trackEngine.fullAuto : false
+                activeColor: armed ? "#E3B44F" : "#6ECD82"
+                onTapped:
+                {
+                    if (!trackEngine) return
+                    // runde 296 (Tobias: "skal også have en bekræftelse inden den
+                    // slår fra", B20 U5): ON is one tap, OFF asks SURE?
+                    if (trackEngine.fullAuto && armed === false) { armed = true; fullAutoArm.restart(); return }
+                    armed = false
+                    trackEngine.fullAuto = !trackEngine.fullAuto
+                }
+                Timer { id: fullAutoArm; interval: 4000; onTriggered: fullAutoTile.armed = false }
+            }
+        }
+        // every enabled group in red, green, blue, white - two seconds
+        // each, no track needed. Tap again to stop. What it shows is in
+        // the report line, so a dark group can be named, not guessed.
+        SetRow
+        {
+            visible: !setupRoot.trackApp
+            name: qsTr("SELF TEST")
+            help: trackEngine && trackEngine.testing ? trackEngine.report : qsTr("Every group that is on, in red, green, blue and white - 2 seconds each.")
+            TrackTile
+            {
+                width: 170; height: 40
+                label: (trackEngine && trackEngine.testing) ? qsTr("STOP TEST") : qsTr("SELF TEST")
+                active: trackEngine ? trackEngine.testing : false
+                activeColor: "#4FA3E3"
+                onTapped: if (trackEngine) trackEngine.selfTest()
+            }
+        }
+
+        Sect { title: qsTr("CAREFUL"); note: qsTr("these write over what you have made - two taps each") }
+        SetRow
+        {
+            name: qsTr("IMPORT SETTINGS")
+            help: setupRoot.ioMessage !== "" && setupRoot.ioImport ? setupRoot.ioMessage
+                  : qsTr("Every setting, role, star and ban is replaced by the ones in track-settings.json.")
+            SureTile
+            {
+                objectName: "importTile"
+                text: qsTr("IMPORT")
+                onConfirmed: if (trackEngine) { setupRoot.ioImport = true; setupRoot.ioMessage = trackEngine.importSettings() }
+            }
+        }
+        // the forcing variant: it re-guesses roles the operator set by
+        // hand, and nothing here can put them back. So: two taps.
+        SetRow
+        {
+            name: qsTr("RE-GUESS ROLES")
+            help: qsTr("The engine guesses every programme's role again. The roles you gave by hand are gone.")
+            SureTile
+            {
+                objectName: "appReguess"
+                text: qsTr("RE-GUESS")
+                onConfirmed: if (trackEngine) trackEngine.autoAssign(true)
+            }
+        }
+    }
+
+    // ================================================= MUSIC & CDJ
+    SetPage
+    {
+        page: "music"
+        title: qsTr("MUSIC & CDJ")
+        sub: qsTr("How TRACK reads the music.")
+
+        // ------------------------------------------------- R526_ANALYSIS_ROW
+        // Tobias 11-01 ("slaa punkt 3 til og fra inde i selve programmet ... saa vi kan teste det naeste gang
+        // paa riggen"; mockup approved the same day): AI SECTIONS / CLASSIC picks whose sections the track
+        // gets, AI DETAILS switches the fine events (R527_AI_ROWDOC: the pre-drop starts the blink early, the
+        // dips in a drop reach the pause hit; the outro is not used). A switch reads
+        // the playing track again at once; flags set by hand always win.
+        Sect { title: qsTr("TRACK ANALYSIS") }
+        SetRow
+        {
+            objectName: "analysisRow"
+            name: qsTr("SECTIONS")
+            helpName: "analysisSub"
+            help: (trackManager && trackManager.aiSections === false ? qsTr("Our own analysis") : qsTr("Sections learnt from Time-line Live"))
+                  + "  ·  " + qsTr("your own flags always win")
+            TrackTile
+            {
+                objectName: "analysisAi"
+                width: 130; height: 40
+                label: qsTr("AI SECTIONS")
+                active: trackManager ? trackManager.aiSections === true : false
+                activeColor: "#4FA3E3"
+                onTapped: if (trackManager) trackManager.aiSections = true
+            }
+            TrackTile
+            {
+                objectName: "analysisClassic"
+                width: 130; height: 40
+                label: qsTr("CLASSIC")
+                active: trackManager ? trackManager.aiSections === false : false
+                activeColor: "#4FA3E3"
+                onTapped: if (trackManager) trackManager.aiSections = false
+            }
+        }
+        SetRow
+        {
+            name: qsTr("AI DETAILS")
+            help: qsTr("The blink before a drop starts earlier, and the pause hit takes the drop's dips too.")   /* R527_AI_SUB */
+            OnOff
+            {
+                objectName: "analysisDetails"
+                active: trackManager ? trackManager.aiDetails === true : false
+                onTapped: if (trackManager) trackManager.aiDetails = !trackManager.aiDetails
+            }
+        }
 
         // ------------------------------------------------- TRACK_APP_READER_R557: CDJ READER
         // Tobias 11-04 ("Kan vi ogsaa checke og opdatere blt-hjaelperen ligesom vi checker for track? ... under
         // settings"; previews too, "en knap til at rulle tilbage til den sidst installerede"): the Beat Link Trigger
         // jar TRACK's CDJ reader runs on - CHECK NOW, UPDATE (two taps, SHOW OFF), ROLL BACK (two taps, SHOW OFF)
-        RowLayout
+        Sect { title: qsTr("PLAYERS"); visible: readerRow.visible }
+        SetRow
         {
             id: readerRow
             objectName: "readerRow"
             readonly property var rd: setupRoot.trackApp && trackAppCtl && trackAppCtl.reader ? trackAppCtl.reader : null
             readonly property bool showOn: trackManager ? trackManager.autoRun === true : false
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 40
-            visible: setupRoot.advShown && rd !== null
-            spacing: 10
+            visible: rd !== null
             property bool armUpdate: false
             property bool armBack: false
             Timer { id: readerArm; interval: 4000; onTriggered: { readerRow.armUpdate = false; readerRow.armBack = false } }
-            Text { text: qsTr("CDJ READER"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.4
-                // TRACK_APP_GLITCH_R614: his hidden joke mode - a long-press on this label (only he knows) toggles it.
-                // Nothing on screen; while on, the SETUP button shows a small amber dot
-                MouseArea
-                {
-                    anchors.fill: parent
-                    pressAndHoldInterval: 1600
-                    onPressAndHold: if (trackEngine && typeof trackEngine.setGlitch === "function") trackEngine.setGlitch(!trackEngine.glitch)
-                }
-            }
-            Text
+            name: qsTr("CDJ READER")
+            // TRACK_APP_GLITCH_R614: his hidden joke mode - a long-press on this label (only he knows) toggles it.
+            // Nothing on screen; while on, the SETUP button shows a small amber dot
+            MouseArea
             {
-                objectName: "readerText"
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                color: setupRoot.cDim
-                font.pixelSize: 12
-                text:
-                {
-                    var r = readerRow.rd
-                    if (!r) return ""
-                    if (!r.available) return qsTr("beat-link from Beat Link Trigger %1 · updates only in an installed TRACK").arg(r.version || "?")
-                    var s = qsTr("beat-link from Beat Link Trigger %1").arg(r.version || "?") + (r.bundled ? " " + qsTr("(TRACK's own)") : "")
-                    if (r.step === 1 || r.step === 2 || r.step === 3 || r.step === 4 || r.step === 5 || r.step === 6)
-                        return s + "  ·  " + r.note
-                    if (r.candidate !== "" && r.candidateReady)
-                        s += "  ·  " + qsTr("%1%2 is out (%3) - downloaded and checked").arg(r.candidate).arg(r.candidatePreview ? " " + qsTr("PREVIEW") : "").arg(r.candidateDate)
-                    else if (r.checkedAt !== "")
-                        s += "  ·  " + qsTr("newest %1%2 - up to date · checked %3").arg(r.latestStable)
-                                 .arg(r.latestPreview !== "" ? " (" + qsTr("preview") + " " + r.latestPreview + ")" : "").arg(r.checkedAt)
-                    if (r.note !== "") s += "  ·  " + r.note
-                    return s + "  ·  " + qsTr("reads only, never sends to the CDJs")
-                }
+                parent: readerRow.nameItem
+                anchors.fill: parent
+                pressAndHoldInterval: 1600
+                preventStealing: true            // the page may scroll under a slow finger
+                onPressAndHold: if (trackEngine && typeof trackEngine.setGlitch === "function") trackEngine.setGlitch(!trackEngine.glitch)
+            }
+            helpName: "readerText"
+            help:
+            {
+                var r = readerRow.rd
+                if (!r) return ""
+                if (!r.available) return qsTr("beat-link from Beat Link Trigger %1 · updates only in an installed TRACK").arg(r.version || "?")
+                var s = qsTr("beat-link from Beat Link Trigger %1").arg(r.version || "?") + (r.bundled ? " " + qsTr("(TRACK's own)") : "")
+                if (r.step === 1 || r.step === 2 || r.step === 3 || r.step === 4 || r.step === 5 || r.step === 6)
+                    return s + "  ·  " + r.note
+                if (r.candidate !== "" && r.candidateReady)
+                    s += "  ·  " + qsTr("%1%2 is out (%3) - downloaded and checked").arg(r.candidate).arg(r.candidatePreview ? " " + qsTr("PREVIEW") : "").arg(r.candidateDate)
+                else if (r.checkedAt !== "")
+                    s += "  ·  " + qsTr("newest %1%2 - up to date · checked %3").arg(r.latestStable)
+                             .arg(r.latestPreview !== "" ? " (" + qsTr("preview") + " " + r.latestPreview + ")" : "").arg(r.checkedAt)
+                if (r.note !== "") s += "  ·  " + r.note
+                return s + "  ·  " + qsTr("reads only, never sends to the CDJs")
             }
             TrackTile
             {
                 objectName: "readerCheck"
                 visible: readerRow.rd && readerRow.rd.available
-                Layout.preferredWidth: 140
-                Layout.preferredHeight: 34
+                width: 130; height: 40
                 enabled: readerRow.rd && readerRow.rd.step !== 1 && readerRow.rd.step !== 4 && readerRow.rd.step !== 5
                 label: qsTr("CHECK NOW")
                 onTapped: if (readerRow.rd) readerRow.rd.checkNow()
             }
             TrackTile
             {
-                objectName: "readerBack"
-                visible: readerRow.rd && readerRow.rd.available && readerRow.rd.previous !== ""
-                Layout.preferredWidth: 210
-                Layout.preferredHeight: 34
-                enabled: readerRow.rd && readerRow.rd.step !== 1
-                label: readerRow.armBack ? qsTr("SURE? - TAP AGAIN") : qsTr("ROLL BACK TO %1").arg(readerRow.rd ? readerRow.rd.previous : "")
-                active: readerRow.armBack
-                activeColor: "#E3B44F"
-                onTapped:
-                {
-                    if (!readerRow.rd) return
-                    if (readerRow.showOn) { readerRow.rd.rollback(true); return }
-                    if (readerRow.armBack === false) { readerRow.armBack = true; readerRow.armUpdate = false; readerArm.restart(); return }
-                    readerRow.armBack = false
-                    readerRow.rd.rollback(false)
-                }
-            }
-            TrackTile
-            {
                 objectName: "readerUpdate"
                 visible: readerRow.rd && readerRow.rd.available && readerRow.rd.candidateReady
-                Layout.preferredWidth: 230
-                Layout.preferredHeight: 34
+                width: 210; height: 40
                 enabled: readerRow.rd && readerRow.rd.step !== 1
                 label: readerRow.armUpdate ? qsTr("SURE? - TAP AGAIN")
                        : qsTr("UPDATE TO %1").arg(readerRow.rd ? readerRow.rd.candidate : "")
@@ -2625,15 +2452,31 @@ Rectangle
             }
         }
 
-        // ------------------------------------------------- running
-        Text
+        Sect { title: qsTr("CAREFUL"); note: qsTr("two taps"); visible: rollRow.visible }
+        SetRow
         {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            text: qsTr("Running") + ":  " + (trackEngine ? trackEngine.report : "")
-            color: setupRoot.cDim
-            font.pixelSize: 13
-            elide: Text.ElideRight
+            id: rollRow
+            visible: readerRow.rd && readerRow.rd.available && readerRow.rd.previous !== "" ? true : false
+            name: qsTr("ROLL BACK")
+            help: qsTr("The CDJ reader goes back to the version before. SHOW OFF first.")
+            TrackTile
+            {
+                objectName: "readerBack"
+                visible: readerRow.rd && readerRow.rd.available && readerRow.rd.previous !== ""
+                width: 210; height: 40
+                enabled: readerRow.rd && readerRow.rd.step !== 1
+                label: readerRow.armBack ? qsTr("SURE? - TAP AGAIN") : qsTr("ROLL BACK TO %1").arg(readerRow.rd ? readerRow.rd.previous : "")
+                active: readerRow.armBack
+                activeColor: "#E3B44F"
+                onTapped:
+                {
+                    if (!readerRow.rd) return
+                    if (readerRow.showOn) { readerRow.rd.rollback(true); return }
+                    if (readerRow.armBack === false) { readerRow.armBack = true; readerRow.armUpdate = false; readerArm.restart(); return }
+                    readerRow.armBack = false
+                    readerRow.rd.rollback(false)
+                }
+            }
         }
     }
 
@@ -2703,7 +2546,7 @@ Rectangle
         source: "qrc:/SyncCheck.qml"
     }
 
-    // R440_SEND: SEND TO CLAUDE - over the whole page, from ADVANCED
+    // R440_SEND: SEND TO CLAUDE - over the whole page, from SYSTEM
     property bool sendOpen: false
     property var sendList: []
     property var sendOn: ({})
@@ -2756,7 +2599,7 @@ Rectangle
             }
             Column
             {
-                x: 40 * sendBox.ks; y: 146 * sendBox.ks; spacing: 8 * sendBox.ks
+                x: 40 * sendBox.ks; y: 146 * sendBox.ks; spacing: 6 * sendBox.ks
                 Repeater
                 {
                     model: setupRoot.sendList
@@ -2765,7 +2608,7 @@ Rectangle
                         objectName: "sendItem:" + modelData.id
                         readonly property bool can: modelData.available === true
                         readonly property bool on: can && setupRoot.sendOn[modelData.id] === true
-                        width: sendBox.width - 80 * sendBox.ks; height: 64 * sendBox.ks; radius: 8 * sendBox.ks
+                        width: sendBox.width - 80 * sendBox.ks; height: 60 * sendBox.ks; radius: 8 * sendBox.ks
                         color: on ? "#22222A" : "#1A1A1E"
                         Rectangle
                         {
@@ -2841,9 +2684,6 @@ Rectangle
         }
     }
 
-    // ------------------------------------------------- TRACK_APP_UI_R560: ROOM
-    // Tobias 11-05: "byg ogsaa rummet i miniformat" - "kun et tab paa telefonen og saa i settings paa rigget". The room
-
     // =====================================================================
     // TRACK_APP_CASAMBIPAGE_R632 (Tobias 11-21, mockup approved "Super - byg nu siden"): SETUP > CASAMBI - LAST TRACK
     // LIGHTS on / off, the connection (a test that TRACK can see the lamps), every lamp with a hand on it, ALL 100 %,
@@ -2854,7 +2694,7 @@ Rectangle
         id: casPanel
         objectName: "casambiPanel"
         visible: setupRoot.trackApp && setupRoot.casambiOpen && !!trackEngine && trackEngine.casambiPage !== undefined
-        x: 0; y: 56; width: parent.width; height: parent.height - 56
+        anchors.fill: pageArea
         radius: setupRoot.radius
         z: 40
         color: setupRoot.color
@@ -2864,7 +2704,7 @@ Rectangle
         readonly property string cs: page.state !== undefined ? page.state : "idle"
         readonly property bool connected: page.connected === true
         readonly property bool on: !!trackEngine && trackEngine.casambiOn === true
-        readonly property real labW: 190
+        readonly property real labW: 188
         readonly property real btnW: 132
         // TRACK_APP_CASDELAY_R639: SHOW DELAY and the delay test
         property bool pickMode: false
@@ -2877,44 +2717,46 @@ Rectangle
                              if (!trackEngine) return; if (visible) trackEngine.casambiPageOpen(); else trackEngine.casambiPageClose() }
         Component.onDestruction: if (visible && trackEngine) trackEngine.casambiPageClose()
 
-        Text { x: 22; y: 16; text: qsTr("CASAMBI"); color: setupRoot.cText; font.bold: true; font.pixelSize: 16; font.letterSpacing: 1.6 }
-        Text
+        PageHead
         {
-            x: 130; y: 18; width: parent.width - 150; elide: Text.ElideRight
-            text: qsTr("The restaurant's room light over Bluetooth (network %1). TRACK only uses it for LAST TRACK - and here.")
+            title: qsTr("CASAMBI")
+            sub: qsTr("The restaurant's room light over Bluetooth (network %1). TRACK only uses it for LAST TRACK - and here. The page holds the connection only while it is open, and lets go when LAST TRACK starts.")
                   .arg(casPanel.page.network !== undefined ? casPanel.page.network : "PS")
-            color: setupRoot.cDim; font.pixelSize: 13
         }
+        // TRACK_APP_SETTINGS_R699: the five rows stand on the same cards as every other page's
+        Repeater { model: 5; Rectangle { y: 48 + index * 54; width: casPanel.width; height: 50; radius: 10; color: "#202027" } }
 
         // LAST TRACK LIGHTS
-        Text { objectName: "casambiOnLabel"; x: 22; y: 62; width: casPanel.labW; text: qsTr("LAST TRACK LIGHTS"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6 }
+        Text { objectName: "casambiOnLabel"; x: 16; y: 64; width: casPanel.labW; text: qsTr("LAST TRACK LIGHTS"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
         Text
         {
-            x: 22 + casPanel.labW + 10; y: 62; width: parent.width - x - 2 * 100 - 30; elide: Text.ElideRight
+            x: 16 + casPanel.labW + 10; y: 53; height: 40; width: parent.width - x - 140; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
             text: qsTr("ON: over the last track every lamp goes slowly up from where it stands to 100 %. OFF: TRACK leaves Casambi alone.")
             color: "#A0A0AA"; font.pixelSize: 13
         }
-        TrackTile
+        OnOff
         {
             objectName: "casambiOn"
-            x: parent.width - 22 - 100 - 10 - 100; y: 52; width: 100; height: 34
-            label: qsTr("ON"); active: casPanel.on; activeColor: "#E3B44F"
+            visible: !casPanel.on
+            x: parent.width - 8 - width; y: 53
+            active: false
             onTapped: if (trackEngine) trackEngine.casambiOn = true
         }
-        TrackTile
+        OnOff
         {
             objectName: "casambiOff"
-            x: parent.width - 22 - 100; y: 52; width: 100; height: 34
-            label: qsTr("OFF"); active: !casPanel.on; activeColor: "#E36B6B"
+            visible: casPanel.on
+            x: parent.width - 8 - width; y: 53
+            active: true
             onTapped: if (trackEngine) trackEngine.casambiOn = false
         }
 
         // CONNECTION
-        Text { x: 22; y: 110; width: casPanel.labW; text: qsTr("CONNECTION"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6 }
+        Text { x: 16; y: 118; width: casPanel.labW; text: qsTr("CONNECTION"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
         Rectangle
         {
             objectName: "casambiDot"
-            x: 22 + casPanel.labW + 10; y: 113; width: 10; height: 10; radius: 5
+            x: 16 + casPanel.labW + 10; y: 122; width: 10; height: 10; radius: 5
             color: casPanel.cs === "connected" ? "#30C050"
                  : casPanel.cs === "connecting" ? "#E3B44F"
                  : (casPanel.cs === "error" || casPanel.cs === "unset") ? "#E0555A" : "#6E6E78"
@@ -2922,14 +2764,14 @@ Rectangle
         Text
         {
             objectName: "casambiStatus"
-            x: 22 + casPanel.labW + 28; y: 110; width: parent.width - x - 2 * casPanel.btnW - 40; elide: Text.ElideRight
+            x: 16 + casPanel.labW + 28; y: 107; height: 40; width: parent.width - x - 2 * casPanel.btnW - 40; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
             text: casPanel.page.text !== undefined ? casPanel.page.text : ""
             color: casPanel.cs === "error" || casPanel.cs === "unset" ? "#F0A0A0" : "#C8C8D0"; font.pixelSize: 13
         }
         TrackTile
         {
             objectName: "casambiScan"
-            x: parent.width - 22 - casPanel.btnW - 10 - casPanel.btnW; y: 100; width: casPanel.btnW; height: 34
+            x: parent.width - 8 - casPanel.btnW - 8 - casPanel.btnW; y: 107; width: casPanel.btnW; height: 40
             label: qsTr("SCAN AGAIN")
             enabled: casPanel.cs !== "unset" && casPanel.cs !== "lasttrack" && casPanel.cs !== "connecting"
             opacity: enabled ? 1 : 0.4
@@ -2938,7 +2780,7 @@ Rectangle
         TrackTile
         {
             objectName: "casambiDisconnect"
-            x: parent.width - 22 - casPanel.btnW; y: 100; width: casPanel.btnW; height: 34
+            x: parent.width - 8 - casPanel.btnW; y: 107; width: casPanel.btnW; height: 40
             label: qsTr("DISCONNECT")
             enabled: casPanel.page.running === true
             opacity: enabled ? 1 : 0.4
@@ -2947,36 +2789,36 @@ Rectangle
 
 
         // TRACK_APP_CASDELAY_R639: SHOW DELAY - only a show programme's Casambi command leaves this early
-        Text { x: 22; y: 206; width: casPanel.labW; text: qsTr("SHOW DELAY"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6 }
+        Text { x: 16; y: 226; width: casPanel.labW; text: qsTr("SHOW DELAY"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
         Row
         {
             id: delayRow
-            x: 22 + casPanel.labW + 10; y: 196
+            x: 16 + casPanel.labW + 10; y: 215
             spacing: 8
-            TrackTile { objectName: "casambiDelayM250"; width: 64; height: 34; label: "-250"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.max(0, casPanel.delayMs - 250) }   // TRACK_APP_CASDELAY2S_R641
-            TrackTile { objectName: "casambiDelayM50"; width: 64; height: 34; label: "-50"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.max(0, casPanel.delayMs - 50) }
-            TrackTile { objectName: "casambiDelayM10"; width: 64; height: 34; label: "-10"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.max(0, casPanel.delayMs - 10) }
+            TrackTile { objectName: "casambiDelayM250"; width: 64; height: 40; label: "-250"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.max(0, casPanel.delayMs - 250) }   // TRACK_APP_CASDELAY2S_R641
+            TrackTile { objectName: "casambiDelayM50"; width: 64; height: 40; label: "-50"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.max(0, casPanel.delayMs - 50) }
+            TrackTile { objectName: "casambiDelayM10"; width: 64; height: 40; label: "-10"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.max(0, casPanel.delayMs - 10) }
             Rectangle
             {
-                width: 110; height: 34; radius: 8; color: "#0A0A0D"
+                width: 110; height: 40; radius: 8; color: "#0A0A0D"
                 Text { objectName: "casambiDelayValue"; anchors.centerIn: parent; text: casPanel.delayMs + " ms"; color: "#E8D8A8"; font.bold: true; font.pixelSize: 16 }
             }
-            TrackTile { objectName: "casambiDelayP10"; width: 64; height: 34; label: "+10"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.min(3000, casPanel.delayMs + 10) }
-            TrackTile { objectName: "casambiDelayP50"; width: 64; height: 34; label: "+50"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.min(3000, casPanel.delayMs + 50) }
-            TrackTile { objectName: "casambiDelayP250"; width: 64; height: 34; label: "+250"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.min(3000, casPanel.delayMs + 250) }
+            TrackTile { objectName: "casambiDelayP10"; width: 64; height: 40; label: "+10"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.min(3000, casPanel.delayMs + 10) }
+            TrackTile { objectName: "casambiDelayP50"; width: 64; height: 40; label: "+50"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.min(3000, casPanel.delayMs + 50) }
+            TrackTile { objectName: "casambiDelayP250"; width: 64; height: 40; label: "+250"; onTapped: if (trackEngine) trackEngine.casambiShowDelay = Math.min(3000, casPanel.delayMs + 250) }
         }
         Text
         {
-            x: delayRow.x + delayRow.width + 18; y: 206; width: parent.width - x - 22; elide: Text.ElideRight
+            x: delayRow.x + delayRow.width + 18; y: 215; height: 40; width: parent.width - x - 16; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
             text: qsTr("Show programmes send this much early. Nothing manual waits.")
             color: "#A0A0AA"; font.pixelSize: 13
         }
         // DELAY TEST: the lamps it uses, and three ways to find the number
-        Text { x: 22; y: 254; width: casPanel.labW; text: qsTr("DELAY TEST"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6 }
+        Text { x: 16; y: 280; width: casPanel.labW; text: qsTr("DELAY TEST"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
         Text
         {
             objectName: "casambiTestInfo"
-            x: 22 + casPanel.labW + 10; y: 254; width: testRow.x - x - 16; elide: Text.ElideRight
+            x: 16 + casPanel.labW + 10; y: 269; height: 40; width: testRow.x - x - 16; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
             text: casPanel.pickMode ? qsTr("Tap the lamps to use (gold edge = picked) - PICK LAMPS again when done")
                 : (casPanel.t.picked > 0 ? qsTr("%1 lamp(s) picked · TAP TEST finds the number to use").arg(casPanel.t.picked)
                                          : qsTr("No lamps picked yet - PICK LAMPS, then tap one or more"))
@@ -2985,11 +2827,11 @@ Rectangle
         Row
         {
             id: testRow
-            anchors.right: parent.right; anchors.rightMargin: 22; y: 244
+            anchors.right: parent.right; anchors.rightMargin: 8; y: 269
             spacing: 10
             TrackTile
             {
-                objectName: "casambiPickMode"; width: 120; height: 34
+                objectName: "casambiPickMode"; width: 120; height: 40
                 label: casPanel.pickMode ? qsTr("DONE") : qsTr("PICK LAMPS")
                 active: casPanel.pickMode; activeColor: "#E3B44F"
                 enabled: casPanel.connected && !casPanel.t.running; opacity: enabled ? 1 : 0.4
@@ -2997,36 +2839,36 @@ Rectangle
             }
             TrackTile
             {
-                objectName: "casambiTapTest"; width: 110; height: 34; label: qsTr("TAP TEST")
+                objectName: "casambiTapTest"; width: 110; height: 40; label: qsTr("TAP TEST")
                 enabled: casPanel.connected && casPanel.t.picked > 0 && !casPanel.t.running; opacity: enabled ? 1 : 0.4
                 onTapped: casPanel.startTest("tap")
             }
             TrackTile
             {
-                objectName: "casambiMeasure"; width: 110; height: 34; label: qsTr("MEASURE")
+                objectName: "casambiMeasure"; width: 110; height: 40; label: qsTr("MEASURE")
                 enabled: casPanel.connected && casPanel.t.picked > 0 && !casPanel.t.running; opacity: enabled ? 1 : 0.4
                 onTapped: casPanel.startTest("measure")
             }
             TrackTile
             {
-                objectName: "casambiPreview"; width: 110; height: 34; label: qsTr("PREVIEW")
+                objectName: "casambiPreview"; width: 110; height: 40; label: qsTr("PREVIEW")
                 enabled: casPanel.connected && casPanel.t.picked > 0 && !casPanel.t.running; opacity: enabled ? 1 : 0.4
                 onTapped: casPanel.startTest("preview")
             }
         }
 
         // LAMPS
-        Text { x: 22; y: 158; width: casPanel.labW; text: qsTr("LAMPS"); color: "#E3B44F"; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6 }
+        Text { x: 16; y: 172; width: casPanel.labW; text: qsTr("LAMPS"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
         Text
         {
-            x: 22 + casPanel.labW + 10; y: 158; width: parent.width - x - 2 * casPanel.btnW - 40; elide: Text.ElideRight
+            x: 16 + casPanel.labW + 10; y: 161; height: 40; width: parent.width - x - 2 * casPanel.btnW - 40; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
             text: qsTr("Drag a lamp to set it now - it changes in the room. BACK puts every lamp where it stood when the page connected.")
             color: "#A0A0AA"; font.pixelSize: 13
         }
         TrackTile
         {
             objectName: "casambiAll"
-            x: parent.width - 22 - casPanel.btnW - 10 - casPanel.btnW; y: 148; width: casPanel.btnW; height: 34
+            x: parent.width - 8 - casPanel.btnW - 8 - casPanel.btnW; y: 161; width: casPanel.btnW; height: 40
             label: qsTr("ALL 100 %")
             enabled: casPanel.connected
             opacity: enabled ? 1 : 0.4
@@ -3035,7 +2877,7 @@ Rectangle
         TrackTile
         {
             objectName: "casambiBack"
-            x: parent.width - 22 - casPanel.btnW; y: 148; width: casPanel.btnW; height: 34
+            x: parent.width - 8 - casPanel.btnW; y: 161; width: casPanel.btnW; height: 40
             label: qsTr("BACK")
             enabled: casPanel.connected
             opacity: enabled ? 1 : 0.4
@@ -3046,7 +2888,7 @@ Rectangle
         {
             id: casFlick
             objectName: "casambiLamps"
-            x: 22; y: 294; width: parent.width - 44; height: parent.height - y - 44   // TRACK_APP_CASDELAY_R639: two rows more above
+            x: 0; y: 322; width: parent.width; height: parent.height - y - 32   // TRACK_APP_CASDELAY_R639: two rows more above
             clip: true
             contentHeight: casGrid.height
             boundsBehavior: Flickable.StopAtBounds
@@ -3070,8 +2912,8 @@ Rectangle
                         property real hand: -1
                         property real sent: -1
                         readonly property real shown: hand >= 0 ? hand : level
-                        width: casGrid.cellW; height: 82; radius: 10
-                        color: "#1E1E22"
+                        width: casGrid.cellW; height: 86; radius: 10
+                        color: "#202027"
                         opacity: dead ? 0.45 : 1
                         border.width: lamp.picked === true ? 2 : 0            // TRACK_APP_CASDELAY_R639: picked for the test
                         border.color: "#E3B44F"
@@ -3094,7 +2936,7 @@ Rectangle
                         Rectangle
                         {
                             id: lampFader
-                            x: 12; y: parent.height - 10 - height; width: parent.width - 24; height: 34; radius: 8
+                            x: 12; y: parent.height - 8 - height; width: parent.width - 24; height: 40; radius: 8
                             color: lampTile.dead ? "#141416" : "#0A0A0D"
                             clip: true
                             Rectangle
@@ -3157,7 +2999,7 @@ Rectangle
         {
             objectName: "casambiEmpty"
             visible: casPanel.lamps.length === 0
-            x: 22; y: 306; width: parent.width - 44; wrapMode: Text.Wrap
+            x: 16; y: 334; width: parent.width - 32; wrapMode: Text.Wrap
             text: casPanel.cs === "connecting" ? qsTr("The lamps show here once TRACK is connected.")
                 : casPanel.cs === "connected" ? qsTr("Connected, but the network told of no lamps.")
                 : qsTr("No lamps to show - see CONNECTION above.")
@@ -3170,7 +3012,7 @@ Rectangle
             id: testPanel
             objectName: "casambiTestPanel"
             visible: casPanel.testOpen
-            x: 22; y: 294; width: parent.width - 44; height: parent.height - y - 44
+            x: 0; y: 322; width: parent.width; height: parent.height - y - 32
             radius: 12
             color: "#17171B"
             border.width: 2; border.color: "#E3B44F"
@@ -3191,7 +3033,7 @@ Rectangle
                 spacing: 10
                 TrackTile
                 {
-                    objectName: "casambiTestUse"; width: 150; height: 38
+                    objectName: "casambiTestUse"; width: 150; height: 40
                     visible: !casPanel.t.running && casPanel.t.result >= 0
                     label: qsTr("USE %1 ms").arg(casPanel.t.result)
                     active: true; activeColor: "#E3B44F"
@@ -3199,7 +3041,7 @@ Rectangle
                 }
                 TrackTile
                 {
-                    objectName: "casambiTestStop"; width: 110; height: 38
+                    objectName: "casambiTestStop"; width: 110; height: 40
                     label: casPanel.t.running ? qsTr("STOP") : qsTr("CLOSE")
                     onTapped: casPanel.closeTest()
                 }
@@ -3255,13 +3097,15 @@ Rectangle
         Text
         {
             objectName: "casambiLastRun"
-            x: 22; y: parent.height - 30; width: parent.width - 44; elide: Text.ElideRight
+            x: 2; y: parent.height - 22; width: parent.width - 4; elide: Text.ElideRight
             text: qsTr("LAST RUN: ") + (casPanel.page.lastRun ? casPanel.page.lastRun : qsTr("none yet"))
-                  + qsTr("  \u00B7  Names come from the Casambi app. The page holds the connection only while it is open (and lets go when LAST TRACK starts).")
+                  + qsTr("  \u00B7  Names come from the Casambi app.")
             color: "#8A8A94"; font.pixelSize: 12
         }
     }
 
+    // ------------------------------------------------- TRACK_APP_UI_R560: ROOM
+    // Tobias 11-05: "byg ogsaa rummet i miniformat" - "kun et tab paa telefonen og saa i settings paa rigget". The room
     // map (rig_room.json) seen from above with the DJ at the bottom: every lamp lit as QLC+ sends it now
     // (trackEngine.roomNow(), read 4 times a second while it is open). Only reads - nothing here sends anything.
     Rectangle
@@ -3269,7 +3113,7 @@ Rectangle
         id: roomPanel
         objectName: "roomPanel"
         visible: setupRoot.trackApp && setupRoot.roomOpen
-        x: 0; y: 56; width: parent.width; height: parent.height - 56
+        anchors.fill: pageArea
         radius: setupRoot.radius
         z: 40
         color: setupRoot.color
@@ -3300,17 +3144,10 @@ Rectangle
             running: roomPanel.visible && !!trackEngine && (trackEngine.roomMap !== undefined || trackEngine.roomNow !== undefined)
             onTriggered: roomPanel.lamps = trackEngine.roomMap !== undefined ? trackEngine.roomMap() : trackEngine.roomNow()   // TRACK_APP_ROOM_R563
         }
-        Text
+        PageHead
         {
-            x: 12; y: 6
-            text: qsTr("ROOM")
-            color: "#8A8A94"; font.bold: true; font.pixelSize: 12; font.letterSpacing: 1.6
-        }
-        Text
-        {
-            x: 76; y: 6
-            text: qsTr("seen from above, as the drawing - the DJ at the bottom, each lamp with its DMX address, lit as QLC+ lights it now")
-            color: "#6E6E78"; font.pixelSize: 12
+            title: qsTr("ROOM")
+            sub: qsTr("Seen from above, as the drawing - the DJ at the bottom, each lamp with its DMX address, lit as QLC+ lights it now.")
         }
         // TRACK_APP_ROOM_R563 (Tobias 11-06: "lav det efter tegningen vi har, og tilfoej gerne DMX adresser paa dem,
         // saa vi hurtigt kan slaa dem op"): the room as his drawing (its proportions, the wine shelf, the pillars,
@@ -3320,7 +3157,7 @@ Rectangle
         {
             id: roomMap
             objectName: "roomMap"
-            x: 12; y: 30; width: parent.width - 24; height: parent.height - 62
+            x: 0; y: 48; width: parent.width; height: parent.height - 76
             property int pick: -1                         // the DMX address ringed (-1 none)
             readonly property var shape: roomPanel.visible && !!trackEngine && trackEngine.roomShape !== undefined ? trackEngine.roomShape() : ({})
             readonly property real aspect: shape.aspect !== undefined ? shape.aspect : 0.625
@@ -3605,7 +3442,7 @@ Rectangle
         }
         Text
         {
-            x: 14; y: parent.height - 26
+            x: 2; y: parent.height - 22; width: parent.width - 4; elide: Text.ElideRight
             text: qsTr("dark = off  ·  bright = full  ·  tap an address or a lamp to find it  ·  AL1 = 203 down left by the DJ, AL2 = 219 up right at the back")   // TRACK_APP_ROOM_R564
             color: "#6E6E78"; font.pixelSize: 12
         }
