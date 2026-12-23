@@ -1350,6 +1350,10 @@ public:
     int m_r694SixQ = 0;
     QHash<QString, int> m_r694SixSeen;
     QString m_r694LowKey;                // TRACK_APP_LOWGROOVE_R694: the wash plays every kick on this beat (pulseFactor's floor)
+    /** TRACK_APP_QUIETPLAYS_R698: a quiet beat of a passage that plays (its mids, a clear note) is not silence */
+    bool r698Plays(int beat, int secStart) const;
+    /** TRACK_APP_NOTEWAIT_R698: how far the light may come back up before the song's next note (1.0 = all the way) */
+    qreal r698Wait(const QString &group, qint64 now) const;
     /** TRACK_APP_DIP_R697: the song suddenly quieter - its level on `beat` against the bar before the hole (1.0 = no hole) */
     qreal r697Quiet(int beat, int secStart) const;
     qreal r697Dip(const QString &group, qint64 now) const;   // ... what a group keeps of its light right now
@@ -3826,7 +3830,21 @@ private:
         QHash<QString, quint32> motion;
         QVector<qreal> sig;              // what it sounded like (level, kick, highs, mids)
         int beat = -1;
+        // TRACK_APP_SONGBACK_R698: ... its hits (r585Print), and the rest of the picture (breaks, builds and grooves)
+        QSet<int> fp;
+        QHash<QString, TrackMove> moves;
+        QHash<QString, TrackSweep> sweep;
+        QStringList castOrder;
+        QString lead;
+        qreal fader = -1.0;              // the slider it was drawn at
+        int tier = -1, effects = 0, breakExtra = 0, buildStyle = 0;
+        bool barsLead = false, drawAlone = false, grooveStrobes = false, floorRound = false;
     };
+    static bool r698Alike(const QVector<qreal> &sig, const QSet<int> &fp, const TrackLookMemory &mem);
+    int m_r698At = -1;                   // the beat a part of the song came back on (this beat only)
+    TrackLookMemory m_r698Look;          // ... and the picture it had
+    QString m_lookKey;                   // the part playing now in m_lookMemory (NEXT files its new look there)
+    int m_lookIdx = -1;
     QHash<QString, QVector<TrackLookMemory> > m_lookMemory;   // up to four distinct drops / builds per track
     QString m_lookPending;               // "drop"/"build": recording its first bars
     int m_lookPendingIdx = -1;
@@ -3874,6 +3892,8 @@ private:
     int dropPhaseBeats() const;
     qreal dropSizeAt(int beat) const;
     bool m_dropGrow = false;             // R360_DROP_GROW: the drop stepped up on an 8-bar line
+    int m_r698Big = -1;                  // TRACK_APP_BIGDROP_R698: the groups the song's biggest drop has (0 another drop)
+    int m_r698BigFor = -1;               // ... read for the drop that starts on this beat
     int m_dropGrowAt = -1;
     int m_dropLine = -1;                 // R367_GROW_TRACK: the TRACK beat the drop arrived on (never moved by a jump)
     int m_dropGrowLine = -1;             // ... and the track line the growth was last measured on
