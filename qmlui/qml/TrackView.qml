@@ -91,8 +91,8 @@ Rectangle
     readonly property var savedRecentRows: trackEngine ? trackEngine.recentSavedLooks : []
     readonly property bool savedRecentEmpty: savedRecentRows.length === 0
     onSavedFavoritesOpenChanged: if (savedFavoritesOpen) savedRecentOpen = false
-    onSetupOpenChanged: { savedRecentOpen = false; if (!setupOpen) savedFavoritesOpen = false; if (setupOpen) roomLightOpen = false }   // + R637
-    onHelpOpenChanged: { if (helpOpen) savedRecentOpen = false; if (helpOpen) roomLightOpen = false }   // + TRACK_APP_ROOMLIGHT_R637
+    onSetupOpenChanged: { savedRecentOpen = false; if (!setupOpen) savedFavoritesOpen = false }
+    onHelpOpenChanged: if (helpOpen) savedRecentOpen = false
     anchors.fill: parent
     color: "#0A0A0D"                    // R403_TONES: page, card, tile - parted by tone alone
 
@@ -139,6 +139,9 @@ Rectangle
     readonly property color cText:    "#E9E9EE"
     readonly property color cMute:    "#8C8C96"
     readonly property color cDim:     "#5E5E68"
+    // TRACK_APP_UI_R700: the air between a tile's letters. Under about 1600 px the type stands at its smallest (10 px)
+    // while the tiles still shrink: MAGENTA, NEXT LOOK and ALL AUTO ran into their edges
+    readonly property real air: ks < 0.75 ? 0.02 : 0.08
     readonly property color cGreen:   "#6ECD82"
     readonly property color cGold:    "#E3B44F"
     readonly property color cBlue:    "#4FA3E3"
@@ -158,9 +161,6 @@ Rectangle
 
     property bool setupOpen: false
     property bool helpOpen: false
-    // TRACK_APP_ROOMLIGHT_R637: ROOM LIGHT - the restaurant's Casambi scenes for the DJ
-    property bool roomLightOpen: false
-    readonly property var casRoom: trackApp && !!trackEngine && trackEngine.casambiRoom !== undefined ? trackEngine.casambiRoom : ({})
     // R436_SHOW_CHECK: the show file lacks what this build counts on
     readonly property bool oldShow: trackEngine && trackEngine.showMissing ? trackEngine.showMissing.length > 0 : false
     property bool oldShowOpen: false     // the chip asked for the dialog again
@@ -741,7 +741,7 @@ Rectangle
                 Behavior on color { enabled: trackViewRoot.animate; ColorAnimation { duration: 150 } }
                 font.bold: true
                 font.pixelSize: btn.fontPx
-                font.letterSpacing: btn.fontPx * 0.08
+                font.letterSpacing: btn.fontPx * trackViewRoot.air
             }
         }
         TouchInput
@@ -958,7 +958,7 @@ Rectangle
         leftPadding: trackViewRoot.trackApp ? font.letterSpacing : 0
         font.bold: true
         font.pixelSize: trackViewRoot.fs(12)
-        font.letterSpacing: (trackViewRoot.fs(12)) * 0.15
+        font.letterSpacing: trackViewRoot.fs(12) * (trackViewRoot.air + 0.07)
         lineHeight: 1.15
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.WordWrap
@@ -1096,7 +1096,7 @@ Rectangle
                                + " " + qsTr("in") + " " + d + " " + (d === 1 ? qsTr("beat") : qsTr("beats"))
                                + "  ·  " + bars + " " + (bars === 1 ? qsTr("bar") : qsTr("bars"))
                     }
-                    color: nm === null ? trackViewRoot.cDim : trackViewRoot.markerColor(nm.type)
+                    color: nm === null ? trackViewRoot.cMute : trackViewRoot.markerColor(nm.type)
                     font.pixelSize: trackViewRoot.fs(15)
                 }
             }
@@ -1147,7 +1147,7 @@ Rectangle
                 readonly property string sub:
                 {
                     if (!trackEngine) return ""
-                    if (sure) return stage > 0 ? qsTr("tap again to undo it") : qsTr("tap again - this track ends the night")
+                    if (sure) return stage > 0 ? qsTr("tap again to undo it") : qsTr("tap again: it ends the night")
                     var left = trackEngine.lastTrackLeft
                     if (stage === 1 || stage === 2) return left >= 0 ? qsTr("ends with the track") + " \u00B7 " + clock(left) : qsTr("ends with the track")
                     if (stage === 3) return qsTr("white light") + " \u00B7 " + qsTr("dark in") + " " + clock(left)
@@ -1172,7 +1172,7 @@ Rectangle
                         width: parent.width - lastMoon.width - parent.spacing
                         spacing: 2
                         Text { width: parent.width; elide: Text.ElideRight; text: qsTr("LAST TRACK"); color: lastBtn.ink; font.bold: true; font.pixelSize: trackViewRoot.fs(15); font.letterSpacing: trackViewRoot.fs(15) * 0.04 }
-                        Text { objectName: "lastTrackSub"; width: parent.width; elide: Text.ElideRight; text: lastBtn.sub; color: lastBtn.filled ? "#1A1408" : trackViewRoot.cDim; font.pixelSize: trackViewRoot.fs(11) }
+                        Text { objectName: "lastTrackSub"; width: parent.width; elide: Text.ElideRight; text: lastBtn.sub; color: lastBtn.filled ? "#1A1408" : trackViewRoot.cText; font.pixelSize: trackViewRoot.fs(13) }   // TRACK_APP_UI_R700: readable
                     }
                 }
                 Column
@@ -1181,7 +1181,7 @@ Rectangle
                     spacing: 2
                     visible: lastBtn.sure
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("SURE?"); color: "#1A1408"; font.bold: true; font.pixelSize: trackViewRoot.fs(16) }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: lastBtn.sub; color: "#1A1408"; font.pixelSize: trackViewRoot.fs(10) }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: lastBtn.sub; color: "#1A1408"; font.pixelSize: trackViewRoot.fs(13) }
                 }
                 TouchInput
                 {
@@ -1285,20 +1285,20 @@ Rectangle
                 anchors.right: statusRight.left
                 anchors.rightMargin: Math.round(22 * trackViewRoot.ks)
                 anchors.verticalCenter: parent.verticalCenter
-                width: chipText.implicitWidth + Math.round(36 * trackViewRoot.ks)
+                width: chipText.width + Math.round(32 * trackViewRoot.ks)
                 height: Math.round(trackViewRoot.topH * 0.66)
                 radius: Math.round(8 * trackViewRoot.ks)
                 color: "#3C2E12"
                 border.width: 2
                 border.color: trackViewRoot.cGold
-                Text
+                // TRACK_APP_UI_R700: two lines, as LAST TRACK and UPDATE TRACK - on one it took the track's title away
+                Column
                 {
                     id: chipText
                     anchors.centerIn: parent
-                    text: "⚠  " + qsTr("OLD SHOW FILE") + "  ·  " + qsTr("before r%1").arg(trackEngine ? trackEngine.showWants : 0)
-                    color: trackViewRoot.cGold
-                    font.bold: true
-                    font.pixelSize: trackViewRoot.fs(15)
+                    spacing: 1
+                    Text { text: "⚠  " + qsTr("OLD SHOW FILE"); color: trackViewRoot.cGold; font.bold: true; font.pixelSize: trackViewRoot.fs(15) }
+                    Text { text: qsTr("made before r%1").arg(trackEngine ? trackEngine.showWants : 0); color: "#D9C38E"; font.pixelSize: trackViewRoot.fs(13) }
                 }
                 TouchInput { onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.oldShowOpen = true } }
             }
@@ -1339,7 +1339,7 @@ Rectangle
                     color: arm ? trackViewRoot.cGold : "#141418"
                     border.width: arm ? 0 : 2
                     border.color: onlyBlocked ? "#E03030" : trackViewRoot.cGold                    // TRACK_APP_LOADTEST_R605
-                    opacity: showOn && !arm && !onlyBlocked ? 0.6 : 1.0
+                    opacity: showOn && !arm && !onlyBlocked ? 0.8 : 1.0
                     Rectangle
                     {
                         visible: !updChip.arm
@@ -1379,8 +1379,8 @@ Rectangle
                                 : trackViewRoot.trackApp && trackAppCtl.updateWhat !== ""
                                   ? trackAppCtl.updateWhat      // TRACK_APP_SHOW_R558
                                   : qsTr("build %1 is ready").arg(updChip.latest)
-                            color: updChip.arm ? "#3C2D0A" : trackViewRoot.cMute
-                            font.pixelSize: trackViewRoot.fs(12)
+                            color: updChip.arm ? "#3C2D0A" : "#D9C38E"
+                            font.pixelSize: trackViewRoot.fs(13)
                         }
                     }
                     TouchInput
@@ -1478,7 +1478,7 @@ Rectangle
                               + (trackViewRoot.testOn ? "  ·  " + qsTr("TEST") : "")   // R450_TEST_TRACK
                         color: trackManager && trackManager.playing
                                ? (trackManager.tempoSource === "LINK" ? "#59C36A" : "#E3B44F")
-                               : trackViewRoot.cDim
+                               : trackViewRoot.cMute
                         font.pixelSize: trackViewRoot.fs(13)
                     }
                     // TRACK_APP_WARN_R556: what is wrong with the CDJs, in red - only with SHOW ON, after 5 s
@@ -1598,22 +1598,6 @@ Rectangle
                         }
                     }
                     TouchInput { id: showIn; onReleasedAt: (x, y, inside) => { if (inside) showSwitch.tap() } }
-                }
-
-                // TRACK_APP_ROOMLIGHT_R637 (Tobias 11-21, mockup approved): ROOM LIGHT - beside START SHOW, only where
-                // Casambi is set up (casambi.json and the helper)
-                Btn
-                {
-                    objectName: "roomLightSwitch"
-                    visible: trackViewRoot.trackApp && trackViewRoot.casRoom.available === true
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.round(168 * trackViewRoot.ks)
-                    height: Math.max(48, Math.round(48 * trackViewRoot.ks))
-                    icon: "flash"
-                    text: qsTr("ROOM LIGHT")
-                    active: trackViewRoot.roomLightOpen
-                    tone: "#E8D8A8"
-                    onTapped: { trackViewRoot.roomLightOpen = !trackViewRoot.roomLightOpen; if (trackViewRoot.roomLightOpen) { trackViewRoot.setupOpen = false; trackViewRoot.helpOpen = false } }
                 }
 
                 // runde 393: the guide - between the show switch and SETUP
@@ -2262,9 +2246,9 @@ Rectangle
                                         visible: !sec.compact
                                         anchors.centerIn: parent
                                         text: modelData.short
-                                        color: sec.filled ? "#0C0C10" : (sec.md.mode === "ran" ? "#62626C" : (sec.md.mode === "next" ? "#D0D0D8" : "#8C8C96"))
+                                        color: sec.filled ? "#0C0C10" : (sec.md.mode === "ran" ? "#8C8C96" : (sec.md.mode === "next" ? "#D0D0D8" : "#8C8C96"))
                                         font.bold: true
-                                        font.pixelSize: trackViewRoot.fs(10)
+                                        font.pixelSize: trackViewRoot.fs(12)
                                     }
                                     Rectangle
                                     {
@@ -2285,7 +2269,7 @@ Rectangle
                                 color: "#3A1416"
                                 border.width: 1
                                 border.color: "#E03030"
-                                Text { anchors.centerIn: parent; text: sec.tag; color: "#F05050"; font.bold: true; font.pixelSize: trackViewRoot.fs(10) }
+                                Text { anchors.centerIn: parent; text: sec.tag; color: "#F05050"; font.bold: true; font.pixelSize: trackViewRoot.fs(12) }
                             }
                         }
                         TouchInput
@@ -2334,9 +2318,9 @@ Rectangle
                     anchors.bottomMargin: Math.round(14 * trackViewRoot.ks)
                     width: Math.max(0, parent.width - x - 4)
                     spacing: 2
-                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("LAST \u00B7 OUTRO"); color: trackViewRoot.cGold; font.bold: true; font.pixelSize: trackViewRoot.fs(11) }
-                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("lasers + strobes out"); color: trackViewRoot.cGold; font.pixelSize: trackViewRoot.fs(10) }
-                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("full warm white at the end \u2192") /* R479_LAST_WHITE_RAIL */; color: trackViewRoot.cText; font.pixelSize: trackViewRoot.fs(10) }
+                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("LAST \u00B7 OUTRO"); color: trackViewRoot.cGold; font.bold: true; font.pixelSize: trackViewRoot.fs(13) }
+                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("lasers and strobes out"); color: trackViewRoot.cGold; font.pixelSize: trackViewRoot.fs(13) }
+                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("full warm white at the end \u2192") /* R479_LAST_WHITE_RAIL */; color: trackViewRoot.cText; font.pixelSize: trackViewRoot.fs(13) }
                 }
             }
 
@@ -2610,8 +2594,8 @@ Rectangle
                         text: countdown.nm ? countdown.nm.type.toUpperCase() + " " + qsTr("IN") : ""
                         color: Qt.lighter(trackViewRoot.markerColor(countdown.nm ? countdown.nm.type : ""), 1.25)
                         font.bold: true
-                        font.pixelSize: trackViewRoot.fs(11)
-                        font.letterSpacing: (trackViewRoot.fs(11)) * 0.2
+                        font.pixelSize: trackViewRoot.fs(13)
+                        font.letterSpacing: trackViewRoot.fs(13) * 0.12
                     }
                     Row
                     {
@@ -3169,10 +3153,10 @@ Rectangle
                     elide: Text.ElideRight
                     // R471_PICK_FAILSAFE: every group tapped out - the engine chooses
                     text: trackEngine && trackEngine.dropSet.length === 0
-                          ? "·  " + qsTr("none picked - the engine chooses the NEXT") + " " + rigCard.planName
-                          : "·  " + qsTr("tap a name = in / out of the NEXT") + " " + rigCard.planName
+                          ? qsTr("None picked: the engine chooses the next %1.").arg(rigCard.planName)
+                          : qsTr("Tap a name: in or out of the next %1.").arg(rigCard.planName)
                     color: trackViewRoot.trackApp ? trackViewRoot.cMute : "#F05050"   // TRACK_APP_UI_R560: grey
-                    font.pixelSize: trackViewRoot.fs(12)
+                    font.pixelSize: trackViewRoot.fs(13)
                 }
                 // MASTER DIMMER has the top row; five groups fill the other five,
                 // a bigger rig shares them
@@ -3315,6 +3299,7 @@ Rectangle
                             {
                                 width: parent.width
                                 elide: Text.ElideRight
+                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8        // TRACK_APP_UI_R700: ANIMATION LASER was cut at 1280
                                 text: grp.md.key
                                 color: grp.ink
                                 font.bold: true
@@ -3334,7 +3319,7 @@ Rectangle
                                     target: trackViewRoot
                                     function onCurrentBeatChanged() { if (grp.lit && trackViewRoot.animate && trackManager && trackManager.playing) stagePulse.restart() }
                                 }
-                                color: grp.off ? "#5E5E68" : (grp.lit ? trackViewRoot.cGreen : "#6E6E78")
+                                color: grp.off ? trackViewRoot.cMute : (grp.lit ? trackViewRoot.cGreen : "#6E6E78")
                                 // R432_RIG_NEXT (mockup C): the dot is NOW, the red words the
                                 // plan for the next section
                                 visible: text !== ""                      // R469_RIG_STATUS: the name alone, centred
@@ -3815,7 +3800,7 @@ Rectangle
                                          : (parent.parent.mine ? qsTr("YOUR PICK · THIS %1").arg(trackEngine.aniSection !== "" ? trackEngine.aniSection.toUpperCase() : qsTr("SECTION"))
                                             : qsTr("ENGINE'S PICK")))
                                 color: parent.parent.waits ? trackViewRoot.cGold : (parent.parent.mine ? "#3A2A08" : "#8A8A94")
-                                font.bold: true; font.pixelSize: trackViewRoot.fs(10); font.letterSpacing: trackViewRoot.fs(10) * 0.1
+                                font.bold: true; font.pixelSize: trackViewRoot.fs(11); font.letterSpacing: trackViewRoot.fs(11) * trackViewRoot.air
                             }
                         }
                         Text
@@ -3971,8 +3956,8 @@ Rectangle
                 // how fast the engine runs everything that steps
                 Repeater
                 {
-                    model: trackViewRoot.trackApp ? [ { t: "¼×", v: -2, n: "speedQuarter", c: "#9AA8C0" }, { t: "½×", v: -1, n: "speed0", c: "#7A9ABA" },
-                                                      { t: "1×", v: 0, n: "speed1", c: "#4FA3E3" }, { t: "2×", v: 1, n: "speed2", c: "#E3B44F" } ]
+                    model: trackViewRoot.trackApp ? [ { t: "¼×", v: -2, n: "speedQuarter", c: "#4FA3E3" }, { t: "½×", v: -1, n: "speed0", c: "#4FA3E3" },
+                                                      { t: "1×", v: 0, n: "speed1", c: "#4FA3E3" }, { t: "2×", v: 1, n: "speed2", c: "#4FA3E3" } ]   // TRACK_APP_UI_R700: one blue - the one chosen
                                                   : [ { t: "½×", v: -1, n: "speed0", c: "#7A9ABA" }, { t: "1×", v: 0, n: "speed1", c: "#4FA3E3" },
                                                       { t: "2×", v: 1, n: "speed2", c: "#E3B44F" } ]
                     Btn
@@ -4386,9 +4371,8 @@ Rectangle
                                 color: picked ? "#E0A030" : (hitTile.armed ? Qt.rgba(0, 0, 0, 0.22) : "#26262E")
                                 Text
                                 {
-                                    anchors.centerIn: parent
-                                    width: parent.width - 4
-                                    horizontalAlignment: Text.AlignHCenter
+                                    anchors.fill: parent             // TRACK_APP_UI_R700: DARK stood higher than its neighbours
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                                     text: modelData.t
                                     font.bold: true
                                     font.pixelSize: trackViewRoot.fs(11)
@@ -4440,13 +4424,15 @@ Rectangle
                         Text
                         {
                             anchors.horizontalCenter: parent.horizontalCenter
+                            width: flashTile.width - 10
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8        // TRACK_APP_UI_R700: clear of the edge
                             horizontalAlignment: Text.AlignHCenter
                             text: trackViewRoot.trackApp ? qsTr("FLASH WHITE")                        // TRACK_APP_FLASHCOLOUR_R610
                                                          : qsTr("FLASH") + "\n" + qsTr("WHITE")      // R452_HIT_LIVE: half the width now
                             color: flashTile.on ? "#101010" : "#FFFFFF"
                             font.bold: true
                             font.pixelSize: trackViewRoot.trackApp ? trackViewRoot.fs(14) : trackViewRoot.fs(16)
-                            font.letterSpacing: (trackViewRoot.fs(16)) * 0.12
+                            font.letterSpacing: trackViewRoot.trackApp ? trackViewRoot.fs(14) * trackViewRoot.air : trackViewRoot.fs(16) * 0.12
                         }
                     }
                     TouchInput
@@ -4482,8 +4468,10 @@ Rectangle
                     Text
                     {
                         anchors.centerIn: parent; anchors.verticalCenterOffset: -Math.round(3 * trackViewRoot.ks)
+                        width: parent.width - 10; horizontalAlignment: Text.AlignHCenter
+                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8
                         text: qsTr("FLASH COLOUR"); color: "#FFFFFF"; font.bold: true
-                        font.pixelSize: trackViewRoot.fs(14); font.letterSpacing: trackViewRoot.fs(14) * 0.10
+                        font.pixelSize: trackViewRoot.fs(14); font.letterSpacing: trackViewRoot.fs(14) * trackViewRoot.air
                     }
                     Rectangle
                     {
@@ -4518,7 +4506,7 @@ Rectangle
                 anchors.verticalCenterOffset: -2
                 width: parent.width / 2
                 spacing: 12
-                Text { text: qsTr("ON STAGE"); color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(11); font.letterSpacing: (trackViewRoot.fs(11)) * 0.15
+                Text { text: qsTr("ON STAGE"); color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(12); font.letterSpacing: trackViewRoot.fs(12) * 0.1
                        anchors.verticalCenter: parent.verticalCenter }
                 Text
                 {
@@ -4566,7 +4554,7 @@ Rectangle
                 // ANALYSING until the lights have its sections (NEXT goes to QLC+ only then)
                 readonly property bool appNext: trackViewRoot.trackApp && trackAppCtl.nextDeck > 0 && trackAppCtl.nextState !== ""
                 visible: appNext || (trackManager && trackManager.nextTitle !== undefined && trackManager.nextTitle !== "")
-                Text { id: nextLabelText; text: qsTr("NEXT TRACK"); color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(11); font.letterSpacing: (trackViewRoot.fs(11)) * 0.15
+                Text { id: nextLabelText; text: qsTr("NEXT TRACK"); color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(12); font.letterSpacing: trackViewRoot.fs(12) * 0.1
                        anchors.verticalCenter: parent.verticalCenter }
                 Text
                 {
@@ -4575,7 +4563,7 @@ Rectangle
                     visible: parent.appNext
                     anchors.verticalCenter: parent.verticalCenter
                     text: trackViewRoot.trackApp ? qsTr("DECK %1").arg(trackAppCtl.nextDeck) : ""   // TRACK_APP_FIX_R565
-                    color: "#CFCFD6"; font.bold: true; font.pixelSize: trackViewRoot.fs(11); font.letterSpacing: trackViewRoot.fs(11) * 0.12
+                    color: "#CFCFD6"; font.bold: true; font.pixelSize: trackViewRoot.fs(12); font.letterSpacing: trackViewRoot.fs(12) * 0.08
                 }
                 Rectangle
                 {
@@ -4588,9 +4576,8 @@ Rectangle
                     readonly property bool waiting: st === "nogrid" || st === "nowave"
                     readonly property color ink: st === "ready" ? "#8CE696" : ((st === "failed" || waiting) ? "#F07A7A" : "#E8B85A")
                     width: nextStateText.implicitWidth + Math.round(16 * trackViewRoot.ks)
-                    height: Math.round(18 * trackViewRoot.ks); radius: height / 2
+                    height: Math.max(16, Math.round(20 * trackViewRoot.ks)); radius: height / 2
                     color: st === "ready" ? "#16301A" : ((st === "failed" || waiting) ? "#3A1616" : "#33270F")
-                    border.width: 1; border.color: Qt.darker(ink, 1.6)
                     Text
                     {
                         id: nextStateText
@@ -4600,7 +4587,7 @@ Rectangle
                               : parent.st === "nogrid" ? qsTr("NO BEAT GRID YET - CAN'T READ IT")      // TRACK_APP_NOGRID_R609
                               : parent.st === "nowave" ? qsTr("NO WAVEFORM YET - CAN'T READ IT")
                               : qsTr("ANALYSING…"))
-                        color: parent.ink; font.bold: true; font.pixelSize: trackViewRoot.fs(10); font.letterSpacing: trackViewRoot.fs(10) * 0.1
+                        color: parent.ink; font.bold: true; font.pixelSize: trackViewRoot.fs(12); font.letterSpacing: trackViewRoot.fs(12) * 0.06
                     }
                 }
                 Text
@@ -4746,7 +4733,7 @@ Rectangle
         y:
         {
             var dep = moved
-            var p = bltInfo.mapToItem(trackViewRoot, 0, bltInfo.height)
+            var p = emptyRow.mapToItem(trackViewRoot, 0, emptyRow.height)     // TRACK_APP_UI_R700: under both lines - it hid "2 players found"
             return Math.max(pad, Math.min(trackViewRoot.height - height - pad, p.y + Math.round(10 * trackViewRoot.ks)))
         }
         radius: Math.round(10 * trackViewRoot.ks)
@@ -4992,7 +4979,7 @@ Rectangle
                     var who = nx.mode === "saved" ? (qsTr("SAVED LOOK") + " · " + (nx.savedName || "")) : nx.mode === "his" ? qsTr("YOURS") : (nx.mode === "mem" ? qsTr("REMEMBERED") : (nx.mode === "guess" ? qsTr("ENGINE'S GUESS") : qsTr("ENGINE'S PLAN")))
                     // R484_PL_TITLE: a later section names its bar
                     var what = nx.next ? qsTr("NEXT %1").arg(nx.type.toUpperCase()) : qsTr("%1 AT BAR %2").arg(nx.type.toUpperCase()).arg(trackViewRoot.barOf(nx.beat))
-                    return what + "  \u00B7  " + who + "  \u00B7  " + qsTr("tap a name = in / out")
+                    return what + "  \u00B7  " + who + "  \u00B7  " + qsTr("tap a name: in or out")
                 }
             }
             Repeater
@@ -5013,7 +5000,7 @@ Rectangle
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: modelData.key
-                        color: modelData["in"] ? "#E9E9EE" : trackViewRoot.cDim
+                        color: modelData["in"] ? "#E9E9EE" : trackViewRoot.cMute
                         font.bold: true
                         font.pixelSize: trackViewRoot.fs(15)
                     }
@@ -5033,7 +5020,7 @@ Rectangle
                         anchors.rightMargin: Math.round(16 * trackViewRoot.ks)
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData["in"] ? qsTr("IN") : qsTr("OUT")
-                        color: modelData["in"] ? "#F05050" : trackViewRoot.cDim
+                        color: modelData["in"] ? "#F05050" : trackViewRoot.cMute
                         font.bold: true
                         font.pixelSize: trackViewRoot.fs(13)
                     }
@@ -5131,177 +5118,6 @@ Rectangle
 
 
     // =====================================================================
-    // TRACK_APP_ROOMLIGHT_R637: ROOM LIGHT - the scenes as the Casambi app has them (the last list the network gave,
-    // so it opens at once), the active one lit with when it was set, LEVEL for the scene as a whole. A tap before
-    // TRACK is connected goes the moment it is; a scene the network no longer has is not sent
-    // =====================================================================
-    Rectangle
-    {
-        id: roomLight
-        objectName: "roomLight"
-        z: 250
-        anchors.fill: parent
-        visible: trackViewRoot.roomLightOpen && trackViewRoot.casRoom.available === true
-        color: Qt.rgba(0, 0, 0, 0.55)
-        TouchInput { onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.roomLightOpen = false } }   // outside the card: close
-        onVisibleChanged: { if (!trackEngine || trackEngine.casambiRoomOpen === undefined) return; if (visible) trackEngine.casambiRoomOpen(); else trackEngine.casambiRoomClose() }
-        readonly property var r: trackViewRoot.casRoom
-        readonly property var scenes: r.scenes !== undefined ? r.scenes : []
-        readonly property string st: r.state !== undefined ? r.state : ""
-        readonly property bool busy: st === "lasttrack"
-        Rectangle
-        {
-            id: roomCard
-            objectName: "roomLightCard"
-            readonly property real p: Math.round(26 * trackViewRoot.ks)
-            width: Math.min(parent.width - 2 * trackViewRoot.mx, Math.round(1180 * trackViewRoot.ks))
-            height: Math.min(parent.height - 2 * Math.round(60 * trackViewRoot.ks), Math.round(800 * trackViewRoot.ks))
-            anchors.centerIn: parent
-            radius: Math.round(16 * trackViewRoot.ks)
-            color: "#17171B"
-            border.width: 2
-            border.color: "#E8D8A8"
-            TouchInput { }                   // a tap on the card is not a tap outside it
-            Text
-            {
-                id: roomTitle
-                x: roomCard.p; y: roomCard.p
-                text: qsTr("ROOM LIGHT")
-                color: trackViewRoot.cText; font.bold: true; font.pixelSize: trackViewRoot.fs(20); font.letterSpacing: trackViewRoot.fs(20) * 0.12
-            }
-            Text
-            {
-                x: roomTitle.x + roomTitle.width + Math.round(16 * trackViewRoot.ks); anchors.baseline: roomTitle.baseline
-                width: roomClose.x - x - 12; elide: Text.ElideRight
-                text: qsTr("The restaurant's Casambi scenes (network %1) - as in the Casambi app").arg(roomLight.r.network !== undefined ? roomLight.r.network : "PS")
-                color: "#8A8A94"; font.pixelSize: trackViewRoot.fs(13)
-            }
-            Btn
-            {
-                id: roomClose
-                objectName: "roomLightClose"
-                anchors.right: parent.right; anchors.rightMargin: roomCard.p - 6; y: roomCard.p - 8
-                width: Math.round(130 * trackViewRoot.ks); height: Math.max(44, Math.round(48 * trackViewRoot.ks))
-                text: qsTr("CLOSE")
-                onTapped: trackViewRoot.roomLightOpen = false
-            }
-            Rectangle
-            {
-                x: roomCard.p; y: roomStatus.y + (roomStatus.height - height) / 2
-                width: Math.round(10 * trackViewRoot.ks); height: width; radius: width / 2
-                color: roomLight.st === "connected" ? "#30C050" : roomLight.st === "connecting" ? "#E3B44F"
-                     : (roomLight.st === "error" || roomLight.st === "unset") ? "#E0555A" : "#6E6E78"
-            }
-            Text
-            {
-                id: roomStatus
-                objectName: "roomLightStatus"
-                x: roomCard.p + Math.round(20 * trackViewRoot.ks); y: roomCard.p + Math.round(46 * trackViewRoot.ks)
-                width: roomCard.width - x - roomCard.p; elide: Text.ElideRight
-                text: roomLight.r.text !== undefined ? roomLight.r.text : ""
-                color: roomLight.st === "error" ? "#F0A0A0" : "#C8C8D0"; font.pixelSize: trackViewRoot.fs(14)
-            }
-            Flickable
-            {
-                id: roomFlick
-                objectName: "roomLightScenes"
-                x: roomCard.p; y: roomStatus.y + roomStatus.height + Math.round(22 * trackViewRoot.ks)
-                width: roomCard.width - 2 * roomCard.p
-                height: roomLevel.y - y - Math.round(22 * trackViewRoot.ks)
-                clip: true
-                contentHeight: roomGrid.height
-                boundsBehavior: Flickable.StopAtBounds
-                interactive: contentHeight > height
-                Grid
-                {
-                    id: roomGrid
-                    columns: 3
-                    spacing: Math.round(12 * trackViewRoot.ks)
-                    readonly property real cellW: (roomFlick.width - 2 * spacing) / 3
-                    Repeater
-                    {
-                        model: roomLight.scenes.length
-                        Rectangle
-                        {
-                            id: sceneTile
-                            objectName: "roomScene:" + index
-                            readonly property var s: roomLight.scenes[index] !== undefined ? roomLight.scenes[index] : ({})
-                            width: roomGrid.cellW; height: Math.round(110 * trackViewRoot.ks)
-                            radius: Math.round(12 * trackViewRoot.ks)
-                            color: s.current === true ? "#E8D8A8" : (s.pending === true ? "#3A3424" : (sceneIn.down ? "#2C2C34" : "#22222A"))
-                            border.width: s.pending === true ? 2 : 0
-                            border.color: "#E8D8A8"
-                            opacity: roomLight.busy ? 0.4 : 1
-                            scale: sceneIn.down ? 0.97 : 1.0
-                            Column
-                            {
-                                anchors.centerIn: parent
-                                width: parent.width - 20
-                                spacing: Math.round(6 * trackViewRoot.ks)
-                                Text
-                                {
-                                    width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                                    text: String(sceneTile.s.name !== undefined ? sceneTile.s.name : "").toUpperCase()
-                                    color: sceneTile.s.current === true ? "#2A1D05" : trackViewRoot.cText
-                                    font.bold: true; font.pixelSize: trackViewRoot.fs(18); font.letterSpacing: trackViewRoot.fs(18) * 0.08
-                                }
-                                Text
-                                {
-                                    width: parent.width; horizontalAlignment: Text.AlignHCenter
-                                    text: sceneTile.s.current === true ? qsTr("set %1").arg(sceneTile.s.setAt)
-                                        : sceneTile.s.pending === true ? qsTr("goes when connected ...") : ""
-                                    visible: text !== ""
-                                    color: sceneTile.s.current === true ? "#5A4A20" : "#C8B888"
-                                    font.pixelSize: trackViewRoot.fs(12)
-                                }
-                            }
-                            TouchInput
-                            {
-                                id: sceneIn
-                                enabled: !roomLight.busy
-                                onReleasedAt: (x, y, inside) => { if (inside && trackEngine && sceneTile.s.id !== undefined) trackEngine.casambiScene(sceneTile.s.id, sceneTile.s.name) }
-                            }
-                        }
-                    }
-                }
-            }
-            Text
-            {
-                visible: roomLight.scenes.length === 0
-                x: roomCard.p; y: roomFlick.y; width: roomFlick.width; wrapMode: Text.Wrap
-                text: qsTr("No scenes yet - they show here once TRACK has been connected to the network once.")
-                color: "#6E6E78"; font.pixelSize: trackViewRoot.fs(14)
-            }
-            Text
-            {
-                x: roomCard.p; anchors.verticalCenter: roomLevel.verticalCenter
-                text: qsTr("LEVEL"); color: "#E3B44F"; font.bold: true; font.pixelSize: trackViewRoot.fs(13); font.letterSpacing: trackViewRoot.fs(13) * 0.12
-            }
-            Fader
-            {
-                id: roomLevel
-                objectName: "roomLightLevel"
-                inputName: "roomLightLevelDrag"
-                x: roomCard.p + Math.round(150 * trackViewRoot.ks); width: roomCard.width - x - roomCard.p
-                y: roomNote.y - height - Math.round(22 * trackViewRoot.ks)
-                height: Math.round(56 * trackViewRoot.ks)
-                level: roomLight.r.level !== undefined ? roomLight.r.level : 1
-                fill: "#E8D8A8"; gripInk: "#FFF4D0"; valueOnFill: "#2A1D05"
-                enabled: !roomLight.busy
-                opacity: enabled ? 1 : 0.4
-                onSetLevel: (v) => { if (trackEngine) trackEngine.setCasambiRoomLevel(v) }
-            }
-            Text
-            {
-                id: roomNote
-                x: roomCard.p; y: roomCard.height - roomCard.p - height; width: roomCard.width - 2 * roomCard.p; wrapMode: Text.Wrap
-                text: qsTr("LEVEL dims the chosen scene as a whole (100 % = as saved in the app). While LAST TRACK runs, it has the lights and this waits.")
-                color: "#7A7A84"; font.pixelSize: trackViewRoot.fs(12)
-            }
-        }
-    }
-
-    // =====================================================================
     //  R436_SHOW_CHECK (forslag 7, mock 7a - Tobias: "men med mulighed for
     //  stadig at gaa videre"): the show file is older than this build. What is
     //  missing, how to fix it, and CONTINUE ANYWAY - the show runs as it is.
@@ -5351,7 +5167,7 @@ Rectangle
                 Text
                 {
                     width: parent.width; wrapMode: Text.WordWrap
-                    text: qsTr("Made before runde %1 - this build expects runde %1 or newer.").arg(trackEngine ? trackEngine.showWants : 0)
+                    text: qsTr("It was made before r%1. This build expects r%1 or newer.").arg(trackEngine ? trackEngine.showWants : 0)
                     color: trackViewRoot.cMute; font.pixelSize: trackViewRoot.fs(18)
                 }
                 Text { text: qsTr("MISSING"); color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(14) }
@@ -5572,9 +5388,9 @@ Rectangle
         {
             model: [
                 { r: 0, a: "", t: qsTr("MASTER - all the light at once") },
-                { r: 1, a: "\u25C0", t: qsTr("switch: this group on / off tonight") },
-                { r: 2, a: "", t: qsTr("fader: how bright this group is") },
-                { r: 3, a: "\u25C0", t: qsTr("hold the icon: flash this group") }
+                { r: 1, a: "\u25C0", t: qsTr("switch: on or off") },
+                { r: 2, a: "", t: qsTr("fader: how bright it is") },
+                { r: 3, a: "\u25C0", t: qsTr("hold the icon: flash it") }
             ]
             HelpTag
             {
@@ -5630,12 +5446,12 @@ Rectangle
         {
             // x: 0 left half, 1 right half, 2 the whole width; y: the card's own rows (R625's layout)
             model: [
-                { k: "undo",   c: 0, y: 0, n: qsTr("UNDO"),         t: qsTr("the last look back") },
-                { k: "next",   c: 1, y: 0, n: qsTr("NEXT LOOK"),    t: qsTr("a new look now") },
-                { k: "hold",   c: 0, y: 1, n: qsTr("HOLD"),         t: qsTr("freeze the look") },
-                { k: "calm",   c: 1, y: 1, n: qsTr("CALM"),         t: qsTr("calmer for 16 bars") },
-                { k: "stut",   c: 0, y: 2, n: qsTr("STUTTER"),      t: qsTr("hold: the light chops") },
-                { k: "hit",    c: 1, y: 2, n: qsTr("DROP HIT"),     t: qsTr("tap: a big hit on the next drop") },
+                { k: "undo",   c: 0, y: 0, n: qsTr("UNDO"),         t: qsTr("last look back") },
+                { k: "next",   c: 1, y: 0, n: qsTr("NEXT LOOK"),    t: qsTr("a new look") },
+                { k: "hold",   c: 0, y: 1, n: qsTr("HOLD"),         t: qsTr("freeze it") },
+                { k: "calm",   c: 1, y: 1, n: qsTr("CALM"),         t: qsTr("for 16 bars") },
+                { k: "stut",   c: 0, y: 2, n: qsTr("STUTTER"),      t: qsTr("hold: light chops") },
+                { k: "hit",    c: 1, y: 2, n: qsTr("DROP HIT"),     t: qsTr("tap: a hit on the next drop") },
                 { k: "bo",     c: 2, y: 3, n: qsTr("BLACKOUT"),     t: qsTr("hold: dark  \u00B7  slide off: stays dark") },
                 { k: "fw",     c: 0, y: 4, n: qsTr("FLASH WHITE"),  t: qsTr("hold: white") },
                 { k: "fc",     c: 1, y: 4, n: qsTr("FLASH COLOUR"), t: qsTr("hold: in colour") }

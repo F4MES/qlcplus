@@ -72,11 +72,32 @@ Rectangle
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: tile.text
                    color: tile.on ? "#101014" : "#D6D6DC"; font.bold: true; font.pixelSize: tile.fontPx; font.letterSpacing: tile.fontPx * 0.06 }
             Text { visible: tile.sub !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; text: tile.sub
-                   color: tile.on ? "#2A2A30" : syncRoot.cMute; font.pixelSize: 14 }
+                   color: tile.on ? "#101014" : syncRoot.cMute; font.pixelSize: 16 }
         }
         MouseArea { id: tileArea; anchors.fill: parent; onClicked: tile.tapped() }
     }
-    component Label: Text { color: syncRoot.cMute; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6 }
+    component Label: Text { color: syncRoot.cMute; font.bold: true; font.pixelSize: 15; font.letterSpacing: 1.6 }
+    // TRACK_APP_UI_R700: the top of a lab, as a page of SETTINGS - the way back, the name, and one sentence
+    component Head: Item
+    {
+        id: head
+        property string title: ""
+        property string what: ""
+        property string sub: ""
+        property string backName: ""
+        property bool canBack: true
+        property real taken: 160            // what the tiles at the right edge take
+        signal back()
+        x: 20; y: 16; width: 2008; height: 64
+        SyncTile { objectName: head.backName; visible: head.canBack; y: 4; width: 120; height: 56; text: "‹ " + qsTr("LAB"); onTapped: head.back() }
+        Text { id: headTitle; x: head.canBack ? 146 : 2; y: 0; text: head.title; color: "#E6E6EA"; font.bold: true; font.pixelSize: 26; font.letterSpacing: 1.7 }
+        Text { x: headTitle.x + headTitle.width + 22; anchors.baseline: headTitle.baseline; text: head.what; color: syncRoot.cText; font.pixelSize: 20 }
+        Text
+        {
+            x: headTitle.x; y: 37; width: head.width - x - head.taken; elide: Text.ElideRight
+            text: head.sub; color: syncRoot.cMute; font.pixelSize: 17
+        }
+    }
 
     Item
     {
@@ -88,17 +109,13 @@ Rectangle
         y: Math.round((syncRoot.height - 1152 * ks) / 2)
 
         // ---------------- top bar ----------------
-        Item
+        Head
         {
-            x: 20; y: 16; width: parent.width - 40; height: 64
-            Rectangle { width: 150; height: 56; radius: 10; color: syncRoot.cGold
-                        Text { anchors.centerIn: parent; text: "SYNC"; color: "#1A1205"; font.bold: true; font.pixelSize: 22; font.letterSpacing: 2 } }
-            Column
-            {
-                x: 170; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text { text: qsTr("is the light on time with the sound?"); color: syncRoot.cText; font.pixelSize: 26 }
-                Text { text: qsTr("two rounds of 16 taps  ·  music playing on the CDJs  ·  stand where the dance floor is"); color: syncRoot.cMute; font.pixelSize: 15 }
-            }
+            title: "SYNC"
+            what: qsTr("is the light on time with the sound?")
+            sub: qsTr("Two rounds of 16 taps, with music playing on the CDJs. Stand where the guests dance.")
+            backName: "syncBackToLab"
+            onBack: if (eng) eng.syncClose()
             SyncTile { objectName: "syncClose"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                        width: 130; height: 56; text: qsTr("CLOSE"); onTapped: if (eng) eng.syncClose() }
         }
@@ -109,18 +126,18 @@ Rectangle
             x: 20; y: 96; spacing: 16
             Repeater
             {
-                model: [ { t: qsTr("1 · THE SOUND"), s: qsTr("tap with the KICK you hear - eyes closed helps"), k: 0 },
-                         { t: qsTr("2 · THE LIGHT"), s: qsTr("the strobes blink white on the beat - tap with the BLINK"), k: 1 } ]
+                model: [ { t: qsTr("1 · THE SOUND"), s: qsTr("Tap with the KICK you hear. Closing your eyes helps."), k: 0 },
+                         { t: qsTr("2 · THE LIGHT"), s: qsTr("The strobes blink white on the beat. Tap with the BLINK."), k: 1 } ]
                 Rectangle
                 {
                     width: 996; height: 150; radius: 14
-                    color: syncRoot.step === modelData.k ? "#1C1A12" : syncRoot.cCard
-                    border.width: syncRoot.step === modelData.k ? 2 : 0; border.color: syncRoot.cGold
+                    // TRACK_APP_UI_R700: blue = the round you are in, green = done (gold is for SURE? and what waits)
+                    color: syncRoot.step === modelData.k ? "#1A2733" : syncRoot.cCard
                     readonly property var list: modelData.k === 0 ? syncRoot.soundMs : syncRoot.lightMs
                     readonly property bool done: list.length >= 16
-                    Text { x: 22; y: 18; text: modelData.t; color: parent.done ? syncRoot.cGreen : (syncRoot.step === modelData.k ? syncRoot.cGold : syncRoot.cMute)
+                    Text { x: 22; y: 18; text: modelData.t; color: parent.done ? syncRoot.cGreen : (syncRoot.step === modelData.k ? syncRoot.cBlue : syncRoot.cMute)
                            font.bold: true; font.pixelSize: 20; font.letterSpacing: 2 }
-                    Text { x: 22; y: 50; width: 940; text: modelData.s; color: syncRoot.cMute; font.pixelSize: 16 }
+                    Text { x: 22; y: 50; width: 940; text: modelData.s; color: syncRoot.step === modelData.k ? syncRoot.cText : syncRoot.cMute; font.pixelSize: 17 }
                     Row
                     {
                         x: 22; y: 92; spacing: 10
@@ -128,10 +145,10 @@ Rectangle
                         {
                             model: 16
                             Rectangle { width: 46; height: 34; radius: 6
-                                        color: index < parent.parent.list.length ? (parent.parent.done ? "#2E5A3A" : syncRoot.cGold) : syncRoot.cBtn
+                                        color: index < parent.parent.list.length ? (parent.parent.done ? "#2E5A3A" : syncRoot.cBlue) : "#2A2A33"
                                         Text { anchors.centerIn: parent; visible: index < parent.parent.parent.list.length
                                                text: index < parent.parent.parent.list.length ? parent.parent.parent.list[index] : ""
-                                               color: parent.parent.parent.done ? "#BFE6C8" : "#1A1205"; font.pixelSize: 12; font.bold: true } }
+                                               color: parent.parent.parent.done ? "#BFE6C8" : "#101014"; font.pixelSize: 15; font.bold: true } }
                         }
                     }
                 }
@@ -152,14 +169,14 @@ Rectangle
                 {
                     objectName: "syncPad"
                     x: 40; y: 40; width: 1320; height: 560; radius: 14
-                    color: padArea.pressed ? "#3A3220" : "#24221C"
+                    color: padArea.pressed ? "#35506A" : "#1F2F3E"
                     Column
                     {
                         anchors.centerIn: parent; spacing: 14
                         Text { anchors.horizontalCenter: parent.horizontalCenter; text: syncRoot.step === 0 ? qsTr("TAP WITH THE KICK") : qsTr("TAP WITH THE BLINK")
-                               color: syncRoot.cGold; font.bold: true; font.pixelSize: 54; font.letterSpacing: 4 }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("%1 of 16").arg(syncRoot.taps); color: syncRoot.cText; font.pixelSize: 26 }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("a tap far off the beat is left out"); color: syncRoot.cMute; font.pixelSize: 16 }
+                               color: "#FFFFFF"; font.bold: true; font.pixelSize: 54; font.letterSpacing: 4 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("%1 of 16").arg(syncRoot.taps); color: syncRoot.cText; font.pixelSize: 28 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("A tap far off the beat is left out."); color: "#A8B4C0"; font.pixelSize: 18 }
                     }
                     MouseArea { id: padArea; anchors.fill: parent; onPressed: if (eng) eng.syncTap() }
                 }
@@ -171,17 +188,17 @@ Rectangle
                                 Text { anchors.centerIn: parent; text: !syncRoot.showOn ? qsTr("SHOW ON first - the light must run")
                                     : syncRoot.linked ? qsTr("BEAT") : qsTr("NO MUSIC - play a track")
                                        color: syncRoot.beatLit ? "#06182A" : syncRoot.cMute; font.bold: true; font.pixelSize: 20; font.letterSpacing: 2 } }
-                    Text { width: 568; wrapMode: Text.WordWrap; color: syncRoot.cMute; font.pixelSize: 16
-                           text: qsTr("Taps are measured against this - the beat the CDJs say. Only the strobes blink in round 2, for its 16 beats.") }
+                    Text { width: 568; wrapMode: Text.WordWrap; color: syncRoot.cMute; font.pixelSize: 17
+                           text: qsTr("Your taps are measured against this: the beat the CDJs send. Only the strobes blink in round 2, for its 16 beats.") }
                     SyncTile { width: 568; height: 64; text: qsTr("START AGAIN"); onTapped: if (eng) eng.syncRestart() }
                     Item { width: 1; height: 8 }
                     Label { text: qsTr("THE LIGHT IS MOVED") }
-                    Text { objectName: "syncNow"; text: syncRoot.offset === 0 ? qsTr("0 ms - as it always ran") : syncRoot.ms(syncRoot.offset)
+                    Text { objectName: "syncNow"; text: syncRoot.offset === 0 ? qsTr("0 ms (not moved)") : syncRoot.ms(syncRoot.offset)
                            color: syncRoot.offset === 0 ? syncRoot.cText : syncRoot.cGold; font.bold: true; font.pixelSize: 30 }
                     Row
                     {
                         spacing: 12
-                        SyncTile { objectName: "syncMinus"; width: 180; height: 64; text: qsTr("- 10 ms"); onTapped: if (eng) eng.syncNudge(-10) }
+                        SyncTile { objectName: "syncMinus"; width: 180; height: 64; text: qsTr("− 10 ms"); onTapped: if (eng) eng.syncNudge(-10) }
                         SyncTile { objectName: "syncPlus"; width: 180; height: 64; text: qsTr("+ 10 ms"); onTapped: if (eng) eng.syncNudge(10) }
                         SyncTile { objectName: "syncReset"; width: 184; height: 64; text: qsTr("RESET"); enabled: syncRoot.offset !== 0; onTapped: if (eng) eng.syncReset() }
                     }
@@ -199,8 +216,8 @@ Rectangle
                              : (syncRoot.result > 0 ? qsTr("The sound comes %1 ms after the light").arg(syncRoot.result)
                                                      : qsTr("The sound comes %1 ms before the light").arg(-syncRoot.result)) }
                 Text { x: 40; y: 128; color: syncRoot.spread <= 15 ? syncRoot.cGreen : syncRoot.cGold; font.pixelSize: 18
-                       text: syncRoot.spread <= 15 ? qsTr("your taps were even (± %1 ms) - this is a good measurement").arg(syncRoot.spread)
-                                                   : qsTr("your taps were uneven (± %1 ms) - START AGAIN for a better one").arg(syncRoot.spread) }
+                       text: syncRoot.spread <= 15 ? qsTr("Your taps were even (± %1 ms): this is a good measurement.").arg(syncRoot.spread)
+                                                   : qsTr("Your taps were uneven (± %1 ms): START AGAIN for a better one.").arg(syncRoot.spread) }
                 // a beat, drawn: where the light is, where the sound is
                 Item
                 {
@@ -213,7 +230,7 @@ Rectangle
                         model: [-100, -50, 0, 50, 100]
                         Item { x: parent.mid + modelData * parent.pxPerMs; y: 92
                                Rectangle { x: -1; width: 2; height: 16; color: "#3A3A44" }
-                               Text { anchors.horizontalCenter: parent.horizontalCenter; y: 22; text: (modelData > 0 ? "+" : "") + modelData + " ms"; color: syncRoot.cDim; font.pixelSize: 13 } }
+                               Text { anchors.horizontalCenter: parent.horizontalCenter; y: 22; text: (modelData > 0 ? "+" : "") + modelData + " ms"; color: syncRoot.cMute; font.pixelSize: 16 } }
                     }
                     Item { x: parent.mid; y: 10
                            Rectangle { x: -4; width: 8; height: 90; radius: 3; color: "#F2F2F6" }
@@ -249,9 +266,9 @@ Rectangle
                         qsTr("<b>Why two rounds</b> - most fingers tap a little before the beat. Both rounds carry the same habit, so the difference between them is the light against the sound."),
                         qsTr("<b>Where you stand counts</b> - sound travels about 3 ms a metre. Stand where the guests dance, not in the booth."),
                         qsTr("<b>What it moves</b> - every beat-timed change of the light (hits, strobes, steps), by up to ± 150 ms. 0 ms is how it runs today."),
-                        qsTr("<b>Live is fine</b> - SETUP > LAB > SYNC with the show on; the number is kept through a restart. - 10 / + 10 by hand, RESET = 0 ms.")
+                        qsTr("<b>Live is fine</b> - SHOW must be ON. The number is kept through a restart. − 10 / + 10 moves it by hand, RESET = 0 ms.")
                     ]
-                    Text { width: 1970; text: modelData; textFormat: Text.StyledText; color: syncRoot.cMute; font.pixelSize: 16; elide: Text.ElideRight }
+                    Text { width: 1970; text: modelData; textFormat: Text.StyledText; color: syncRoot.cMute; font.pixelSize: 17; elide: Text.ElideRight }
                 }
             }
         }

@@ -107,14 +107,36 @@ Rectangle
             {
                 visible: tile.sub !== ""
                 width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                text: tile.sub; color: tile.on ? "#2A2A30" : micRoot.cMute; font.pixelSize: 13
+                text: tile.sub; color: tile.on ? "#101014" : micRoot.cMute; font.pixelSize: 16
             }
         }
         MouseArea { id: tileArea; anchors.fill: parent; onClicked: tile.tapped() }
     }
     component Label: Text
     {
-        color: micRoot.cMute; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6
+        color: micRoot.cMute; font.bold: true; font.pixelSize: 15; font.letterSpacing: 1.6
+    }
+    component Note: Text { color: micRoot.cMute; font.pixelSize: 16 }       // the sentence beside a Label
+    // TRACK_APP_UI_R700: the top of a lab, as a page of SETTINGS - the way back, the name, and one sentence
+    component Head: Item
+    {
+        id: head
+        property string title: ""
+        property string what: ""
+        property string sub: ""
+        property string backName: ""
+        property bool canBack: true
+        property real taken: 160            // what the tiles at the right edge take
+        signal back()
+        x: 20; y: 16; width: 2008; height: 64
+        MicTile { objectName: head.backName; visible: head.canBack; y: 4; width: 120; height: 56; text: "‹ " + qsTr("LAB"); onTapped: head.back() }
+        Text { id: headTitle; x: head.canBack ? 146 : 2; y: 0; text: head.title; color: "#E6E6EA"; font.bold: true; font.pixelSize: 26; font.letterSpacing: 1.7 }
+        Text { x: headTitle.x + headTitle.width + 22; anchors.baseline: headTitle.baseline; text: head.what; color: micRoot.cText; font.pixelSize: 20 }
+        Text
+        {
+            x: headTitle.x; y: 37; width: head.width - x - head.taken; elide: Text.ElideRight
+            text: head.sub; color: micRoot.cMute; font.pixelSize: 17
+        }
     }
 
     // the mockup's 2048 x 1152 board, scaled to the page
@@ -129,27 +151,13 @@ Rectangle
         y: Math.round((micRoot.height - 1152 * ks) / 2)
 
         // ---------------- top bar ----------------
-        Item
+        Head
         {
-            x: 20; y: 16; width: parent.width - 40; height: 64
-            Rectangle
-            {
-                width: 210; height: 56; radius: 10; color: micRoot.cGold
-                Text { anchors.centerIn: parent; text: "MIC CHECK"; color: "#1A1205"; font.bold: true; font.pixelSize: 22; font.letterSpacing: 2 }
-            }
-            MicTile
-            {
-                objectName: "micBackToLab"
-                x: 226; width: 96; height: 40; anchors.verticalCenter: parent.verticalCenter
-                text: "‹ " + qsTr("LAB"); fontPx: 15
-                onTapped: if (eng) eng.micClose()
-            }
-            Column
-            {
-                x: 342; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text { text: qsTr("what the room sounds like to this PC"); color: micRoot.cText; font.pixelSize: 26 }
-                Text { text: qsTr("only listens  ·  the show keeps running  ·  nothing on the rig changes"); color: micRoot.cMute; font.pixelSize: 15 }
-            }
+            title: "MIC CHECK"
+            what: qsTr("what the room sounds like to this PC")
+            sub: qsTr("It only listens. The show keeps running and nothing on the rig changes.")
+            backName: "micBackToLab"
+            onBack: if (eng) eng.micClose()
             MicTile
             {
                 objectName: "micClose"
@@ -180,7 +188,8 @@ Rectangle
                 visible: micRoot.problem === ""
 
                 // ---- LEVEL
-                Label { x: 40; y: 58; text: qsTr("LEVEL") + "   " + micRoot.db(micRoot.level) + "   ·   " + qsTr("PEAK") + " " + micRoot.db(micRoot.peak) + "   ·   " + qsTr("only to set the mic up - nothing follows the loudness") }
+                Label { id: levelLabel; x: 40; y: 57; text: qsTr("LEVEL") + "  " + micRoot.db(micRoot.level) + "   ·   " + qsTr("PEAK") + "  " + micRoot.db(micRoot.peak) }
+                Note { x: 420; anchors.baseline: levelLabel.baseline; text: qsTr("Only for setting the mic up: nothing follows how loud it is.") }
                 Rectangle
                 {
                     id: meter
@@ -202,15 +211,15 @@ Rectangle
                     objectName: "micClipLamp"
                     x: 1100; y: 84; width: 180; height: 56; radius: 6
                     color: micRoot.clip ? micRoot.cRed : micRoot.cBtn
-                    Text { anchors.centerIn: parent; text: "CLIP"; color: micRoot.clip ? "#FFFFFF" : micRoot.cDim; font.bold: true; font.pixelSize: 18; font.letterSpacing: 2 }
+                    Text { anchors.centerIn: parent; text: "CLIP"; color: micRoot.clip ? "#FFFFFF" : micRoot.cMute; font.bold: true; font.pixelSize: 18; font.letterSpacing: 2 }
                 }
                 Text
                 {
                     x: 40; y: 150; width: 1240; elide: Text.ElideRight
-                    text: micRoot.clip ? qsTr("Too loud for the mic - turn its level down in Windows (Sound > the microphone > Input volume)")
+                    text: micRoot.clip ? qsTr("Too loud for the mic. Turn it down in Windows: Sound > the microphone > Input volume.")
                                        : (micRoot.level < 0.25 ? qsTr("Very quiet - is the music on, and is this the right input?")
-                                                               : qsTr("Good - the music is well inside the meter"))
-                    color: micRoot.clip ? micRoot.cRed : micRoot.cMute; font.pixelSize: 16
+                                                               : qsTr("Good: the music is well inside the meter."))
+                    color: micRoot.clip ? micRoot.cRed : micRoot.cMute; font.pixelSize: 17
                 }
 
                 // ---- the 16 bands
@@ -226,7 +235,7 @@ Rectangle
                         {
                             spacing: 8
                             Rectangle { width: 14; height: 14; radius: 3; color: micRoot.zoneTone[index]; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: modelData; color: micRoot.cMute; font.pixelSize: 13; font.bold: true }
+                            Text { text: modelData; color: micRoot.cMute; font.pixelSize: 15; font.bold: true }
                         }
                     }
                 }
@@ -254,8 +263,8 @@ Rectangle
                                 }
                                 Text
                                 {
-                                    anchors.top: parent.bottom; anchors.topMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
-                                    text: micRoot.bandHz(index); color: micRoot.cDim; font.pixelSize: 12
+                                    anchors.top: parent.bottom; anchors.topMargin: 5; anchors.horizontalCenter: parent.horizontalCenter
+                                    text: micRoot.bandHz(index); color: micRoot.cMute; font.pixelSize: 15
                                 }
                             }
                         }
@@ -263,7 +272,8 @@ Rectangle
                 }
 
                 // ---- the room against the track: what the next round would steer on
-                Label { x: 40; y: 548; text: qsTr("THE ROOM  vs  THE TRACK  ·  the shape of the sound, not its loudness  ·  the line = usual") }
+                Label { id: shapeLabel; x: 40; y: 546; text: qsTr("THE ROOM AGAINST THE TRACK") }
+                Note { x: shapeLabel.x + shapeLabel.width + 16; anchors.baseline: shapeLabel.baseline; text: qsTr("The shape of the sound, not how loud it is. The line in the middle = as usual.") }
                 Column
                 {
                     x: 40; y: 578; spacing: 12
@@ -293,10 +303,10 @@ Rectangle
                             Text
                             {
                                 x: 990; y: 8; width: 250
-                                text: micRoot.silent ? qsTr("the room is silent")
-                                      : (!parent.has ? qsTr("no track playing")
-                                      : (parent.t < 0.05 ? qsTr("the track is quiet here")
-                                      : qsTr("room / track  %1").arg((parent.r / parent.t).toFixed(2))))
+                                text: micRoot.silent ? qsTr("The room is silent.")
+                                      : (!parent.has ? qsTr("No track is playing.")
+                                      : (parent.t < 0.05 ? qsTr("The track is quiet here.")
+                                      : qsTr("%1 × the track").arg((parent.r / parent.t).toFixed(2))))
                                 color: micRoot.cText; font.pixelSize: 17
                             }
                         }
@@ -304,42 +314,42 @@ Rectangle
                 }
                 Row
                 {
-                    x: 150; y: 732; spacing: 26
-                    Row { spacing: 8; Rectangle { width: 26; height: 14; radius: 3; color: "#8C8C96"; anchors.verticalCenter: parent.verticalCenter } Text { text: qsTr("the room (mic)"); color: micRoot.cMute; font.pixelSize: 13 } }
-                    Row { spacing: 8; Rectangle { width: 26; height: 14; radius: 3; color: "transparent"; border.width: 2; border.color: "#F0F0F4"; anchors.verticalCenter: parent.verticalCenter } Text { text: qsTr("the track (BLT)"); color: micRoot.cMute; font.pixelSize: 13 } }
+                    x: 150; y: 728; spacing: 26
+                    Row { spacing: 8; Rectangle { width: 26; height: 14; radius: 3; color: "#8C8C96"; anchors.verticalCenter: parent.verticalCenter } Note { text: qsTr("the room (the microphone)") } }
+                    Row { spacing: 8; Rectangle { width: 26; height: 14; radius: 3; color: "transparent"; border.width: 2; border.color: "#F0F0F4"; anchors.verticalCenter: parent.verticalCenter } Note { text: qsTr("the track (from the CDJs)") } }
                 }
 
                 // ---- beats: the link's and what QLC+'s detector hears
-                Label { x: 40; y: 772; text: qsTr("BEAT") }
+                Label { x: 40; y: 774; text: qsTr("BEAT") }
                 Row
                 {
-                    x: 110; y: 764; spacing: 14
+                    x: 150; y: 764; spacing: 14
                     Rectangle
                     {
                         objectName: "micLinkBeat"
-                        width: 150; height: 34; radius: 6
+                        width: 150; height: 40; radius: 6
                         color: micRoot.linkLit ? micRoot.cBlue : micRoot.cBtn
-                        Text { anchors.centerIn: parent; text: qsTr("LINK"); color: micRoot.linkLit ? "#101014" : micRoot.cMute; font.bold: true; font.pixelSize: 14; font.letterSpacing: 1.4 }
+                        Text { anchors.centerIn: parent; text: qsTr("LINK"); color: micRoot.linkLit ? "#101014" : micRoot.cMute; font.bold: true; font.pixelSize: 16; font.letterSpacing: 1.4 }
                     }
                     Rectangle
                     {
                         objectName: "micBeat"
-                        width: 150; height: 34; radius: 6
+                        width: 150; height: 40; radius: 6
                         color: micRoot.micLit ? micRoot.cGreen : micRoot.cBtn
-                        Text { anchors.centerIn: parent; text: qsTr("MIC"); color: micRoot.micLit ? "#101014" : micRoot.cMute; font.bold: true; font.pixelSize: 14; font.letterSpacing: 1.4 }
+                        Text { anchors.centerIn: parent; text: qsTr("MIC"); color: micRoot.micLit ? "#101014" : micRoot.cMute; font.bold: true; font.pixelSize: 16; font.letterSpacing: 1.4 }
                     }
                     Rectangle
                     {
                         objectName: "micSilent"
-                        width: 150; height: 34; radius: 6
+                        width: 150; height: 40; radius: 6
                         color: micRoot.silent ? micRoot.cGold : micRoot.cBtn
-                        Text { anchors.centerIn: parent; text: qsTr("SILENT"); color: micRoot.silent ? "#101014" : micRoot.cMute; font.bold: true; font.pixelSize: 14; font.letterSpacing: 1.4 }
+                        Text { anchors.centerIn: parent; text: qsTr("SILENT"); color: micRoot.silent ? "#101014" : micRoot.cMute; font.bold: true; font.pixelSize: 16; font.letterSpacing: 1.4 }
                     }
                     Text
                     {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: micRoot.agree < 0 ? qsTr("the mic's beat against the link's - needs a track playing")
-                                                : qsTr("the mic hears %1 % of the link's beats").arg(micRoot.agree)
+                        text: micRoot.agree < 0 ? qsTr("Play a track to see how many of the link's beats the mic hears.")
+                                                : qsTr("The mic hears %1 % of the link's beats.").arg(micRoot.agree)
                         color: micRoot.cText; font.pixelSize: 17
                     }
                 }
@@ -358,8 +368,8 @@ Rectangle
                 objectName: "micDevice"
                 x: 20; y: 44; width: recCard.width - 40; height: 78
                 text: micRoot.device !== "" ? micRoot.device : qsTr("NO MICROPHONE")
-                sub: micRoot.devCount > 1 ? qsTr("%1 of %2  ·  tap = the next input").arg(micRoot.devIndex + 1).arg(micRoot.devCount)
-                                          : qsTr("the only input on this PC")
+                sub: micRoot.devCount > 1 ? qsTr("Input %1 of %2. Tap for the next one.").arg(micRoot.devIndex + 1).arg(micRoot.devCount)
+                                          : (micRoot.device !== "" ? qsTr("The only input on this PC.") : "")
                 fontPx: 17
                 enabled: micRoot.devCount > 1
                 onTapped: if (eng) eng.micNextDevice()
@@ -372,7 +382,7 @@ Rectangle
                 x: 20; y: 176; width: recCard.width - 40; height: 96
                 on: micRoot.recLeft > 0; tone: micRoot.cRed
                 text: micRoot.recLeft > 0 ? qsTr("RECORDING  ·  %1 s LEFT").arg(micRoot.recLeft) : "●  " + qsTr("RECORD 30 s")
-                sub: micRoot.recLeft > 0 ? qsTr("tap = stop and keep what is there") : qsTr("the meters + the track's curves, 10 times a second")
+                sub: micRoot.recLeft > 0 ? qsTr("Tap to stop and keep what is there.") : qsTr("The meters and the track's curves, 10 times a second.")
                 fontPx: 22
                 enabled: micRoot.problem === ""
                 onTapped: if (eng) eng.micRecord()
@@ -382,15 +392,20 @@ Rectangle
                 x: 20; y: 290; width: recCard.width - 40; height: 78
                 Column
                 {
-                    anchors.verticalCenter: parent.verticalCenter; width: parent.width - 190; spacing: 4
+                    x: 2; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 152; spacing: 2
                     Text { text: qsTr("EVERY SECTION TONIGHT"); color: micRoot.cText; font.bold: true; font.pixelSize: 16; font.letterSpacing: 1.2 }
-                    Text { width: parent.width; wrapMode: Text.WordWrap; text: qsTr("30 s the first time each section type plays in a track - drops, breaks, builds - up to 100 tonight, off again tomorrow"); color: micRoot.cMute; font.pixelSize: 13 }
+                    Note { width: parent.width; wrapMode: Text.WordWrap; text: qsTr("30 s the first time a track has a drop, a break or a build. Up to 100 tonight, off again tomorrow.") }
                 }
-                Row
+                // TRACK_APP_UI_R700: one switch, as in SETTINGS (it was an OFF and an ON tile); its name says what a tap does
+                Rectangle
                 {
-                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    MicTile { objectName: "micAutoOff"; width: 84; height: 56; text: qsTr("OFF"); on: !micRoot.auto; tone: "#B8B8C4"; onTapped: if (eng) eng.micSetAuto(false) }
-                    MicTile { objectName: "micAutoOn"; width: 84; height: 56; text: qsTr("ON"); on: micRoot.auto; tone: micRoot.cGreen; onTapped: if (eng) eng.micSetAuto(true) }
+                    objectName: micRoot.auto ? "micAutoOff" : "micAutoOn"
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    width: 132; height: 48; radius: 24
+                    color: micRoot.auto ? micRoot.cGreen : (autoArea.pressed ? "#2C2C33" : micRoot.cBtn)
+                    Text { anchors.centerIn: parent; text: micRoot.auto ? qsTr("ON") : qsTr("OFF"); color: micRoot.auto ? "#101014" : "#D6D6DC"; font.bold: true; font.pixelSize: 16; font.letterSpacing: 1 }
+                    Rectangle { width: 34; height: 34; radius: 17; y: 7; x: micRoot.auto ? parent.width - width - 7 : 7; color: micRoot.auto ? "#123012" : "#7E7E86" }
+                    MouseArea { id: autoArea; anchors.fill: parent; onClicked: if (eng) eng.micSetAuto(!micRoot.auto) }
                 }
             }
 
@@ -404,18 +419,18 @@ Rectangle
                     Rectangle
                     {
                         width: recCard.width - 40; height: 44; radius: 6; color: "#1B1B21"
-                        Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.at; color: micRoot.cText; font.bold: true; font.pixelSize: 15 }
-                        Text { x: 82; anchors.verticalCenter: parent.verticalCenter; text: modelData.section.toUpperCase(); color: micRoot.cGold; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.2 }
-                        Text { x: 172; width: parent.width - 240; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.title; color: micRoot.cMute; font.pixelSize: 15 }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.secs + " s"; color: micRoot.cDim; font.pixelSize: 14 }
+                        Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.at; color: micRoot.cText; font.bold: true; font.pixelSize: 16 }
+                        Text { x: 82; anchors.verticalCenter: parent.verticalCenter; text: modelData.section.toUpperCase(); color: "#B4B4BE"; font.bold: true; font.pixelSize: 15; font.letterSpacing: 1.2 }
+                        Text { x: 172; width: parent.width - 240; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.title; color: micRoot.cMute; font.pixelSize: 16 }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.secs + " s"; color: micRoot.cMute; font.pixelSize: 16 }
                     }
                 }
             }
             Text
             {
                 x: 20; y: 750; width: recCard.width - 40; wrapMode: Text.WordWrap
-                text: qsTr("Saved next to the tracklog (miccheck-<date>.csv) - SEND TO CLAUDE takes them along.")
-                color: micRoot.cDim; font.pixelSize: 14
+                text: qsTr("Saved beside the track log (miccheck-<date>.csv). SEND TO CLAUDE takes them along.")
+                color: micRoot.cMute; font.pixelSize: 16
             }
         }
 
@@ -435,7 +450,7 @@ Rectangle
                         qsTr("<b>Privacy</b> - Settings > Privacy & security > Microphone: \"Let desktop apps access your microphone\" on, or the meters stay flat."),
                         qsTr("<b>A laptop mic hears little below 100 Hz</b> - the kick's click and the bass's overtones are what it catches. A USB sound card on the mixer's booth or rec out is the clean way.")
                     ]
-                    Text { width: 1970; text: modelData; textFormat: Text.StyledText; color: micRoot.cMute; font.pixelSize: 16; elide: Text.ElideRight }
+                    Text { width: 1970; text: modelData; textFormat: Text.StyledText; color: micRoot.cMute; font.pixelSize: 17; elide: Text.ElideRight }
                 }
             }
         }

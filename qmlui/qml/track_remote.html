@@ -22,12 +22,14 @@ html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-sys
 button{font-family:inherit;cursor:pointer}
 #app{display:flex;flex-direction:column;height:100%;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .status{padding:10px 12px 8px;background:var(--card);border-bottom:1px solid #1E1E24;position:relative}
+/* TRACK_APP_UI_R700: as SETTINGS on the desk - blue = chosen, green = ON / AUTO, gold = held by hand, SURE? or something
+   that waits; nothing a finger needs under 40 px, no text under 11 px; what throws something away is last, under CAREFUL */
 .row{display:flex;align-items:center;gap:8px}
 .pill{min-width:84px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;letter-spacing:.08em;color:#141005;font-size:14px;padding:0 10px;background:var(--normal)}
 .pill.pinned{box-shadow:inset 0 0 0 3px #fff}
 .title{flex:1;min-width:0}
 .title .t{font-size:16px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word}
-.title .n{font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.title .n{font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 .dots{display:flex;gap:5px;flex:none}
 .dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.14);display:block}
 .dots i.on{background:var(--green)} .dots i.one{background:#fff}
@@ -36,16 +38,17 @@ button{font-family:inherit;cursor:pointer}
 .strip i.played{opacity:1}
 .strip .pos{position:absolute;top:0;bottom:0;width:2px;background:#fff}
 .row2{margin-top:8px;display:flex;gap:8px}
-.chip{height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;letter-spacing:.08em;padding:0 12px;border:0;color:var(--text);background:var(--btn)}
+.chip{height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;letter-spacing:.08em;padding:0 12px;border:0;color:var(--text);background:var(--btn)}
 .show{flex:1;background:#4A1E1E;color:#FFC8C8}
-.show.on{background:#3FBF3F;color:#0A2A0A}
-.show.sure,.last.sure{background:var(--gold);color:#1A1408;border:0}
-.link{color:var(--mute);font-weight:600;font-size:11px;letter-spacing:.04em;white-space:nowrap}
+.show.ready{background:#122814;color:#8CE696;box-shadow:inset 0 0 0 2px #59C36A}   /* as the desk's START SHOW */
+.show.on{background:#3FBF3F;color:#0A2A0A;box-shadow:none}
+.show.sure,.last.sure{background:var(--gold);color:#1A1408;border:0;box-shadow:none}
+.link{color:#B4B4BE;font-weight:600;font-size:13px;letter-spacing:.02em;white-space:nowrap}
 .link b{color:var(--dim)} .link b.ok{color:var(--green)}
 .chip.link.warn{background:#E03030;color:#fff} .chip.link.warn b{color:#fff}   /* TRACK_APP_PHONE_R556 */
-.last{flex:1.6;background:var(--btn);color:var(--gold);border:2px solid var(--gold);justify-content:flex-start;gap:8px;white-space:nowrap;text-align:left;display:none;overflow:hidden}
+.last{flex:1.9;min-width:0;background:var(--btn);color:var(--gold);border:2px solid var(--gold);justify-content:flex-start;gap:8px;white-space:nowrap;text-align:left;display:none;overflow:hidden}
 .last.on{background:var(--gold);color:#1A1408;border:0}
-.last small{display:block;font-weight:500;font-size:10px;letter-spacing:0;opacity:.85;overflow:hidden;text-overflow:ellipsis}
+.last small{display:block;font-weight:500;font-size:12px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
 .moon{width:14px;height:14px;border-radius:50%;box-shadow:inset -4px 2px 0 0 currentColor;flex:none}
 .offline{position:absolute;left:0;right:0;top:0;bottom:0;background:#2A1416;color:#FFB4B4;display:none;align-items:center;justify-content:center;font-weight:800;letter-spacing:.1em;font-size:13px;text-align:center;padding:0 16px}
 .offline.on{display:flex}
@@ -53,8 +56,8 @@ button{font-family:inherit;cursor:pointer}
 .nag{display:none;align-items:center;gap:8px;margin-top:8px;padding:8px 8px 8px 12px;border-radius:10px;background:#3C2E12;color:var(--gold)}
 .nag.on{display:flex}
 .nag div{flex:1;min-width:0}.nag b{display:block;font-size:13px;letter-spacing:.08em}
-.nag small{display:block;font-size:11px;color:#D9C38E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nag button{height:38px;border:0;border-radius:8px;padding:0 12px;font-weight:800;font-size:12px;letter-spacing:.08em}
+.nag small{display:block;font-size:12px;color:#D9C38E;line-height:1.25;margin-top:1px}
+.nag button{height:44px;border:0;border-radius:8px;padding:0 12px;font-weight:800;font-size:12px;letter-spacing:.08em}
 .nag .go{background:var(--gold);color:#1A1408}.nag .later{background:#2A2210;color:var(--gold)}
 .fader.low .name{color:var(--mute)!important}
 /* R468_RATE */
@@ -65,13 +68,15 @@ button{font-family:inherit;cursor:pointer}
 .b.thumb.off{opacity:.35}
 .aim{display:none;margin-top:8px;padding:10px;border-radius:10px;background:var(--card)}
 .aim.on{display:block}
-.aim .t{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--mute);margin:0 2px 8px}
-.aim .grid button{height:48px;border:0;border-radius:8px;font-weight:800;font-size:12px;letter-spacing:.06em;color:var(--text);background:var(--btn)}
+.aim .t{font-size:13px;font-weight:800;letter-spacing:.1em;color:var(--mute);margin:0 2px 8px}
+.aim .grid button{height:48px;border:0;border-radius:8px;font-weight:800;font-size:13px;letter-spacing:.04em;color:var(--text);background:var(--btn)}
 .aim.up .grid button:not(.x){box-shadow:inset 0 -4px 0 #4FA36B}.aim.down .grid button:not(.x){box-shadow:inset 0 -4px 0 #B05050}
 .aim .grid button.x{color:var(--mute)}
-.ratenote{font-size:11px;color:var(--mute);margin:6px 2px 0;min-height:14px}
+.ratenote{font-size:13px;color:#B4B4BE;margin:12px 2px 0 50px;height:18px;line-height:18px;overflow:hidden;white-space:nowrap}.ratenote+.lbl{margin-top:-17px}
 .pages{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:12px;-webkit-overflow-scrolling:touch}
-.lbl{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--mute);margin:14px 2px 7px}
+.lbl{font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--mute);margin:16px 2px 8px}
+.lbl span{font-weight:500;font-size:13px;letter-spacing:0;margin-left:6px}
+.head{margin:0 2px 12px}.head b{display:block;font-size:18px;letter-spacing:.06em}.head span{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:3px}
 .page>.lbl:first-child{margin-top:2px}
 .grid{display:grid;gap:8px}
 .g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}.g4{grid-template-columns:repeat(4,1fr)}
@@ -80,16 +85,18 @@ button{font-family:inherit;cursor:pointer}
 /* TRACK_APP_FLASHCOLOUR_R610 */
 .fpair{display:grid;grid-template-rows:1fr 1fr;gap:6px;height:118px}.fpair .b{height:auto}
 .fcol{position:relative;background:#24242A}.fcol .fbar{position:absolute;left:30%;right:30%;bottom:6px;height:3px;border-radius:2px}
-.b.sm{height:44px;font-size:12px}
+.b.sm{height:46px;font-size:13px}
+.b.red{background:#B03030;color:#fff}
+.w2{grid-column:span 2}.w3{grid-column:span 3}.w4{grid-column:span 4}
 .b.on{background:var(--green);color:#0A2A0A}
 .b.gold{background:var(--gold);color:#1A1408}
 .b.blue{background:var(--blue);color:#06182A}
 .b.white{background:#E9E9EE;color:#101010}
 .b.ring{box-shadow:inset 0 0 0 2px #E9E9EE}
-.b .sub{font-size:10px;font-weight:600;letter-spacing:.02em;margin-top:4px;opacity:.75}
+.b .sub{font-size:12px;font-weight:500;letter-spacing:0;margin-top:3px;opacity:.85}
 .b .bar{position:absolute;left:14%;right:14%;bottom:8px;height:3px;border-radius:2px}
-.chips{display:flex;gap:4px;margin-top:8px}
-.chips span{font-size:10px;font-weight:800;padding:5px 7px;border-radius:4px;background:#2C2C34;color:var(--mute)}
+.chips{display:flex;gap:5px;margin-top:8px}
+.chips span{font-size:12px;font-weight:800;letter-spacing:.02em;padding:7px 8px;border-radius:6px;background:#2C2C34;color:#B4B4BE}
 .chips span.on{background:var(--gold);color:#1A1408}
 .b.armed{background:var(--red);color:#280808}
 .b.armed .chips span{background:#7A2020;color:#F0C8C8}.b.armed .chips span.on{background:var(--gold);color:#1A1408}
@@ -97,8 +104,9 @@ button{font-family:inherit;cursor:pointer}
 .fader{height:58px;border-radius:10px;background:#0B0B0E;position:relative;overflow:hidden;border:1px solid #1E1E24;touch-action:none}   /* R476_TOUCH_NONE: the finger's - the page scrolls itself over it */
 .fader .fill{position:absolute;left:0;top:0;bottom:0;border-radius:9px 0 0 9px;background:#3A86C8}
 .fader .grip{position:absolute;top:6px;bottom:6px;width:10px;border-radius:3px;background:#D8E6F2;margin-left:-14px}
-.fader .name{position:absolute;left:14px;right:84px;top:0;bottom:0;display:flex;align-items:center;font-weight:800;font-size:12px;letter-spacing:.14em;white-space:nowrap;overflow:hidden}
-.fader .val{position:absolute;right:26px;top:0;bottom:0;display:flex;align-items:center;font-weight:800;font-size:14px}
+.fader .name{position:absolute;left:14px;right:84px;top:0;bottom:0;display:flex;align-items:center;font-weight:800;font-size:13px;letter-spacing:.1em;white-space:nowrap;overflow:hidden}
+/* TRACK_APP_UI_R700: the number on a dark plate of its own - the grip stood in the middle of it from 80 to 90 % */
+.fader .val{position:absolute;right:16px;top:50%;transform:translateY(-50%);padding:4px 8px;border-radius:7px;background:#141418;color:var(--text);font-weight:800;font-size:14px}
 /* R484_HZ_PHONE_CSS: where the elastic haze rests (70 %) - a thin line under the fill, no text, no box */
 .fader .rest{position:absolute;top:6px;bottom:6px;width:2px;margin-left:-1px;background:#3A3A42;pointer-events:none}
 .energy{height:84px}.energy .fill{background:var(--gold)}.energy .name{color:#1A1408}
@@ -107,74 +115,79 @@ button{font-family:inherit;cursor:pointer}
 .gpad{height:50px;border-radius:10px;background:var(--btn);border:0;color:var(--gold);display:flex;align-items:center;justify-content:center;touch-action:none;padding:0}
 .gpad svg{width:22px;height:22px}.gpad.held{background:#F2F2F6;color:#101010}
 .grp.off .gpad{opacity:.35}
-.grp .fill{background:#3A3A42}.grp .grip{background:#B0B0B8}
-.grp .fader.light .name,.grp .fader.light .val{color:#14141A}.grp .fader.light .grip{background:#14141A}
+.grp .fill{background:#3A3A42}.grp .grip{background:#7C7C86}
+.grp .fader.light .name{color:#14141A}.grp .fader.light .grip{background:#14141A}
 /* R472_PHONE_INK: dark text only where the room's colour is under it */
-.grp .fader.light.lnm .name{color:var(--text)}.grp .fader.light.lval .val{color:var(--text)}
+.grp .fader.light.lnm .name{color:var(--text)}
 .grp.next:before{content:"";position:absolute;left:-8px;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--red)}
 .grp .name{flex-direction:column;align-items:flex-start;justify-content:center;gap:3px}
 .grp .nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.grp .sub{display:flex;gap:6px;font-size:10px;letter-spacing:.08em}.grp .sub:empty{display:none}
+.grp .sub{display:flex;gap:6px;font-size:11px;letter-spacing:.04em}.grp .sub:empty{display:none}
 .grp .sub b{padding:1px 5px;border-radius:4px;background:#141418;color:#F05050}.grp .sub i{font-style:normal;padding:1px 5px;border-radius:4px;background:#141418;color:var(--blue)}
 .grp .fader{height:50px}
-.grp .name{letter-spacing:.06em;font-size:11px;right:70px}
+.grp .name{letter-spacing:.04em;font-size:13px;right:78px}
 .tog{height:50px;border-radius:10px;background:var(--btn);display:flex;align-items:center;justify-content:center;border:0}
-.tog i{width:34px;height:20px;border-radius:10px;background:#3A3A44;position:relative;display:block}
-.tog i:after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#9A9AA4}
-.tog.on i{background:var(--green)} .tog.on i:after{left:17px;background:#fff}
-.grp.off .fill{background:#33333B} .grp.off .name,.grp.off .val{color:var(--dim)}
+.tog i{width:42px;height:24px;border-radius:12px;background:#3A3A44;position:relative;display:block}
+.tog i:after{content:"";position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:#9A9AA4}
+.tog.on i{background:var(--green)} .tog.on i:after{left:22px;background:#123012}
+.grp.off .fill{background:#26262C} .grp.off .grip{background:#4A4A54} .grp.off .name,.grp.off .val{color:var(--mute)}
 .switchonly .fill{display:none}.switchonly .grip{display:none}
 .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-top:1px solid #1E1E24}   /* TRACK_APP_UI_R560: 3 or 4 */
-.chip.link.dwarn{background:#D6962A;color:#140C02;font-size:10px;line-height:1.15;letter-spacing:.04em;white-space:normal;text-align:center} .chip.link.dwarn b{display:none}
+.chip.link.dwarn{background:#D6962A;color:#140C02;font-size:11px;line-height:1.15;letter-spacing:.04em;white-space:normal;text-align:center} .chip.link.dwarn b{display:none}
 .b.dark{opacity:.38}
-.nxt{display:flex;align-items:center;gap:8px;margin:10px 2px 0;font-size:12px;color:var(--mute);min-height:18px}
-.nxt b{font-size:10px;letter-spacing:.12em;color:var(--dim)}
-.nxt .d{font-weight:800;font-size:11px;letter-spacing:.08em;color:#CFCFD6}
-.nxt .s{font-weight:800;font-size:10px;letter-spacing:.08em;padding:2px 8px;border-radius:9px;border:1px solid}
-.nxt .s.ready{color:#8CE696;background:#16301A;border-color:#3E6B44}
-.nxt .s.analysing{color:#E8B85A;background:#33270F;border-color:#7A5E25}
-.nxt .s.failed{color:#F07A7A;background:#3A1616;border-color:#7A3333}
+.nxt{display:flex;align-items:center;gap:8px;margin:9px 2px 0;font-size:13px;color:#B4B4BE;min-height:18px}
+.nxt b{font-size:12px;letter-spacing:.1em;color:var(--mute)}
+.nxt .d{font-weight:800;font-size:12px;letter-spacing:.08em;color:#CFCFD6}
+.nxt .s{font-weight:800;font-size:11px;letter-spacing:.06em;padding:3px 8px;border-radius:9px}
+.nxt .s.ready{color:#8CE696;background:#16301A}
+.nxt .s.analysing{color:#E8B85A;background:#33270F}
+.nxt .s.failed{color:#F07A7A;background:#3A1616}
 .nxt .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.aniname{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px;background:#1C1C21;min-height:52px;padding:4px 6px;text-align:center}
-.aniname b{font-size:12px;letter-spacing:.04em;color:#E6E6EA;line-height:1.15}
-.aniname small{font-size:9px;font-weight:700;letter-spacing:.08em;color:#8A8A94;margin-top:2px}
+.aniname{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;background:var(--btn);min-height:56px;padding:4px 6px;text-align:center}
+.aniname b{font-size:13px;letter-spacing:.04em;color:#E6E6EA;line-height:1.15}
+.aniname small{font-size:12px;font-weight:500;color:var(--mute);margin-top:2px}
 .aniname.mine{background:var(--gold,#E3B44F)} .aniname.mine b{color:#1A1205} .aniname.mine small{color:#3A2A08}
-.aniname.waits{box-shadow:inset 0 0 0 2px var(--gold)} .aniname.waits small{color:var(--gold)}
+.aniname.waits{background:#3C2E12} .aniname.waits small{color:var(--gold)}
 #roomc{width:100%;display:block;border-radius:12px;background:#0E0E11}
-.rrow{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;color:#A8A8B2}
-.rrow:nth-child(even){background:#141418} .rrow.on{background:#2E3A52;color:#fff}
-.rrow b{width:34px;color:#E6E6EA;font-size:13px} .rrow span{flex:1} .rrow i{width:56px;height:7px;border-radius:4px;background:#24242C;overflow:hidden} .rrow i u{display:block;height:100%}
-.rleg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 2px 0;font-size:11px;font-weight:700;color:var(--mute)}
+.rrow{display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 12px;border-radius:8px;font-size:13px;font-weight:600;color:#B4B4BE;background:var(--btn);margin-bottom:4px}
+.rrow:nth-child(even){background:#1A1A20} .rrow.on{background:#2E3A52;color:#fff}
+.rrow b{width:34px;color:#E6E6EA;font-size:14px} .rrow span{flex:1} .rrow i{width:56px;height:7px;border-radius:4px;background:#24242C;overflow:hidden} .rrow i u{display:block;height:100%}
+.rleg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 2px 0;font-size:12px;font-weight:600;color:var(--mute)}
 .rleg i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#5E5E68;margin-right:6px;vertical-align:-1px}
-.tabs button{height:56px;background:none;border:0;color:var(--mute);font-weight:800;font-size:12px;letter-spacing:.14em}
-.tabs button.on{color:var(--text);box-shadow:inset 0 3px 0 var(--gold)}
+.tabs button{height:56px;background:none;border:0;color:#A0A0AA;font-weight:800;font-size:13px;letter-spacing:.08em}
+.tabs button.on{color:var(--blue);box-shadow:inset 0 3px 0 var(--blue)}
 .page{display:none}.page.on{display:block}
-.note{font-size:11px;color:var(--dim);margin:10px 2px 0;line-height:1.4}
+.note{font-size:13px;color:var(--mute);margin:10px 2px 0;line-height:1.45}
 /* R473_PHONE_APP: on the home screen iOS blurs the strip under the clock - the track line sits clear of it */
 @media (display-mode: standalone){#app{padding-top:calc(env(safe-area-inset-top) + 16px)}}
 html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 /* R474_UPDATE: QLC+ at the bottom of RIG - gold only when a new build is ready */
 .upd{margin-top:2px;padding:12px;border-radius:10px;background:var(--card);display:flex;align-items:center;gap:10px}
 .upd div{flex:1;min-width:0}.upd b{display:block;font-size:13px;letter-spacing:.08em}
-.upd small{display:block;font-size:11px;color:var(--mute);margin-top:3px;line-height:1.35}.upd small.gold{color:var(--gold)}
-.upd button{height:44px;border-radius:8px;padding:0 14px;font-weight:800;font-size:12px;letter-spacing:.08em;background:var(--btn);color:var(--text);border:2px solid var(--edge);flex:none}
-.upd button.new{color:var(--gold);border-color:var(--gold)}
-.upd button.sure{background:var(--gold);color:#1A1408;border-color:var(--gold)}
+.upd small{display:block;font-size:13px;color:var(--mute);margin-top:3px;line-height:1.35}.upd small.gold{color:var(--gold)}
+.upd button{height:44px;border-radius:8px;padding:0 14px;font-weight:800;font-size:13px;letter-spacing:.06em;background:var(--btn);color:var(--text);border:0;flex:none}
+.upd button.new{background:#3C2E12;color:var(--gold)}
+.upd button.sure{background:var(--gold);color:#1A1408}
 .upd button.off{opacity:.4}
-/* TRACK_APP_CACHE_PHONE_R572: the desk's CACHE - newest first, a gold line per day, two taps to forget */
-.cinfo{font-size:12px;color:var(--mute);margin:0 2px 8px;line-height:1.35}.cinfo b{color:var(--text)}
-.ctop{display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-bottom:6px}
-.ctop .b.red{color:#F09090}.b.sure,.cf.sure{background:#E36B6B;color:#280808}
-.cday{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--gold);margin:12px 4px 6px}
-.crow{display:flex;align-items:center;gap:8px;padding:7px 6px 7px 10px;border-radius:8px;background:var(--btn);margin-bottom:4px}
+/* TRACK_APP_CACHE_PHONE_R572: the desk's CACHE - newest first, a line per day, two taps to forget */
+.ctop{margin-bottom:6px}.ctop .b{width:100%}
+.b.sure,.cf.sure{background:var(--gold);color:#1A1408}
+.cday{font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--mute);margin:16px 2px 8px}
+.crow{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-radius:10px;background:var(--btn);margin-bottom:6px}
 .crow.now{box-shadow:inset 3px 0 0 var(--green)}
-.crow .tx{flex:1;min-width:0}.crow .nm{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.crow .meta{font-size:11px;color:var(--mute);margin-top:2px}
-.ctag{font-size:10px;font-weight:800;letter-spacing:.06em;padding:4px 8px;border-radius:11px;background:#2C2C34;color:#AAAAAA;flex:none}
-.ctag.man{background:var(--gold);color:#101010}
-.cf{width:70px;height:36px;border-radius:8px;border:0;background:#2A2A32;color:var(--text);font-weight:800;font-size:11px;letter-spacing:.06em;flex:none}
-.cempty{margin:40px 10px;text-align:center;color:var(--mute);font-size:13px;line-height:1.5}.cempty b{display:block;color:#F07A7A;letter-spacing:.1em;font-size:12px;margin-bottom:6px}
+.crow .tx{flex:1;min-width:0}.crow .nm{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .meta{font-size:12px;color:var(--mute);margin-top:2px}
+.ctag{font-size:11px;font-weight:800;letter-spacing:.04em;padding:4px 8px;border-radius:11px;background:#2C2C34;color:#AAAAAA;flex:none}
+.ctag.man{background:var(--blue);color:#101010}
+.cf{width:76px;height:44px;border-radius:8px;border:0;background:#33333C;color:var(--text);font-weight:800;font-size:12px;letter-spacing:.04em;flex:none}
+.cempty{margin:40px 10px;text-align:center;color:var(--mute);font-size:13px;line-height:1.5}.cempty b{display:block;color:#F07A7A;letter-spacing:.1em;font-size:13px;margin-bottom:6px}
+.care{padding:12px;border-radius:10px;background:var(--card);font-size:13px;color:var(--mute);line-height:1.4}.care .b{width:100%;margin-top:10px;background:#33333C}.care .b.sure{background:var(--gold)}
 .tabs button .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-left:6px;vertical-align:2px}
+/* TRACK_APP_UI_R700: the phone on its side - the track and the buttons side by side, the page gets the height */
+@media (orientation:landscape) and (max-height:500px){
+.status{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:6px 12px;align-items:center;padding:8px 12px}
+.status .row{grid-column:1;grid-row:1}.row2{grid-column:2;grid-row:1;margin:0}.strip{grid-column:1;margin:0}.nxt{grid-column:2;margin:0 2px}.nag{grid-column:1/-1;margin:0}
+.title .t{-webkit-line-clamp:1}.tabs button{height:44px}.pages{padding:10px 12px}}
 </style>
 </head>
 <body>
@@ -192,16 +205,15 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
       <button class="chip last" id="last"><span class="moon"></span><span><span id="lasttitle">LAST TRACK</span><small id="lastsub"></small></span></button>
       <div class="chip link" id="link"><b>●</b>&nbsp; <span>—</span></div>
     </div>
-    <div class="nag" id="hazenag"><div><b id="hazenagt">HAZE 0</b><small>lasers and beams need haze to show</small></div><button class="go" id="hazego">HAZE</button><button class="later" id="hazelater">LATER</button></div>
+    <div class="nag" id="hazenag"><div><b id="hazenagt">HAZE 0</b><small>Lasers and beams need haze.</small></div><button class="go" id="hazego">HAZE</button><button class="later" id="hazelater">LATER</button></div>
     <div class="offline on" id="offline">NO CONNECTION TO QLC+ - TRYING AGAIN ...</div>
   </div>
 
   <div class="pages">
     <div class="page on" id="p-live">
-      <div class="lbl">ENERGY</div>
-      <div class="fader energy" data-f="energy"><div class="fill"></div><div class="grip"></div><div class="name">ENERGY</div><div class="val"></div></div>
+            <div class="fader energy" data-f="energy"><div class="fill"></div><div class="grip"></div><div class="name">ENERGY</div><div class="val"></div></div>
       <div class="grid g2" style="margin-top:8px">
-        <button class="b sm" data-c="energyAuto">AUTO<span class="sub">ENERGY by clock</span></button>
+        <button class="b sm" data-c="energyAuto">AUTO<span class="sub">ENERGY by the clock</span></button>
         <button class="b sm" data-c="calm" id="calm">CALM</button>
       </div>
       <div class="lbl">LOOK</div>
@@ -211,16 +223,16 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
       </div>
       <!-- R468_RATE: the look right now - a tap rates it all, a hold picks one group -->
       <div class="grid g2" style="margin-top:8px" id="rateRow">
-        <button class="b thumb up" id="rateUp"><svg viewBox="0 0 26 26"><path fill="currentColor" d="M3 12h8v12H3zM12 24V13l4-10c3-2 3 2 3 2l-2 6h6c2 0 2 3 1 3l-2 8c-1 2-3 2-3 2z"/></svg><span>GOOD<span class="sub" style="display:block">hold = one group</span></span></button>
-        <button class="b thumb down" id="rateDown"><span style="display:flex;transform:rotate(180deg)"><svg viewBox="0 0 26 26"><path fill="currentColor" d="M3 12h8v12H3zM12 24V13l4-10c3-2 3 2 3 2l-2 6h6c2 0 2 3 1 3l-2 8c-1 2-3 2-3 2z"/></svg></span><span>BAD<span class="sub" style="display:block">hold = one group</span></span></button>
+        <button class="b thumb up" id="rateUp"><svg viewBox="0 0 26 26"><path fill="currentColor" d="M3 12h8v12H3zM12 24V13l4-10c3-2 3 2 3 2l-2 6h6c2 0 2 3 1 3l-2 8c-1 2-3 2-3 2z"/></svg><span>GOOD<span class="sub" style="display:block">hold for one group</span></span></button>
+        <button class="b thumb down" id="rateDown"><span style="display:flex;transform:rotate(180deg)"><svg viewBox="0 0 26 26"><path fill="currentColor" d="M3 12h8v12H3zM12 24V13l4-10c3-2 3 2 3 2l-2 6h6c2 0 2 3 1 3l-2 8c-1 2-3 2-3 2z"/></svg></span><span>BAD<span class="sub" style="display:block">hold for one group</span></span></button>
       </div>
       <div class="aim" id="aim"><div class="t" id="aimT">WHICH GROUP?</div><div class="grid g2" id="aimGrid"></div></div>
       <div class="ratenote" id="rateNote"></div>
       <div class="lbl">LIVE</div>
       <div class="grid g2">
-        <button class="b tall" id="stutter">STUTTER<span class="sub">hold · tap locks</span>
+        <button class="b tall" id="stutter">STUTTER<span class="sub">hold, or tap to lock</span>
           <div class="chips" id="rates"><span data-r="1">1/4</span><span data-r="2">1/8</span><span data-r="3">1/16</span></div></button>
-        <button class="b tall" id="blackout">BLACKOUT<span class="sub">hold · slide off locks</span></button>
+        <button class="b tall" id="blackout">BLACKOUT<span class="sub">hold, or slide off to lock</span></button>
         <button class="b tall" id="hit"><span id="hittitle">DROP HIT</span><span class="sub" id="hitsub">arms the next drop</span>
           <div class="chips" id="kinds"><span data-k="1">FLSH</span><span data-k="2">STRB</span><span data-k="3">DARK</span></div></button>
         <!-- TRACK_APP_FLASHCOLOUR_R610 (mockup approved 11-14): FLASH WHITE over FLASH COLOUR in the one cell -->
@@ -255,33 +267,34 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
     </div>
 
     <div class="page" id="p-room"><!-- TRACK_APP_UI_R560 -->
-      <div class="lbl">ROOM <span style="font-weight:600;letter-spacing:.02em;color:var(--dim)">· as the drawing, the DJ at the bottom</span></div>
+      <div class="head"><b>ROOM</b><span>As the drawing, with the DJ at the bottom. Tap a lamp or a row to find it.</span></div>
       <canvas id="roomc"></canvas>
       <div class="rleg"><span><i></i>WASH</span><span><i style="border-radius:2px"></i>STROBE</span><span><i style="width:22px;height:6px;border-radius:3px"></i>LASER BAR</span><span><i style="border-radius:1px;transform:rotate(45deg);width:8px;height:8px"></i>ANIMATION LASER</span><span><i style="width:7px;height:7px"></i>MINI 4 EYES</span><span><i style="background:none;border:2px solid #8A8A94;width:8px;height:8px"></i>BALL</span></div>
-      <div class="note">Each lamp with its DMX address, lit as QLC+ lights it now - dark is off. Tap a lamp or an address to find it. AL1 = 203 down left by the DJ, AL2 = 219 up right at the back.</div><!-- TRACK_APP_ROOM_R564 -->
-      <div class="lbl">DMX</div>
+      <div class="note">Each lamp shines as it does now, and dark is off. The number is its DMX address. AL1 = 203, down left by the DJ. AL2 = 219, up right at the back.</div><!-- TRACK_APP_ROOM_R564 -->
+      <div class="lbl">DMX ADDRESSES</div>
       <div id="roomlist"></div><!-- TRACK_APP_ROOM_R563 -->
     </div>
 
     <div class="page" id="p-cache"><!-- TRACK_APP_CACHE_PHONE_R572 -->
-      <div class="lbl">CACHE</div>
-      <div class="cinfo" id="cinfo"></div>
-      <div class="ctop" id="ctop"><button class="b sm" id="crefresh">REFRESH</button><button class="b sm red" id="cforgetall">FORGET ALL AUTOMATIC</button></div>
+      <div class="head"><b>CACHE</b><span id="cinfo"></span></div>
+      <div class="ctop" id="ctop"><button class="b sm" id="crefresh">REFRESH</button></div>
       <div id="clist"></div>
+      <div id="ccare"><div class="lbl">CAREFUL<span>two taps</span></div>
+        <div class="care">Every automatic analysis is thrown away. MANUAL ones stay.<button class="b sm" id="cforgetall">FORGET ALL AUTOMATIC</button></div></div>
     </div>
 
     <div class="page" id="p-rig">
       <div class="lbl">MASTER</div>
       <div class="fader" data-f="master" style="--c:#4FA3E3"><div class="fill" style="background:#4FA3E3"></div><div class="grip"></div><div class="name" style="color:#06182A">MASTER DIMMER</div><div class="val"></div></div>
-      <div class="lbl">GROUPS <span style="font-weight:600;letter-spacing:.02em;color:var(--dim)">· lit = on stage · hold ⚡ = flash</span></div>
+      <div class="lbl">GROUPS<span>Lit = on stage. Hold ⚡ to flash one.</span></div>
       <div id="groups"></div>
       <div class="lbl">HAZE MACHINE</div>
       <div class="fader" data-f="haze" data-rest="70" style="margin-bottom:8px"><!-- R484_HZ_PHONE_ZONE --><div class="rest" style="left:70%"></div><div class="fill" style="background:#8C8C96"></div><div class="grip"></div><div class="name" style="color:#141418">HAZE</div><div class="val"></div></div>
-      <div class="grid g2" style="margin-bottom:8px"><button class="b sm" data-c="hazeAuto">AUTO<span class="sub">HAZE + FAN by clock</span></button></div><!-- R484_HZ_PHONE_AUTO_BTN -->
+      <div class="grid" style="margin-bottom:8px"><button class="b sm" data-c="hazeAuto">AUTO<span class="sub">HAZE and FAN by the clock</span></button></div><!-- R484_HZ_PHONE_AUTO_BTN -->
       <div class="fader" data-f="fan"><div class="fill" style="background:#6A8496"></div><div class="grip"></div><div class="name" style="color:#141418">FAN SPEED</div><div class="val"></div></div>
       <div class="lbl" id="updL">QLC+</div><!-- TRACK_APP_PHONE_R549 -->
       <div class="upd" id="upd"><div><b id="updT">QLC+</b><small id="updS"></small></div><button id="updB">UPDATE</button></div>
-      <div class="note" id="deskNote">The same controls as the desk - the last touch wins. A held button lets go by itself if the phone loses the Wi-Fi.<span id="glDot" style="display:none;margin-left:6px;width:7px;height:7px;border-radius:50%;background:#e0a43b;vertical-align:middle"></span></div>
+      <div class="note" id="deskNote">The same controls as the desk: the last touch wins. A held button lets go by itself if the phone loses the Wi-Fi.<span id="glDot" style="display:none;margin-left:6px;width:7px;height:7px;border-radius:50%;background:#e0a43b;vertical-align:middle"></span></div>
     </div>
   </div>
 
@@ -297,7 +310,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 "use strict";
 const $ = id => document.getElementById(id);
 const SECTION_COL = {drop:'#E23B3B',build:'#E0921A',break:'#2F7FD0',intro:'#5FB37A',outro:'#8C6BB1',drive:'#C2566E',normal:'#9AA0A6'};
-const COLOUR = {red:['#E23B3B','#280808'],orange:['#E8822A','#F09A50'],yellow:['#E8D23A','#F0E070'],green:['#2EC04A','#4FD66A'],cyan:['#23C4D8','#45D6E8'],
+const COLOUR = {red:['#E23B3B','#F07A7A'],orange:['#E8822A','#F09A50'],yellow:['#E8D23A','#F0E070'],green:['#2EC04A','#4FD66A'],cyan:['#23C4D8','#45D6E8'],
   blue:['#3355EE','#7FB2FF'],purple:['#8A4BE0','#B58AF0'],magenta:['#D040D0','#E56FE5'],pink:['#E0609A','#F08CB8'],white:['#E9E9EE','#E9E9EE'],uv:['#6A3AD0','#9D7AF0']};
 let S = null, ws = null, mockOn = false;
 let warnWhat = '', warnSince = 0;        // TRACK_APP_PHONE_R556
@@ -678,7 +691,7 @@ function drawRoom(room, roomColour) {
   g.beginPath(); g.roundRect(ox, oy, rw, rh, 6); g.fillStyle = '#16171B'; g.fill(); g.strokeStyle = '#4A4A54'; g.lineWidth = 2; g.stroke();
   if (S2.shelf) { box(S2.shelf, '#24262B', '#3A3C44');
     g.save(); g.translate(px((S2.shelf[0] + S2.shelf[1]) / 2), py((S2.shelf[2] + S2.shelf[3]) / 2)); g.rotate(-Math.PI / 2);
-    g.fillStyle = '#5E606A'; g.font = '700 9px system-ui'; g.textAlign = 'center'; g.fillText('WINE SHELF', 0, 3); g.restore(); }
+    g.fillStyle = '#8C8C96'; g.font = '700 11px system-ui'; g.textAlign = 'center'; g.fillText('WINE SHELF', 0, 3); g.restore(); }
   (S2.pillars || []).forEach(b => box(b, '#0A0A0C', '#33343A'));
   const dj = S2.dj || [0.236, 0.771, 0, 0.067];
   g.beginPath(); g.ellipse(px((dj[0] + dj[1]) / 2), py(0), (dj[1] - dj[0]) * rw / 2, Math.max(14, (dj[3] - dj[2]) * rh), 0, Math.PI, 2 * Math.PI);
@@ -728,11 +741,11 @@ function drawRoom(room, roomColour) {
     g.globalAlpha = 1;
     if (picked) { g.beginPath(); g.arc(X, Y, k === 'bar' ? bh / 2 + 6 * K : (k === 'strobe' ? 20 : 15) * K, 0, Math.PI * 2); g.strokeStyle = '#FFFFFF'; g.lineWidth = 2.5; g.stroke(); }
     if (dmx) {
-      g.font = (picked || on ? '800 ' : '600 ') + Math.round(9 * KT) + 'px system-ui'; g.fillStyle = picked ? '#FFFFFF' : (on ? '#C8C8D0' : '#7A7A84');
+      g.font = (picked || on ? '800 ' : '600 ') + Math.round(11 * KT) + 'px system-ui'; g.fillStyle = picked ? '#FFFFFF' : (on ? '#D6D6DC' : '#8C8C96');   // TRACK_APP_UI_R700: was 9
       const left = x > 0.80; g.textAlign = left ? 'right' : 'left';
-      const tw = g.measureText(String(dmx)).width, [side, lx] = roomSide(L, tw, 9 * KT);   // TRACK_APP_ROOM_R566
+      const tw = g.measureText(String(dmx)).width, [side, lx] = roomSide(L, tw, 11 * KT);   // TRACK_APP_ROOM_R566
       g.textAlign = 'left';
-      g.fillText(String(dmx), lx, side === 2 ? Y + roomSize(L)[1] / 2 + 10 * KT : Y + 3 * KT);
+      g.fillText(String(dmx), lx, side === 2 ? Y + roomSize(L)[1] / 2 + 11 * KT : Y + 4 * KT);
     }
   });
   cv.onclick = (ev) => {
@@ -777,6 +790,7 @@ function roomList(room, roomColour) {
 }
 let groupKeys = '', sectionsBuilt = false, colourKeys = '', lastStageSeen;
 
+const isTrack = () => !!(S && S.upd && S.upd.app === 'TRACK');
 function render() {
   if (!S) return;
   const mk = sorted(S.markers), beat = S.beat, n = S.beats;
@@ -786,11 +800,11 @@ function render() {
   pill.textContent = n > 0 ? state.toUpperCase() : '—';
   pill.style.background = n > 0 ? (SECTION_COL[state] || SECTION_COL.normal) : '#2A2A30';
   cls(pill, 'pinned', S.override);
-  $('title').textContent = n > 0 ? (S.title || '—') : (S.connected ? 'Waiting for a track' : 'Beat Link Trigger is not connected');
+  $('title').textContent = n > 0 ? (S.title || '—') : (S.connected ? 'Waiting for a track' : isTrack() ? 'TRACK\'s CDJ reader is not running' : 'Beat Link Trigger is not connected');
   const nx = mk.find(m => m.b > beat);
   const nEl = $('next');
   if (n > 0 && nx) { const bars = Math.ceil((nx.b - beat) / 4); nEl.textContent = nx.t.toUpperCase() + ' in ' + bars + (bars === 1 ? ' bar' : ' bars'); nEl.style.color = SECTION_COL[nx.t] || SECTION_COL.normal; }
-  else { nEl.textContent = n > 0 ? 'No further points' : ''; nEl.style.color = 'var(--dim)'; }
+  else { nEl.textContent = n > 0 ? 'No further points' : ''; nEl.style.color = ''; }
   {   // TRACK_APP_UI_R561: NEXT TRACK - its deck and whether the lights have it yet
     const N = S.nexttrack, el = $('nxt');
     if (el) {
@@ -823,7 +837,7 @@ function render() {
   // SHOW / LAST TRACK / the tempo
   const show = $('show');
   if (sure.show && sureCmd.show !== (S.show ? 'show|0' : 'show|1')) { clearTimeout(sure.show); sure.show = 0; }   // TRACK_APP_FIX_R570
-  show.className = 'chip show' + (S.show ? ' on' : '') + (sure.show ? ' sure' : '');
+  show.className = 'chip show' + (S.show ? ' on' : isTrack() ? ' ready' : '') + (sure.show ? ' sure' : '');
   show.textContent = sure.show ? 'SURE?' : (S.show ? 'SHOW ON' : 'START SHOW');
   // R468_RATE: nothing to rate without a track
   $('rateUp').classList.toggle('off', !(S.beats > 0)); $('rateDown').classList.toggle('off', !(S.beats > 0));
@@ -849,7 +863,7 @@ function render() {
   last.className = 'chip last' + (L.stage > 0 ? ' on' : '') + (sure.last ? ' sure' : '');
   $('lasttitle').textContent = sure.last ? 'SURE?' : 'LAST TRACK';
   let sub;
-  if (sure.last) sub = L.stage > 0 ? 'tap again to undo it' : 'tap again - this track ends the night';
+  if (sure.last) sub = L.stage > 0 ? 'tap again to undo it' : 'tap again: it ends the night';
   else if (L.stage === 1 || L.stage === 2) sub = 'ends with the track' + (L.left >= 0 ? ' · ' + mmss(L.left) : '');
   else if (L.stage === 3) sub = 'white light · dark in ' + mmss(Math.max(0, L.left));
   else if (L.stage === 4) sub = 'dark · tap to undo';
@@ -889,11 +903,11 @@ function render() {
   document.querySelectorAll('.fader[data-f]').forEach(el => { if (!(busy[el.dataset.f] > Date.now())) drawFader(el, faderValue(el)); });
   cls(document.querySelector('[data-c="energyAuto"]'), 'on', S.roomAuto);
   cls(document.querySelector('[data-c="hazeAuto"]'), 'on', S.hazeAuto === true);   // R484_HZ_PHONE_AUTO_DRAW
-  const calm = $('calm'); cls(calm, 'on', S.calm > 0); calm.firstChild.textContent = 'CALM';
+  const calm = $('calm'); cls(calm, 'blue', S.calm > 0); calm.firstChild.textContent = S.calm > 0 ? 'CALM ' + S.calm : 'CALM';   // TRACK_APP_UI_R700: blue with the bars left, as the desk
   cls($('holdb'), 'gold', S.hold);
   cls($('stutter'), 'gold', S.stutter);
   [...$('rates').children].forEach(c => cls(c, 'on', +c.dataset.r === S.stutterRate));
-  cls($('blackout'), 'white', S.blackout);
+  cls($('blackout'), 'red', S.blackout);   // TRACK_APP_UI_R700: red, as the desk
   const hit = $('hit'), armed = S.hitKind > 0;
   cls(hit, 'armed', armed);
   $('hittitle').textContent = armed ? 'HIT ARMED' : 'DROP HIT';
@@ -911,7 +925,7 @@ function render() {
 
   // --- LOOK
   if (!sectionsBuilt) {
-    $('sections').innerHTML = '<button class="b sm" data-c="section|" id="sec-auto">AUTO</button>' +
+    $('sections').innerHTML = '<button class="b sm w2" data-c="section|" id="sec-auto">AUTO</button>' +
       ['normal', 'break', 'build', 'drop'].map(s => '<button class="b sm" data-c="section|' + s + '" id="sec-' + s + '">' + s.toUpperCase() +
         '<span class="bar" style="background:' + SECTION_COL[s] + '"></span></button>').join('');
     $('positions').innerHTML = '<button class="b sm" data-c="position|" id="pos-auto">AUTO</button>' +
@@ -926,7 +940,8 @@ function render() {
   const pal = (S.palette || []).map(String);
   if (pal.join() !== colourKeys) {
     colourKeys = pal.join();
-    $('colours').innerHTML = '<button class="b sm" data-c="colourAuto" id="col-auto">AUTO</button>' + pal.map(c => {
+    // TRACK_APP_UI_R700: AUTO takes the places left over - no colour alone on a row of its own
+    $('colours').innerHTML = '<button class="b sm w' + (4 - pal.length % 4) + '" data-c="colourAuto" id="col-auto">AUTO</button>' + pal.map(c => {
       const k = COLOUR[c] || ['#9AA0A6', '#C8C8D0'];
       return '<button class="b sm" data-c="colour|' + c + '" id="col-' + c + '" style="color:' + k[1] + '">' + c.toUpperCase() +
         '<span class="bar" style="background:' + k[0] + '"></span></button>'; }).join('');
@@ -959,12 +974,12 @@ function render() {
       const nm = $('ani-name'), waits = !!(A.picked && A.queued);
       cls(nm, 'mine', !!A.picked && !waits); cls(nm, 'waits', waits);
       nm.querySelector('b').textContent = A.prog ? A.prog.toUpperCase() : 'NOT ON STAGE';
-      nm.querySelector('small').textContent = waits ? 'YOUR PICK · NEXT ' + String(A.sec || 'section').toUpperCase()   // TRACK_APP_FIX_R565
-        : (A.picked ? 'YOUR PICK · THIS ' + String(A.sec || 'section').toUpperCase() : 'ENGINE\'S PICK · TAP FOR THE LIST');   // TRACK_APP_FIX_R567
+      nm.querySelector('small').textContent = waits ? 'your pick for the next ' + String(A.sec || 'section').toUpperCase()   // TRACK_APP_FIX_R565
+        : (A.picked ? 'your pick for this ' + String(A.sec || 'section').toUpperCase() : 'the engine\'s pick - tap for the list');   // TRACK_APP_FIX_R567
       const list = $('ani-list'), menu = A.menu || [];
       list.style.display = aniOpen ? '' : 'none';
       if (aniOpen) {
-        $('ani-hint').textContent = A.on ? 'ON - your pick plays now, for this section' : 'Your pick lights the lasers in the NEXT section';
+        $('ani-hint').textContent = A.on ? 'The lasers are ON: your pick plays now, for this section.' : 'Your pick lights the lasers in the next section.';
         const sig = JSON.stringify(menu) + '|' + A.i;
         if (list.dataset.sig !== sig) {
           list.dataset.sig = sig;
@@ -991,7 +1006,7 @@ function render() {
       ['home', 'under', 'down'].forEach(k => cls($('bar-' + k), 'gold', B.aim === k));
     }
   }
-  ['start', 'column', 'down'].forEach(p => cls($('pos-' + p), 'blue', S.position === p));
+  ['start', 'column', 'down'].forEach(p => cls($('pos-' + p), 'gold', S.position === p));   // TRACK_APP_UI_R700: held by hand = gold, as the desk and the bars
   [-2, -1, 0, 1].forEach(v => cls($('spd' + v), 'blue', S.speed === v));
 
   // --- R474_UPDATE: QLC+ at the bottom of RIG
@@ -1151,17 +1166,17 @@ function dayName(k) {
 function drawCache() {
   cacheOk = S ? S.connected : null; cacheTitle = S && S.title ? S.title : '';
   const ok = !!(S && S.connected);
-  $('ctop').style.display = ok ? '' : 'none';
+  $('ctop').style.display = $('ccare').style.display = ok ? '' : 'none';
   $('cforgetall').classList.toggle('sure', !!cArmed.all);
   $('cforgetall').textContent = cArmed.all ? 'SURE?' : 'FORGET ALL AUTOMATIC';
   if (!ok) {
     $('cinfo').textContent = '';
-    $('clist').innerHTML = '<div class="cempty"><b>NO CACHE</b>TRACK\'s CDJ reader is not running - the cache lives there.<br>It comes back by itself when the reader is up.</div>';
+    $('clist').innerHTML = '<div class="cempty"><b>NO CACHE</b>TRACK\'s CDJ reader is not running, and the cache lives there.<br>It comes back by itself when the reader is up.</div>';
     return;
   }
   const rows = C && Array.isArray(C.tracks) ? C.tracks : null;
   if (!rows) { $('cinfo').textContent = 'Asking the reader ...'; $('clist').innerHTML = ''; return; }
-  $('cinfo').innerHTML = '<b>' + rows.length + ' tracks</b> in the cache. MANUAL are your corrections and are never re-analysed.';
+  $('cinfo').innerHTML = rows.length + ' tracks in the cache. MANUAL ones are your corrections and are never re-analysed.';
   let h = '', prev = '\u0000';
   rows.forEach((r, i) => {
     const k = dayKey(r.at);

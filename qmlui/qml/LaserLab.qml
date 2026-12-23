@@ -103,13 +103,41 @@ Rectangle
     }
     component Label: Text
     {
-        color: labRoot.cMute; font.bold: true; font.pixelSize: 12; font.letterSpacing: 1.8
+        color: labRoot.cMute; font.bold: true; font.pixelSize: 15; font.letterSpacing: 1.6
+    }
+    // TRACK_APP_UI_R700: the top of a lab, as a page of SETTINGS - the way back, the name, and one sentence
+    component Head: Item
+    {
+        id: head
+        property string title: ""
+        property string what: ""
+        property string sub: ""
+        property string backName: ""
+        property bool canBack: true
+        property real taken: 160            // what the tiles at the right edge take
+        signal back()
+        x: 20; y: 16; width: 2008; height: 64
+        LabTile { objectName: head.backName; visible: head.canBack; y: 4; width: 120; height: 56; text: "‹ " + qsTr("LAB"); onTapped: head.back() }
+        Text { id: headTitle; x: head.canBack ? 146 : 2; y: 0; text: head.title; color: "#E6E6EA"; font.bold: true; font.pixelSize: 26; font.letterSpacing: 1.7 }
+        Text { x: headTitle.x + headTitle.width + 22; anchors.baseline: headTitle.baseline; text: head.what; color: labRoot.cText; font.pixelSize: 20 }
+        Text
+        {
+            x: headTitle.x; y: 37; width: head.width - x - head.taken; elide: Text.ElideRight
+            text: head.sub; color: labRoot.cMute; font.pixelSize: 17
+        }
     }
     component Card: Rectangle
     {
         property string title: ""
         color: labRoot.cCard; radius: 14
-        Label { x: labRoot.pad + 2; y: labRoot.pad; width: parent.width - 2 * labRoot.pad; elide: Text.ElideRight; text: parent.title }
+        property string note: ""
+        Label { id: cardTitle; x: labRoot.pad + 2; y: labRoot.pad - 1; text: parent.title }
+        Text
+        {
+            x: cardTitle.x + cardTitle.width + 16; anchors.baseline: cardTitle.baseline
+            width: parent.width - x - labRoot.pad; elide: Text.ElideRight
+            text: parent.note; color: labRoot.cMute; font.pixelSize: 16
+        }
     }
 
     // the mockup's 2048 x 1152 board, scaled to the page
@@ -124,33 +152,15 @@ Rectangle
         y: Math.round((labRoot.height - height * ks) / 2)
 
         // ---------------- top bar ----------------
-        Item
+        Head
         {
-            x: 20; y: 16; width: parent.width - 40; height: 64
-            Rectangle
-            {
-                width: 210; height: 56; radius: 10; color: labRoot.cGold
-                Text { anchors.centerIn: parent; text: "LASER LAB"; color: "#1A1205"; font.bold: true; font.pixelSize: 22; font.letterSpacing: 2 }
-            }
-            LabTile
-            {
-                // TRACK_APP_LABS_R560: back to the lab menu, as STROBE / BARS LAB
-                objectName: "labBackToLab"
-                visible: labRoot.appTop
-                x: 226; width: 96; height: 40; anchors.verticalCenter: parent.verticalCenter
-                text: "‹ " + qsTr("LAB"); fontPx: 15
-                onTapped: if (eng) eng.labClose()
-            }
-            Column
-            {
-                x: labRoot.appTop ? 340 : 230; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text
-                {
-                    text: (eng ? eng.labGroup : "") + "  ·  " + (eng ? eng.labLampCount : 0) + ((eng && eng.labLampCount === 1) ? " lamp" : " lamps")
-                    color: labRoot.cText; font.pixelSize: 26
-                }
-                Text { text: qsTr("SHOW OFF  ·  the rig is yours  ·  everything is saved as you go"); color: labRoot.cMute; font.pixelSize: 15 }
-            }
+            title: "LASER LAB"
+            what: (eng ? eng.labGroup : "") + "  ·  " + (eng ? eng.labLampCount : 0) + ((eng && eng.labLampCount === 1) ? " lamp" : " lamps")
+            sub: qsTr("SHOW is OFF and the rig is yours. Everything is saved as you go.")
+            backName: "labBackToLab"
+            canBack: labRoot.appTop         // TRACK_APP_LABS_R560: back to the lab menu, as STROBE / BARS LAB
+            taken: 700
+            onBack: if (eng) eng.labClose()
             Row
             {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 10
@@ -205,7 +215,7 @@ Rectangle
                     Rectangle
                     {
                         height: 34; width: chipT.implicitWidth + 28; radius: 17; color: "#1C1C22"
-                        Text { id: chipT; anchors.centerIn: parent; text: modelData; color: labRoot.cMute; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.2 }
+                        Text { id: chipT; anchors.centerIn: parent; text: modelData; color: labRoot.cMute; font.bold: true; font.pixelSize: 15; font.letterSpacing: 1.2 }
                     }
                 }
             }
@@ -240,26 +250,26 @@ Rectangle
             }
             Text
             {
-                x: 44; y: 466; width: 1150
+                x: 44; y: 461; width: 1150
                 wrapMode: Text.WordWrap
                 text: labRoot.pass === 0
-                      ? qsTr("SAME AS LAST joins this value to the pattern before it - the atlas learns where one pattern ends and the next begins.")
+                      ? qsTr("SAME AS LAST: this is still the pattern before it. That is how the atlas learns where one pattern ends and the next begins.")
                       : (labRoot.pass === 1
                          ? qsTr("Every variant you keep becomes an AUTO programme of its own for the Track page. TRY SLOWER plays it again at half pace.")
                          : qsTr("What you keep plays on the Track page, in the room's colour. NO takes it out again."))
-                color: labRoot.cDim; font.pixelSize: 16
+                color: labRoot.cMute; font.pixelSize: 17
             }
             Text
             {
                 objectName: "labMessage"
-                x: 44; y: 494; width: 1150
+                x: 44; y: 487; width: 1150
                 elide: Text.ElideRight
                 visible: text !== ""
                 // Real warnings (for example TOO LOW) take priority over the hint.
                 text: eng && eng.labMessage !== "" ? eng.labMessage + (labRoot.hasLook && labRoot.outputDark ? " · " + eng.labTitle : "")
                       : !labRoot.hasLook ? qsTr("OUTPUT DARK · No look is selected.")
                       : labRoot.outputDark ? eng.labTitle + " · " + eng.labDetail : ""
-                color: labRoot.cGold; font.bold: true; font.pixelSize: 16
+                color: labRoot.cGold; font.bold: true; font.pixelSize: 17
             }
 
             // the strip: every candidate, where you are - tap to jump
@@ -331,7 +341,7 @@ Rectangle
                 }
                 LabTile { objectName: "labNext"; width: (playCard.inW - 24) / 3; height: 70; text: qsTr("NEXT") + "  →"; fontPx: 18; onTapped: if (eng) eng.labNext() }
             }
-            Label { x: playCard.inX + 2; y: 148; text: qsTr("AUTO-PLAY") }
+            Label { x: playCard.inX + 2; y: 143; text: qsTr("AUTO-PLAY") }
             Row
             {
                 x: playCard.inX; y: 172; spacing: 12
@@ -348,7 +358,7 @@ Rectangle
                     }
                 }
             }
-            Label { x: playCard.inX + 2; y: 258; text: qsTr("TRY IN COLOUR") }
+            Label { x: playCard.inX + 2; y: 253; text: qsTr("TRY IN COLOUR") }
             Row
             {
                 id: colourRow
@@ -363,13 +373,13 @@ Rectangle
                         objectName: "labColour:" + modelData
                         width: (playCard.inW - 12 * (colourRow.colours.length - 1)) / Math.max(1, colourRow.colours.length); height: 62
                         text: modelData.toUpperCase(); tone: labRoot.swatch(modelData); bar: true
-                        fontPx: colourRow.colours.length > 4 ? 13 : 15
+                        fontPx: colourRow.colours.length > 4 ? 14 : 15
                         on: eng ? eng.labColour === modelData : false
                         onTapped: if (eng) eng.labSetColour(modelData)
                     }
                 }
             }
-            Label { x: playCard.inX + 2; y: 368; text: qsTr("LAMPS") }
+            Label { x: playCard.inX + 2; y: 363; text: qsTr("LAMPS") }
             Row
             {
                 x: playCard.inX; y: 392; spacing: 12
@@ -425,8 +435,9 @@ Rectangle
             id: topCard
             objectName: "labTop"
             visible: labRoot.appTop
-            title: labRoot.kept ? qsTr("ON TOP  ·  kept with %1 - a change is saved at once").arg(eng.labTagTitle)
-                                : qsTr("ON TOP  ·  turns the picture / moves its height 16 a tap  ·  on stage at once  ·  ✓ GOOD keeps it with the look")
+            title: qsTr("ON TOP")
+            note: labRoot.kept ? qsTr("Kept with %1. A change is saved at once.").arg(eng.labTagTitle)
+                               : qsTr("ROTATION turns the picture, HEIGHT moves it 16 a tap. You see it at once; ✓ GOOD keeps it with the look.")
             x: 20; y: 736; width: parent.width - 40; height: 120
             readonly property real cX: 180
             readonly property int rot: eng && labRoot.appTop ? eng.labRot : 0
@@ -437,15 +448,13 @@ Rectangle
             Item
             {
                 anchors.fill: parent
-                enabled: labRoot.hasLook
-                opacity: enabled ? 1.0 : 0.4
+                enabled: labRoot.hasLook        // TRACK_APP_UI_R700: the tiles dim themselves (dimmed three times over, the chosen one was gone)
 
                 Label { x: 32; y: 70; text: qsTr("ROTATION") }
                 Row
                 {
                     x: topCard.cX; y: 48; spacing: 12
                     enabled: eng && labRoot.appTop ? eng.labCanRotate : false
-                    opacity: enabled ? 1.0 : 0.4
                     LabTile
                     {
                         objectName: "labRot:off"
@@ -478,7 +487,7 @@ Rectangle
                     }
                     Rectangle
                     {
-                        width: 120; height: 58; radius: 10; color: "#0A0A0D"
+                        width: 120; height: 58; radius: 10; color: "#0A0A0D"; opacity: enabled ? 1.0 : 0.35
                         Text
                         {
                             objectName: "labSpeedText"
@@ -501,7 +510,6 @@ Rectangle
                 {
                     x: 1300; y: 48; spacing: 12
                     enabled: topCard.home >= 0
-                    opacity: enabled ? 1.0 : 0.4
                     LabTile
                     {
                         objectName: "labHeight:down"
@@ -511,7 +519,7 @@ Rectangle
                     }
                     Rectangle
                     {
-                        width: 230; height: 58; radius: 10; color: "#0A0A0D"
+                        width: 230; height: 58; radius: 10; color: "#0A0A0D"; opacity: enabled ? 1.0 : 0.35
                         Text
                         {
                             objectName: "labHeightText"
@@ -552,8 +560,8 @@ Rectangle
         {
             id: tagCard
             objectName: "labTags"
-            title: labRoot.kept ? qsTr("WHERE IT BELONGS  ·  for %1").arg(eng.labTagTitle)
-                                : qsTr("WHERE IT BELONGS  ·  keep a look first (✓ GOOD)")
+            title: qsTr("WHERE IT BELONGS")
+            note: labRoot.kept ? qsTr("For %1.").arg(eng.labTagTitle) : qsTr("Keep a look first: tap ✓ GOOD.")
             x: 20; y: labRoot.appTop ? 872 : 760; width: parent.width - 40; height: labRoot.appTop ? 266 : 330
             readonly property real tY: labRoot.appTop ? -10 : 0          // TRACK_APP_LABS_R560: the rows closer
             readonly property real tG: labRoot.appTop ? 64 : 70
@@ -563,7 +571,6 @@ Rectangle
             {
                 anchors.fill: parent
                 enabled: labRoot.kept
-                opacity: enabled ? 1.0 : 0.4
 
                 Label { x: 32; y: 76 + tagCard.tY; text: qsTr("SECTION") }
                 Row
@@ -587,7 +594,7 @@ Rectangle
                     x: tagCard.cX; y: 56 + tagCard.tY + tagCard.tG; spacing: 12
                     Repeater
                     {
-                        model: [ ["LOW · –80 %", "low"], ["MID · 75–90 %", "mid"], ["HIGH · 85 %+", "high"], ["TOP · 95 %+", "top"] ]
+                        model: [ ["LOW · 0–80 %", "low"], ["MID · 75–90 %", "mid"], ["HIGH · 85 %+", "high"], ["TOP · 95 %+", "top"] ]
                         LabTile
                         {
                             objectName: "labEn:" + modelData[1]
@@ -613,7 +620,7 @@ Rectangle
                         }
                     }
                 }
-                Label { x: tagCard.width - 560; y: 76 + tagCard.tY; text: qsTr("HOW OFTEN") }
+                Label { x: tagCard.width - 560; y: 72 + tagCard.tY; text: qsTr("HOW OFTEN") }
                 Row
                 {
                     x: tagCard.width - 560; y: 98 + tagCard.tY; spacing: 12
@@ -629,7 +636,7 @@ Rectangle
                         }
                     }
                 }
-                Label { x: tagCard.width - 560; y: 176 + tagCard.tY - (labRoot.appTop ? 10 : 0); text: qsTr("NOTE") }
+                Label { x: tagCard.width - 560; y: 173 + tagCard.tY - (labRoot.appTop ? 10 : 0); text: qsTr("NOTE") }
                 Rectangle
                 {
                     x: tagCard.width - 560; y: 198 + tagCard.tY - (labRoot.appTop ? 10 : 0); width: 528; height: 58; radius: 10; color: "#0A0A0D"
@@ -649,7 +656,7 @@ Rectangle
                     {
                         x: 18; anchors.verticalCenter: parent.verticalCenter
                         visible: noteInput.text.length === 0 && !noteInput.activeFocus
-                        text: qsTr("where it fits, what it goes with …"); color: labRoot.cDim; font.pixelSize: 17
+                        text: qsTr("Where it fits, what it goes with …"); color: labRoot.cMute; font.pixelSize: 17
                     }
                     Text { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; text: "⌨"; color: labRoot.cMute; font.pixelSize: 22 }
                     Connections
@@ -663,8 +670,8 @@ Rectangle
             {
                 x: 32; y: labRoot.appTop ? 240 : 282; width: tagCard.width - 64 - (labRoot.appTop ? 560 : 0)
                 elide: Text.ElideRight
-                text: qsTr("Tags are optional. A plain ✓ GOOD is a look for anywhere, one star. The engine uses ★ as it does for the show's other programmes.")
-                color: labRoot.cDim; font.pixelSize: 15
+                text: qsTr("Tags are optional. A plain ✓ GOOD is a look for anywhere, with one ★. The engine uses ★ as it does for the show's other programmes.")
+                color: labRoot.cMute; font.pixelSize: 16
             }
         }
     }

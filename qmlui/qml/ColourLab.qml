@@ -104,7 +104,28 @@ Rectangle
     }
     component Label: Text
     {
-        color: clabRoot.cMute; font.bold: true; font.pixelSize: 13; font.letterSpacing: 1.6
+        color: clabRoot.cMute; font.bold: true; font.pixelSize: 15; font.letterSpacing: 1.6
+    }
+    // TRACK_APP_UI_R700: the top of a lab, as a page of SETTINGS - the way back, the name, and one sentence
+    component Head: Item
+    {
+        id: head
+        property string title: ""
+        property string what: ""
+        property string sub: ""
+        property string backName: ""
+        property bool canBack: true
+        property real taken: 160            // what the tiles at the right edge take
+        signal back()
+        x: 20; y: 16; width: 2008; height: 64
+        LabTile { objectName: head.backName; visible: head.canBack; y: 4; width: 120; height: 56; text: "‹ " + qsTr("LAB"); onTapped: head.back() }
+        Text { id: headTitle; x: head.canBack ? 146 : 2; y: 0; text: head.title; color: "#E6E6EA"; font.bold: true; font.pixelSize: 26; font.letterSpacing: 1.7 }
+        Text { x: headTitle.x + headTitle.width + 22; anchors.baseline: headTitle.baseline; text: head.what; color: clabRoot.cText; font.pixelSize: 20 }
+        Text
+        {
+            x: headTitle.x; y: 37; width: head.width - x - head.taken; elide: Text.ElideRight
+            text: head.sub; color: clabRoot.cMute; font.pixelSize: 17
+        }
     }
 
     // the mockup's 2048 x 1152 board, scaled to the page
@@ -119,27 +140,13 @@ Rectangle
         y: Math.round((clabRoot.height - 1152 * ks) / 2)
 
         // ---------------- top bar ----------------
-        Item
+        Head
         {
-            x: 20; y: 16; width: parent.width - 40; height: 64
-            Rectangle
-            {
-                width: 230; height: 56; radius: 10; color: clabRoot.cGold
-                Text { anchors.centerIn: parent; text: "COLOUR LAB"; color: "#1A1205"; font.bold: true; font.pixelSize: 22; font.letterSpacing: 2 }
-            }
-            LabTile
-            {
-                objectName: "clabBackToLab"
-                x: 246; width: 96; height: 40; anchors.verticalCenter: parent.verticalCenter
-                text: "‹ " + qsTr("LAB"); fontPx: 15
-                onTapped: if (eng) eng.clabClose()
-            }
-            Column
-            {
-                x: 362; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text { text: qsTr("every lamp type  ·  one colour at a time"); color: clabRoot.cText; font.pixelSize: 26 }
-                Text { text: qsTr("SHOW OFF  ·  set how bright each group is IN each colour  ·  saved as you go"); color: clabRoot.cMute; font.pixelSize: 15 }
-            }
+            title: "COLOUR LAB"
+            what: qsTr("every lamp type, one colour at a time")
+            sub: qsTr("SHOW is OFF. Set how bright each group is in each colour. Everything is saved as you go.")
+            backName: "clabBackToLab"
+            onBack: if (eng) eng.clabClose()
             LabTile
             {
                 objectName: "clabClose"
@@ -149,7 +156,7 @@ Rectangle
         }
 
         // ---------------- the colours ----------------
-        Label { x: 30; y: 96; text: qsTr("COLOUR") }
+        Label { x: 30; y: 93; text: qsTr("COLOUR") }
         Row
         {
             x: 30; y: 120; spacing: 10
@@ -175,9 +182,15 @@ Rectangle
             x: 20; y: 206; width: 1312; height: 580; radius: 14; color: clabRoot.cCard
             Label
             {
+                id: groupTitle
                 x: clabRoot.pad + 2; y: 14
                 text: clabRoot.colour.toUpperCase() + "  ·  " + (clabRoot.solo === "" ? qsTr("ALL GROUPS SIDE BY SIDE") : qsTr("ONLY %1").arg(clabRoot.solo.toUpperCase()))
-                      + "  ·  " + qsTr("tap a name = only that group (tap again = all)")
+            }
+            Text
+            {
+                x: groupTitle.x + groupTitle.width + 16; anchors.baseline: groupTitle.baseline
+                text: qsTr("Tap a name to light only that group, tap it again for all.")
+                color: clabRoot.cMute; font.pixelSize: 16
             }
             Column
             {
@@ -211,11 +224,11 @@ Rectangle
                             }
                             Text
                             {
-                                x: 24; y: parent.height / 2 + 6; width: 270; elide: Text.ElideRight
+                                x: 24; y: parent.height / 2 + 4; width: 270; elide: Text.ElideRight
                                 visible: text !== ""
                                 text: modelData.note !== "" ? modelData.note : (modelData.base ? qsTr("BASE") : "")
-                                color: modelData.note !== "" ? clabRoot.cDim : clabRoot.cBlue
-                                font.pixelSize: 14
+                                color: modelData.note !== "" ? clabRoot.cMute : clabRoot.cBlue
+                                font.pixelSize: 16
                             }
                             MouseArea { anchors.fill: parent; enabled: row.can; onClicked: if (eng) eng.clabSoloGroup(modelData.key) }
                         }
@@ -223,7 +236,7 @@ Rectangle
                         Rectangle
                         {
                             visible: row.can
-                            x: 310; y: (row.height - height) / 2; width: 70; height: row.height - 32; radius: 6
+                            x: 310; y: (row.height - height) / 2; width: 70; height: row.height - 24; radius: 6
                             color: modelData.lit ? Qt.rgba(Qt.color(clabRoot.swatch(clabRoot.colour)).r * row.level,
                                                            Qt.color(clabRoot.swatch(clabRoot.colour)).g * row.level,
                                                            Qt.color(clabRoot.swatch(clabRoot.colour)).b * row.level, 1) : "#101014"
@@ -235,7 +248,7 @@ Rectangle
                             id: fader
                             objectName: "clabLevel:" + modelData.key
                             visible: row.can
-                            x: 400; y: (row.height - height) / 2; width: 680; height: row.height - 32; radius: 6; color: "#0E0E12"
+                            x: 400; y: (row.height - height) / 2; width: 680; height: row.height - 24; radius: 6; color: "#0E0E12"
                             Rectangle
                             {
                                 width: Math.max(10, fader.width * row.level); height: parent.height; radius: 6
@@ -251,8 +264,8 @@ Rectangle
                             {
                                 x: 16; anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("LEVEL IN %1").arg(clabRoot.colour.toUpperCase())
-                                color: row.level > 0.3 ? "#101014" : clabRoot.cText
-                                font.bold: true; font.pixelSize: 14; font.letterSpacing: 1.2
+                                color: row.level > 0.3 ? clabRoot.ink(modelData.mine === true ? clabRoot.cGold : Qt.darker(clabRoot.swatch(clabRoot.colour), 1.35)) : clabRoot.cText
+                                font.bold: true; font.pixelSize: 16; font.letterSpacing: 1.2
                             }
                             MouseArea
                             {
@@ -281,10 +294,10 @@ Rectangle
             }
             Text
             {
-                x: 24; y: groupCard.height - 34; width: groupCard.width - 48
+                x: 24; y: groupCard.height - 36; width: groupCard.width - 48
                 elide: Text.ElideRight
-                text: qsTr("100 % = the lamp's full output in this colour. Gold = your level, white = as it has always been - in the show, the flashes and the startscene.")   // R541_QML_NOTE
-                color: clabRoot.cMute; font.pixelSize: 14
+                text: qsTr("100 % is all the lamp can give in this colour. Gold = your own level, white = as it has always been. It counts in the show, the flashes and the startscene.")   // R541_QML_NOTE
+                color: clabRoot.cMute; font.pixelSize: 16
             }
         }
 
@@ -311,7 +324,7 @@ Rectangle
                     on: clabRoot.solo !== ""; onTapped: if (eng) eng.clabCompare(1)
                 }
             }
-            Label { x: 22; y: 124; text: qsTr("TEST LEVEL") }
+            Label { x: 22; y: 122; text: qsTr("TEST LEVEL") }
             Row
             {
                 x: 20; y: 150; spacing: 12
@@ -329,11 +342,11 @@ Rectangle
             }
             Text
             {
-                x: 22; y: 218; width: sideCard.inW; wrapMode: Text.WordWrap
-                text: qsTr("how bright the groups are lit while you compare (with MASTER) - not saved")
-                color: clabRoot.cDim; font.pixelSize: 13
+                x: 22; y: 214; width: sideCard.inW; elide: Text.ElideRight
+                text: qsTr("How bright the groups are while you compare. MASTER counts too. Not saved.")
+                color: clabRoot.cMute; font.pixelSize: 16
             }
-            Label { x: 22; y: 262; text: clabRoot.solo !== "" ? clabRoot.solo.toUpperCase() : qsTr("TAP A NAME TO PICK A GROUP") }
+            Label { x: 22; y: 259; text: clabRoot.solo !== "" ? clabRoot.solo.toUpperCase() : qsTr("TAP A NAME TO PICK A GROUP") }
             Row
             {
                 x: 20; y: 288; spacing: 12
@@ -365,7 +378,7 @@ Rectangle
                 x: 22; y: 362; width: sideCard.inW; elide: Text.ElideRight
                 visible: text !== ""
                 text: eng ? eng.clabMessage : ""
-                color: clabRoot.cGold; font.bold: true; font.pixelSize: 15
+                color: clabRoot.cGold; font.bold: true; font.pixelSize: 17
             }
             Rectangle
             {
@@ -397,14 +410,15 @@ Rectangle
             x: 20; y: 806; width: 2048 - 40; height: 330; radius: 14; color: clabRoot.cCard
             readonly property real cx0: 330
             readonly property real cw: (width - cx0 - 30) / Math.max(1, clabRoot.colours.length)
-            Label { x: 22; y: 12; text: qsTr("ALL LEVELS  ·  tap a box = go there") }
+            Label { id: matrixTitle; x: 22; y: 12; text: qsTr("ALL LEVELS") }
+            Text { x: matrixTitle.x + matrixTitle.width + 16; anchors.baseline: matrixTitle.baseline; text: qsTr("Tap a box to go there."); color: clabRoot.cMute; font.pixelSize: 16 }
             Repeater
             {
                 model: clabRoot.colours
                 Item
                 {
                     x: matrixCard.cx0 + index * matrixCard.cw; y: 36; width: matrixCard.cw - 12; height: 30
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.toUpperCase(); color: clabRoot.cMute; font.bold: true; font.pixelSize: 14 }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.toUpperCase(); color: clabRoot.cMute; font.bold: true; font.pixelSize: 15 }
                     Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 24; width: parent.width - 60; height: 3; color: clabRoot.swatch(modelData) }
                 }
             }
@@ -439,8 +453,8 @@ Rectangle
                                 {
                                     anchors.centerIn: parent
                                     text: parent.v < 0 ? "—" : clabRoot.pct(parent.v)
-                                    color: parent.v < 0 ? clabRoot.cDim : (parent.mine ? clabRoot.cGold : clabRoot.cDim)
-                                    font.bold: parent.mine; font.pixelSize: 17
+                                    color: parent.v < 0 ? clabRoot.cDim : (parent.mine ? clabRoot.cGold : "#B4B4BE")
+                                    font.bold: parent.mine; font.pixelSize: 18
                                 }
                                 MouseArea { anchors.fill: parent; enabled: v >= 0; onClicked: if (eng) eng.clabSetColour(clabRoot.colours[index]) }
                             }
@@ -450,9 +464,9 @@ Rectangle
             }
             Text
             {
-                x: 28; y: matrixCard.height - 30; width: matrixCard.width - 56; elide: Text.ElideRight
-                text: qsTr("Gold = your level.  — = the group has no scene in that colour.  Strobes never fire their hardware strobe here.  Haze is never touched.")   // R541_QML_FOOT
-                color: clabRoot.cDim; font.pixelSize: 14
+                x: 28; y: matrixCard.height - 32; width: matrixCard.width - 56; elide: Text.ElideRight
+                text: qsTr("Gold = your own level.  — = the group has no scene in that colour.  The strobes never use their own strobe effect here, and the haze is never touched.")   // R541_QML_FOOT
+                color: clabRoot.cMute; font.pixelSize: 16
             }
         }
     }

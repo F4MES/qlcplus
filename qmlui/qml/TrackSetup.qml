@@ -271,6 +271,10 @@ Rectangle
     readonly property bool cacheOpen: page === "cache"
     readonly property bool roomOpen: page === "room"           // TRACK_APP_UI_R560: the room map
     readonly property bool casambiOpen: page === "casambi"     // TRACK_APP_CASAMBIPAGE_R632: the restaurant's lights
+    // TRACK_APP_ROOMLIGHT_R637: ROOM LIGHT - its scenes for the DJ; the page is there only where Casambi is set up (casambi.json and the helper)
+    readonly property var casRoom: trackApp && !!trackEngine && trackEngine.casambiRoom !== undefined ? trackEngine.casambiRoom : ({})
+    readonly property bool roomLightHere: casRoom.available === true
+    onRoomLightHereChanged: if (!roomLightHere && page === "roomlight") openPage("looks")
     readonly property bool learnedOpen: page === "learned"     // R436_LEARNED
     readonly property bool midiOpen: page === "midi"           // R486_MI_SETUP_OPEN
     // TRACK_APP_LIST_R557 (Tobias 11-04: "gemme listen over alle programmer under show all og maaske kun vise en
@@ -386,11 +390,14 @@ Rectangle
         objectName: "setupNav"
         x: 8; y: 8; width: Math.round(Math.max(168, Math.min(210, setupRoot.width * 0.12))); height: parent.height - 16
         radius: 10; color: "#0E0E11"
-        readonly property real gap: height < 680 ? 8 : 18
-        readonly property real tileH: Math.max(44, Math.min(54, Math.floor((height - 12 - 4 * gap - 30) / 12)))   // 12 pages fit at 1280x720
+        // TRACK_APP_UI_R700: 13 pages with ROOM LIGHT - they fit at 1280x720, 44 px each
+        readonly property real gap: height < 680 ? 5 : 18
+        readonly property int pages: setupRoot.roomLightHere ? 13 : 12
+        readonly property real tileH: Math.max(44, Math.min(54, Math.floor((height - 12 - 4 * gap - (pages + 3) * navCol.spacing) / pages)))
         Column
         {
-            x: 6; y: 6; width: parent.width - 12; spacing: 2
+            id: navCol
+            x: 6; y: 6; width: parent.width - 12; spacing: navPanel.height < 680 ? 0 : 2
             NavTile { objectName: "looksTile"; page: "looks"; text: qsTr("YOUR LOOKS"); visible: setupRoot.trackApp }
             NavTile { objectName: "showAllTile"; page: "programmes"; text: qsTr("ALL PROGRAMMES") }
             NavTile { objectName: "learnedTile"; page: "learned"; text: qsTr("LEARNED") }
@@ -403,6 +410,7 @@ Rectangle
             Item { width: 1; height: navPanel.gap }
             NavTile { objectName: "labTile"; page: "lab"; text: qsTr("LAB"); visible: trackEngine ? true : false }   // R467_MIC_CHECK: MIC CHECK needs no lamps
             NavTile { objectName: "roomTile"; page: "room"; text: qsTr("ROOM"); visible: setupRoot.trackApp }
+            NavTile { objectName: "roomLightTile"; page: "roomlight"; text: qsTr("ROOM LIGHT"); visible: setupRoot.roomLightHere }   // TRACK_APP_UI_R700
             NavTile { objectName: "casambiTile"; page: "casambi"; text: qsTr("CASAMBI"); visible: setupRoot.trackApp }
             Item { width: 1; height: navPanel.gap }
             NavTile { objectName: "midiTile"; page: "midi"; text: qsTr("MIDI") }
@@ -2685,6 +2693,159 @@ Rectangle
     }
 
     // =====================================================================
+    // TRACK_APP_ROOMLIGHT_R637, a page here since TRACK_APP_UI_R700 (Tobias 12-23: "Du maa ogsaa gerne rykke ROOM LIGHT ind i
+    // settings"; it was a tile in the top bar and a card over the page): the scenes as the Casambi app has them (the last list
+    // the network gave, so it opens at once), the active one lit with when it was set, LEVEL for the scene as a whole. A tap
+    // before TRACK is connected goes the moment it is; a scene the network no longer has is not sent
+    // =====================================================================
+    Item
+    {
+        id: roomLight
+        objectName: "roomLight"
+        visible: setupRoot.page === "roomlight" && setupRoot.casRoom.available === true
+        anchors.fill: pageArea
+        readonly property var r: setupRoot.casRoom
+        readonly property var scenes: r.scenes !== undefined ? r.scenes : []
+        readonly property string st: r.state !== undefined ? r.state : ""
+        readonly property bool busy: st === "lasttrack"
+        // the connection: asked for when the page is shown, let go when it is left or SETTINGS closes - once each (a page
+        // that is made hidden says so too, with nothing to let go)
+        property bool asked: false
+        function ask(on)
+        {
+            if (asked === on || !trackEngine || trackEngine.casambiRoomOpen === undefined) return
+            asked = on
+            if (on) trackEngine.casambiRoomOpen(); else trackEngine.casambiRoomClose()
+        }
+        onVisibleChanged: ask(visible)
+        Component.onDestruction: ask(false)
+
+        PageHead
+        {
+            title: qsTr("ROOM LIGHT")
+            sub: qsTr("The restaurant's Casambi scenes (network %1), as in the Casambi app.").arg(roomLight.r.network !== undefined ? roomLight.r.network : "PS")
+        }
+        Rectangle
+        {
+            id: roomLightRow
+            y: 48; width: parent.width; height: 50; radius: 10; color: "#202027"
+            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("CONNECTION"); color: setupRoot.cText; font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7 }
+            Rectangle
+            {
+                x: 214; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5
+                color: roomLight.st === "connected" ? "#30C050" : roomLight.st === "connecting" ? "#E3B44F"
+                     : (roomLight.st === "error" || roomLight.st === "unset") ? "#E0555A" : "#6E6E78"
+            }
+            Text
+            {
+                objectName: "roomLightStatus"
+                x: 234; width: parent.width - x - 16; anchors.verticalCenter: parent.verticalCenter
+                wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                text: roomLight.r.text !== undefined ? roomLight.r.text : ""
+                color: roomLight.st === "error" ? "#F0A0A0" : "#C8C8D0"; font.pixelSize: 13
+            }
+        }
+        Sect { id: roomLightSect; y: roomLightRow.y + roomLightRow.height + 6; title: qsTr("SCENES"); note: qsTr("one tap, and the room goes there") }
+        Flickable
+        {
+            id: roomFlick
+            objectName: "roomLightScenes"
+            y: roomLightSect.y + roomLightSect.height; width: parent.width
+            height: Math.min(Math.max(roomGrid.height, 40), parent.height - y - roomLevelRow.height - 6)
+            clip: true
+            contentHeight: roomGrid.height
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
+            Grid
+            {
+                id: roomGrid
+                columns: 3
+                spacing: 8
+                Repeater
+                {
+                    model: roomLight.scenes.length
+                    Rectangle
+                    {
+                        id: sceneTile
+                        objectName: "roomScene:" + index
+                        readonly property var s: roomLight.scenes[index] !== undefined ? roomLight.scenes[index] : ({})
+                        width: (roomFlick.width - 2 * roomGrid.spacing) / 3; height: 96; radius: 10
+                        color: s.current === true ? "#E8D8A8" : (s.pending === true ? "#3C2E12" : (sceneIn.pressed ? "#33333C" : "#202027"))
+                        opacity: roomLight.busy ? 0.4 : 1
+                        Column
+                        {
+                            anchors.centerIn: parent; width: parent.width - 20; spacing: 5
+                            Text
+                            {
+                                width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                                text: String(sceneTile.s.name !== undefined ? sceneTile.s.name : "").toUpperCase()
+                                color: sceneTile.s.current === true ? "#2A1D05" : setupRoot.cText
+                                font.bold: true; font.pixelSize: 17; font.letterSpacing: 1.3
+                            }
+                            Text
+                            {
+                                width: parent.width; horizontalAlignment: Text.AlignHCenter
+                                text: sceneTile.s.current === true ? qsTr("set %1").arg(sceneTile.s.setAt)
+                                    : sceneTile.s.pending === true ? qsTr("goes when connected ...") : ""
+                                visible: text !== ""
+                                color: sceneTile.s.current === true ? "#5A4A20" : "#E3B44F"
+                                font.pixelSize: 13
+                            }
+                        }
+                        MouseArea
+                        {
+                            id: sceneIn
+                            anchors.fill: parent
+                            enabled: !roomLight.busy
+                            onClicked: if (trackEngine && sceneTile.s.id !== undefined) trackEngine.casambiScene(sceneTile.s.id, sceneTile.s.name)
+                        }
+                    }
+                }
+            }
+            Text
+            {
+                visible: roomLight.scenes.length === 0
+                x: 16; y: 10; width: roomFlick.width - 32; wrapMode: Text.Wrap
+                text: qsTr("No scenes yet - they show here once TRACK has been connected to the network once.")
+                color: setupRoot.cDim; font.pixelSize: 13
+            }
+        }
+        SetRow
+        {
+            id: roomLevelRow
+            y: roomFlick.y + roomFlick.height + 6
+            name: qsTr("LEVEL")
+            help: qsTr("Dims the chosen scene as a whole; 100 % is as saved in the app. While LAST TRACK runs, it has the lights and this waits.")
+            Rectangle
+            {
+                id: roomLevel
+                objectName: "roomLightLevel"
+                readonly property real level: roomLight.r.level !== undefined ? roomLight.r.level : 1
+                width: Math.round(roomLight.width * 0.46); height: 44; radius: 8; color: "#0A0A0D"
+                opacity: roomLight.busy ? 0.4 : 1
+                Rectangle { visible: roomLevel.level > 0; x: 3; y: 3; width: (parent.width - 6) * roomLevel.level; height: parent.height - 6; radius: 6; color: "#E8D8A8" }
+                Text
+                {
+                    readonly property real fillEnd: 3 + (parent.width - 6) * roomLevel.level
+                    readonly property bool onFill: fillEnd + 10 > parent.width - width - 12       // never half on the fill
+                    x: onFill ? fillEnd - width - 12 : parent.width - width - 12; anchors.verticalCenter: parent.verticalCenter
+                    text: Math.round(roomLevel.level * 100) + "%"; color: onFill ? "#2A1D05" : "#ECECF0"; font.bold: true; font.pixelSize: 15
+                }
+                MouseArea
+                {
+                    objectName: "roomLightLevelDrag"
+                    anchors.fill: parent
+                    enabled: !roomLight.busy
+                    preventStealing: true
+                    function give(mx) { if (trackEngine) trackEngine.setCasambiRoomLevel(Math.max(0, Math.min(1, (mx - 3) / (width - 6)))) }
+                    onPressed: (mouse) => give(mouse.x)
+                    onPositionChanged: (mouse) => give(mouse.x)
+                }
+            }
+        }
+    }
+
+    // =====================================================================
     // TRACK_APP_CASAMBIPAGE_R632 (Tobias 11-21, mockup approved "Super - byg nu siden"): SETUP > CASAMBI - LAST TRACK
     // LIGHTS on / off, the connection (a test that TRACK can see the lamps), every lamp with a hand on it, ALL 100 %,
     // BACK, and what LAST TRACK did the last time. The page holds its own connection only while it is open
@@ -2714,8 +2875,17 @@ Rectangle
         function startTest(mode) { pickMode = false; testOpen = true; if (trackEngine) trackEngine.casambiTestStart(mode) }
         function closeTest() { if (trackEngine && t.running) trackEngine.casambiTestStop(); testOpen = false }
         onVisibleChanged: { if (!visible) { pickMode = false; closeTest() }   // + TRACK_APP_CASDELAY_R639
-                             if (!trackEngine) return; if (visible) trackEngine.casambiPageOpen(); else trackEngine.casambiPageClose() }
-        Component.onDestruction: if (visible && trackEngine) trackEngine.casambiPageClose()
+                             ask(visible) }
+        Component.onDestruction: ask(false)
+        // TRACK_APP_UI_R700: once each - SETTINGS opening said close() here with nothing open, and that ended the minute
+        // ROOM LIGHT's connection stays after its page (a second tap is quick)
+        property bool asked: false
+        function ask(on)
+        {
+            if (asked === on || !trackEngine) return
+            asked = on
+            if (on) trackEngine.casambiPageOpen(); else trackEngine.casambiPageClose()
+        }
 
         PageHead
         {
