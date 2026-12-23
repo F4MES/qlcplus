@@ -1350,6 +1350,12 @@ public:
     int m_r694SixQ = 0;
     QHash<QString, int> m_r694SixSeen;
     QString m_r694LowKey;                // TRACK_APP_LOWGROOVE_R694: the wash plays every kick on this beat (pulseFactor's floor)
+    /** TRACK_APP_DIP_R697: the song suddenly quieter - its level on `beat` against the bar before the hole (1.0 = no hole) */
+    qreal r697Quiet(int beat, int secStart) const;
+    qreal r697Dip(const QString &group, qint64 now) const;   // ... what a group keeps of its light right now
+    int m_r697Beat = -1;                 // the beat it is for
+    qreal m_r697Gain = 1.0;
+    qreal m_r697Was = 1.0;               // ... and the beat before it
     /** TRACK_APP_LASTBAR_R696: the breath before the landing - how much of its light a group keeps right now (1.0 = all) */
     qreal r696Breath(const QString &group, qint64 now) const;
     int m_r696Beat = -1;                 // the beat right before the landing, -1 not one

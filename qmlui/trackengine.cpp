@@ -1057,6 +1057,7 @@ void TrackEngine::slotPulseTimer()
         if (m_pulseDepth.value(key, 0.0) <= 0.0 && m_breathe.value(key, 0) <= 0
             && r597Live(key) == false    // TRACK_APP_MUSIC_R597
             && m_r696Beat != m_lastBeat  // TRACK_APP_LASTBAR_R696
+            && m_r697Beat != m_lastBeat  // TRACK_APP_DIP_R697
             && !m_sequenceGroups.contains(key)
             && !(m_landSixteenths && blink16Now() && m_groups.value(key).strobes)   // runde 359 (R362: or the mini landing)
             && !(m_pluckSlots != 0 && smallWash(key)))                            // R461_BREAK_PLUCK
@@ -7647,6 +7648,7 @@ void TrackEngine::clearMusicDark()
     m_r695Keys.clear();                  // TRACK_APP_NOTES_R695
     m_r695For = -1;
     m_r696Beat = -1;                     // TRACK_APP_LASTBAR_R696
+    m_r697Beat = -1;                     // TRACK_APP_DIP_R697
     m_pumpNow = -1.0;                    // runde 359
     m_density = 0;
     m_chopPlan.clear();
@@ -18282,6 +18284,25 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                           * (0.60 + 0.40 * qBound(0.0, m_nextDropSize / 0.40, 1.0));
         }
     }
+    // TRACK_APP_DIP_R697: the song suddenly quieter
+    {
+        const qreal was = m_r697Beat == beat - 1 ? m_r697Gain : 1.0;
+        m_r697Beat = -1;
+        m_r697Gain = m_r697Was = 1.0;
+        if (isBreak == false && silenceNow == false && dropBlack == false && m_r696Beat < 0 && fader >= 0.20 - 1e-9
+            && isCalm == false && hold == false && still == false && m_mixing == false && m_flash == false && m_blackout == false
+            && m_lastStage == 0 && m_startScene == false && savedActive() == false)
+        {
+            const qreal quiet = r697Quiet(beat, secStart);
+            if (quiet < 1.0)
+            {
+                const qreal down = (1.0 - quiet) * (r501KickAt(beat, false) == 1 ? 0.5 : 1.0);
+                m_r697Beat = beat;
+                m_r697Gain = 1.0 - down * (0.55 + 0.45 * qBound(0.0, (fader - 0.20) / 0.50, 1.0));
+                m_r697Was = was;
+            }
+        }
+    }
     m_silenceDark = (silenceNow && silenceLong == false && silenceGlow == false) || dropBlack;
     m_musicDarkEvent = silenceLong ? QStringLiteral("silence-dim")
                      : silenceGlow ? QStringLiteral("silence-glow")
@@ -21447,7 +21468,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
     }
 
-    if (m_r696Beat >= 0)
+    if (m_r696Beat >= 0 || m_r697Beat >= 0)   // TRACK_APP_DIP_R697
         anyPulse = true;                 // TRACK_APP_LASTBAR_R696: the breath needs the frames
     if ((anyPulse || (m_landSixteenths && blink16Now()) || m_pluckSlots != 0 || m_r536Live || m_r651Live) && m_pulseTimer.isActive() == false)   // R536_TIMER_START   // runde 359 (R362: or the mini landing), R461_BREAK_PLUCK
     {
@@ -22142,6 +22163,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (m_pluckSlots != 0) ev << QString("pluck%1").arg(m_pluckSlots);
         if (m_r695Keys.isEmpty() == false) ev << "notes";              // TRACK_APP_NOTES_R695
         if (m_r696Beat == beat) ev << QString("breath%1").arg(int(qRound(100.0 * m_r696Depth)));   // TRACK_APP_LASTBAR_R696
+        if (m_r697Beat == beat) ev << QString("dip%1").arg(int(qRound(100.0 * m_r697Gain)));   // TRACK_APP_DIP_R697
         if ((m_fallFrom >= 0 && beat >= m_fallFrom && beat < m_fallFrom + m_fallLen) || m_fallAheadMul < 1.0) ev << "fall";
         if (m_musicDarkEvent.isEmpty() == false) ev << m_musicDarkEvent;   // runde 356
         if (m_hardStart && sectionChanged) ev << "land-hard";
@@ -23506,6 +23528,60 @@ void TrackEngine::reapplyLevels()
     r509PauseFrame(m_clock.elapsed());   // R509_PAUSE_REAPPLY: the comeback hit follows the dark's end, BLACKOUT, MASTER
 }
 
+/* =====================================================================
+ * TRACK_APP_DIP_R697 (his rule: "in gaps in grooves / builds / drops the light must still dip when the song suddenly gets
+ * quieter"). Over the 88 tracks the song falls under 0.70 of the bar before it - for one beat (three in four), or up to
+ * eight - about once in 32 beats of a groove or a drop and twice in a build: the bass out for a beat, a hole before a
+ * phrase turns, a chord left to ring. The light went down with it on 11-37 % of the single beats and 33-51 % of the longer
+ * ones, its median peak 0.95-1.00 of the beats before: R506 lets the light fall only where no hit comes, every kick and
+ * note opens it to full however quiet the beat is, and R356's following of the level is the breaks' alone.
+ *
+ * Read off the waveform (the whole track is known): a hole starts on a beat under 0.70 of the mean of the 4 beats before
+ * it, 0.12 of the track's top lower at least, and lasts while the song stays under that - eight beats at most, then it is
+ * the new level. The light goes down as far as the song does, over a tenth of a beat, and is back at once with it. A
+ * beat that still has its kick goes half the way: the kick is there, smaller. The slider: 0.55 of the way at 20 %, 0.71 at
+ * 45 %, all of it from 70 %. The laser bars go dark or stay as they are (a beam a little weaker is not seen), the
+ * animation laser goes dark in a deep one. Inside a section only (4 beats in); the music's own dark (R356, R509) and the
+ * breath before a drop (R696) go first. Not in a break (R356, R695), a mix, HOLD, CALM, a saved look, BLACKOUT, FLASH,
+ * LAST TRACK.
+ * ===================================================================== */
+qreal TrackEngine::r697Quiet(int beat, int secStart) const
+{
+    const int n = int(m_audLevel.count());
+    if (beat < 6 || beat > n)
+        return 1.0;
+    for (int s = qMax(qMax(5, secStart + 4), beat - 7); s <= beat; s++)
+    {
+        int sum = 0;
+        for (int b = s - 4; b < s; b++)
+            sum += m_audLevel.at(b - 1);
+        const qreal ref = qreal(sum) / 4.0;
+        bool hole = true;
+        for (int b = s; b <= beat && hole; b++)
+            hole = m_audLevel.at(b - 1) < 0.70 * ref && ref - m_audLevel.at(b - 1) >= 0.12 * 255.0;
+        if (hole)
+            return qBound(0.0, qreal(m_audLevel.at(beat - 1)) / ref, 1.0);
+    }
+    return 1.0;
+}
+
+qreal TrackEngine::r697Dip(const QString &group, qint64 now) const
+{
+    if (m_r697Beat < 0 || m_r697Beat != m_lastBeat || m_beatMs <= 0.0 || m_r697Gain >= 1.0
+        || m_flashHeld.contains(group) || m_padFlash.contains(group))
+        return 1.0;
+    const TrackGroup &g = m_groups.value(group);
+    const qreal beats = qreal(now - m_beatStartMs) / m_beatMs;
+    if (beats > 1.5)
+        return 1.0;                      // the deck stopped
+    if (g.patternDevice)
+        return m_r697Gain < 0.45 ? 0.0 : 1.0;
+    const auto of = [&g](qreal gain) { return g.lasers ? (gain < 0.62 ? 0.01 : 1.0) : gain; };
+    // a hit on this beat comes up only so far, from its first frame; a light that stands goes down over a tenth of a beat
+    const qreal to = of(m_r697Gain), from = m_pulseStart.value(group, -1) >= m_beatStartMs ? to : of(m_r697Was);
+    return from <= to ? to : from + (to - from) * qBound(0.0, beats / 0.10, 1.0);
+}
+
 qreal TrackEngine::r696Breath(const QString &group, qint64 now) const
 {
     // TRACK_APP_LASTBAR_R696: down over the first six tenths of the beat, held there; the drop's beat lets go (tick())
@@ -23527,7 +23603,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
 {
     qreal factor = 1.0;
     qint64 now = m_clock.elapsed();
-    const qreal r696 = r696Breath(group, now);   // TRACK_APP_LASTBAR_R696: on top of everything below, its floors too
+    const qreal r696 = r696Breath(group, now) * r697Dip(group, now);   // TRACK_APP_LASTBAR_R696: on top of everything below, its floors too; TRACK_APP_DIP_R697
 
     // R461_BREAK_PLUCK (Tobias 10-15, idea 3): the Minis twinkle on a break's own
     // pattern - 85 % between the notes, 100 % on them, a tenth of a beat to fall.
@@ -29188,6 +29264,7 @@ void TrackEngine::stopAll()
     m_r651Live = m_r651StrobeOn = m_r651BreakHigh = false;
     m_r695Keys.clear();                  // TRACK_APP_NOTES_R695
     m_r696Beat = -1;                     // TRACK_APP_LASTBAR_R696
+    m_r697Beat = -1;                     // TRACK_APP_DIP_R697
     m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666
     m_r651HitAt = -1;
     m_r653At = -1;
