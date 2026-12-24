@@ -17,6 +17,8 @@
 // The wave itself is TrackWave (qmlui/trackwave.cpp): pictures painted once, here only moved. frame() runs once a
 // frame while the song plays and the card is seen, and sets a handful of numbers; the flags, bar lines and poles
 // are children of one Item (scene) that slides. Nothing here is asked by the light: the engine never waits for it.
+// TRACK_APP_MIXVIEW_R704: WAVE 1 / 2 = which drawing the big wave has (manager.waveStyle). While the DJ mixes, two songs
+// stand against one line: TrackMixLayer.qml, loaded over the wave as soon as a second deck plays, and gone after it.
 
 import QtQuick
 
@@ -260,7 +262,9 @@ Item
     // one px (or a whole number of them) a frame at 60 Hz: nothing is resampled, nothing shimmers. pitch: the deck's own
     // tempo against the song's, so that holds on a pitched deck too (followed slowly: see pitchLook)
     property real pitch: 1.0
-    readonly property real k0: Math.max(1, Math.round(0.06 * u * dpr * 1000 / 60)) / (dpr * 1000 / 60) / pitch
+    readonly property real kFrame: Math.max(1, Math.round(0.06 * u * dpr * 1000 / 60)) / (dpr * 1000 / 60)
+    readonly property real k0: kFrame / pitch
+    readonly property int drawing: manager && manager.waveStyle === 2 ? 2 : 1       // TRACK_APP_MIXVIEW_R704: his WAVE button
     readonly property real k1: width / 8 / barMs
     property real camE: 0
     property real camK: 0.06
@@ -342,6 +346,7 @@ Item
     readonly property bool loopOn: loopA > 0 && loopB >= loopA
     readonly property real loopMs0: { var dep = gridTick; return loopOn ? manager.waveMs(loopA) : 0 }
     readonly property real loopMs1: { var dep = gridTick; return loopOn ? manager.waveMs(loopB + 1) : 0 }
+    readonly property string loopName: { var n = loopOn ? loopB - loopA + 1 : 0; return n % 4 === 0 ? n / 4 + " " + (n === 4 ? qsTr("BAR") : qsTr("BARS")) : n + " " + (n === 1 ? qsTr("BEAT") : qsTr("BEATS")) }
     readonly property bool loopStands: loopOn && (loopMs1 - loopMs0) * k0 < width - lineX - 60 * u
 
     function camera(dt, real)
@@ -413,7 +418,7 @@ Item
     {
         id: clock
         objectName: "liveDeckClock"
-        running: card.seen && (card.playing || card.settling || card.ptr !== null)
+        running: card.seen && (card.playing || card.settling || card.ptr !== null || card.mixRolls)
         onRunningChanged: if (running) card.cam.fresh = true
         onTriggered: card.frame(frameTime * 1000)
     }
@@ -476,6 +481,7 @@ Item
         // at rest and the song stands: nothing more to draw until something happens
         var still = !ptr && mode === "roll" && camE === cam.to && cam.lag === 0 && !cam.frozen && bigOff === 0 && rowE === (rowOpen ? 1 : 0)
         if (editing && !ptr && camE === cam.to && cam.t0 === cam.t0T && bigOff === 0 && Math.abs(poleX - xBeat(editBeat)) < 0.6) still = true
+        if (mixLoad.item && mixLoad.item.frame(dt)) still = false          // TRACK_APP_MIXVIEW_R704
         stillFrames = still ? stillFrames + 1 : 0
         if (stillFrames > 6 && settling) settling = false
     }
@@ -489,7 +495,7 @@ Item
         property real last: 0
         property real ms: 0
         property real at: 0
-        interval: 4000; repeat: true; running: card.seen && card.playing && !card.busy && !card.loopOn
+        interval: 4000; repeat: true; running: card.seen && card.playing && !card.busy && !card.loopOn && !card.mixUp
         onRunningChanged: { at = 0; last = 0 }
         onTriggered:
         {
@@ -500,6 +506,52 @@ Item
             if (Math.abs(r - last) < 0.002 && Math.abs(r - card.pitch) > 0.003) card.pitch = Math.abs(r - 1) < 0.002 ? 1 : (r + last) / 2
             last = r
         }
+    }
+
+    // ---------------------------------------------------------------- two songs at once (TRACK_APP_MIXVIEW_R704)
+    //  The manager says when (mixView) and which songs (mixTop, mixBottom); here it is folded in and out. It comes when
+    //  both waves are painted and nothing is in the hand (a flag, a finger, the PLAN's open card), and goes when the big
+    //  wave under it has its song
+    readonly property bool mixAsked: !!manager && manager.mixView === true && beatCount > 0
+    readonly property bool mixComes: !!manager && manager.mixShown === true && !!manager.mixTop && !!manager.mixBottom
+                                     && manager.mixTop.waveReady === true && manager.mixBottom.waveReady === true
+    readonly property bool mixFree: mode === "roll" && camE === 0 && ptr === null && !(page && page.planCardOpen === true)
+    readonly property bool mixPainted: mixLoad.item !== null && mixLoad.item.ready === true
+    readonly property bool mixBack: songThere && songIn >= 1
+    property bool mixUp: false
+    property int mixSide: 0                     // the song the light follows as it folds: 0 the upper, 1 the lower one
+    property real mixA: mixUp ? 1 : 0           // 0 = the card as ever, 1 = the two songs
+    Behavior on mixA { enabled: card.animate; NumberAnimation { duration: 350; easing.type: Easing.InOutCubic } }
+    readonly property bool mixShows: mixUp || mixA > 0
+    readonly property bool mixRolls: mixShows && mixLoad.item !== null && mixLoad.item.playing === true
+    readonly property real under: mixA >= 0.5 ? 0 : 1       // all of it lies under the mix: nothing here is drawn then
+    onMixAskedChanged: mixLook()
+    onMixFreeChanged: Qt.callLater(mixLook)     // after the finger's own: letting go of a flag may open it
+    onMixPaintedChanged: mixLook()
+    onMixShowsChanged: { if (mixShows && mixLoad.item) mixLoad.item.frame(16); wake() }     // at its place from the first picture on
+    function mixLook()
+    {
+        if (mixAsked)
+        {
+            mixLeave.stop()
+            if (!mixUp && mixFree && mixPainted) { mixSide = manager.mixLight === 1 ? 1 : 0; mixUp = true }
+        }
+        else if (mixUp && manager && manager.mixShown === false && mixBack) mixEnd()       // MIX OFF: at once
+        else if (mixUp && !mixLeave.running) { mixLeave.n = 0; mixLeave.start() }
+    }
+    function mixEnd() { mixLeave.stop(); mixSide = manager && manager.mixLight === 1 ? 1 : 0; mixUp = false }
+    // the mix is over (or blinked: another song came in on that deck). The wave under it gets a second to have its song
+    Timer { id: mixLeave; property int n: 0; interval: 200; repeat: true; onTriggered: if (card.mixBack || ++n >= 5) card.mixEnd() }
+    // the wave under it is painted for the speed its lane has: nothing jumps when it comes up
+    readonly property real mixPitch: mixUp && mixLoad.item !== null ? mixLoad.item.litPitch : 0
+    onMixPitchChanged: if (mixPitch > 0.4 && Math.abs(mixPitch - pitch) > 0.0001) pitch = mixPitch
+    Loader
+    {
+        id: mixLoad
+        z: 3
+        active: card.mixComes || card.mixAsked || card.mixShows
+        asynchronous: true
+        Component.onCompleted: setSource("TrackMixLayer.qml", { card: card })
     }
 
     // ---------------------------------------------------------------- the hand
@@ -631,6 +683,7 @@ Item
     function press(x, y)
     {
         if (ptr || beatCount <= 0 || !editable) return      // the classic page (no roles) has no flags to touch
+        if (mixShows) return                                // two songs: a finger does nothing, for as long as it stays down
         var h = hitAt(x, y)
         ptr = { x: x, y: y, x0: x, y0: y, ts: Date.now(), h: h, go: false, dead: false, pan: false, t0: cam.t0T }
         fingerX = x; fingerY = y
@@ -985,6 +1038,7 @@ Item
     // the bars: as many as fit, the same ones moved on as the song rolls
     Item
     {
+        opacity: card.under
         x: card.sceneX; y: card.liveY; height: card.liveH
         Repeater
         {
@@ -1044,12 +1098,13 @@ Item
         objectName: "waveRoll"
         manager: card.manager
         view: "roll"
+        drawing: card.drawing
         width: card.width; y: card.waveY; height: card.waveH
         paintHeight: card.ribY0 - 2 - card.liveY
         pxPerMs: card.k0
         shownPxPerMs: card.camE > 0 ? card.camK : 0
         leftMs: card.camLeft
-        opacity: card.songIn * (card.camE < 0.35 ? 1 : card.clamp(1 - (card.camE - 0.35) / 0.3, 0, 1))
+        opacity: card.under * card.songIn * (card.camE < 0.35 ? 1 : card.clamp(1 - (card.camE - 0.35) / 0.3, 0, 1))
         visible: card.camE < 0.7
     }
     TrackWave
@@ -1058,6 +1113,7 @@ Item
         objectName: "waveOpen"
         manager: card.manager
         view: "open"
+        drawing: card.drawing
         width: card.width; y: card.waveY; height: card.waveH
         paintHeight: card.ribY0 - 2 - card.liveY - card.lift - card.numH
         pxPerMs: card.k1
@@ -1082,6 +1138,7 @@ Item
     {
         id: scene
         objectName: "liveScene"
+        opacity: card.under
         x: card.sceneX
         // ---- the ground: every section, from its flag to the next
         Repeater
@@ -1314,7 +1371,7 @@ Item
         x: Math.max(x0, Math.min(card.ox, x0 + loopW - width))
         y: card.liveY + card.liveH - height; width: loopW > wordW && loopW < wordW + 24 * card.u ? loopW : wordW; height: Math.max(20, Math.round(28 * card.u)); color: "#A5A5AF"
         Words { id: loopText; anchors.centerIn: parent; font.pixelSize: card.fs(14)
-                text: { var n = card.loopB - card.loopA + 1; return qsTr("LOOP") + "  ·  " + (n % 4 === 0 ? n / 4 + " " + (n === 4 ? qsTr("BAR") : qsTr("BARS")) : n + " " + (n === 1 ? qsTr("BEAT") : qsTr("BEATS"))) } }
+                text: qsTr("LOOP") + "  ·  " + card.loopName }
     }
     // the pole that rises under a finger that stays
     readonly property bool rising: ptr !== null && mode !== "place" && mode !== "drag" && riseP > 0
@@ -1416,6 +1473,7 @@ Item
     Item
     {
         objectName: "overview"
+        opacity: card.under
         width: card.width; height: card.liveY - 5
         Repeater
         {

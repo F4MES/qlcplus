@@ -85,7 +85,8 @@ Rectangle
     // TRACK_APP_FIX_R575 (review): an open LASER list / RECENT SAVED ate the next press on BLACKOUT or FLASH and
     // stayed open all night - they close by themselves after 12 s, the list when its page goes
     Timer { interval: 12000; running: trackViewRoot.aniListOpen; onTriggered: trackViewRoot.aniListOpen = false }
-    Timer { interval: 12000; running: trackViewRoot.savedRecentOpen; onTriggered: trackViewRoot.savedRecentOpen = false }
+    Timer { interval: 12000; running: trackViewRoot.savedRecentOpen; onTriggered: trackViewRoot.savedShut(600) }
+    function savedShut(ms) { if (recentPopup.visible) tapVeil.over(recentPopup, ms); savedRecentOpen = false }      // TRACK_APP_MIXVIEW_R704: as planShut()
     onPosPageChanged: aniListOpen = false
     // TRACK_APP_FIX_R701: only while they are on the screen - the engine says savedLooksChanged at every section change
     // that moves a look's next section, and both lists (every saved look, twice) were built again behind the page
@@ -214,13 +215,21 @@ Rectangle
         var secs = []
         for (var i = 0; i < mk.length; i++)
             secs.push({ beat: mk[i].beat, end: i + 1 < mk.length ? mk[i + 1].beat : beatCount + 1, type: mk[i].type })
-        planModel = trackEngine.planLaneOf(secs, trackManager.currentBeat)
-        var nx = planCardSec()          // R484_PL_REFRESH: the card's own section, next or later
+        var model = trackEngine.planLaneOf(secs, trackManager.currentBeat), nx = null
+        for (var j = 0; j < model.length; j++)      // R484_PL_REFRESH: the card's own section, next or later
+            if (model[j].beat === planCardBeat) nx = model[j]
         if (planCardOpen && (nx === null || !planEditable(nx)))
-            planCardOpen = false
+            planShut(600)               // TRACK_APP_MIXVIEW_R704: before the model: the card is still where he sees it
+        planModel = model
         if (planCardOpen)
             planCardRows = planRowsOf(nx)
     }
+    // TRACK_APP_MIXVIEW_R704: the card shuts by itself, or he taps its CLOSE. His next tap is meant for the card still - on a
+    // low page it hung over ENERGY and SECTION: for ms nothing under it takes a finger
+    function planShut(ms) { if (planCardOpen && planCard.visible) tapVeil.over(planCard, ms); planCardOpen = false }
+    // a mix waits while he picks in the card - for 12 s without a touch on it
+    function planTouched() { if (planAway.running) planAway.restart() }
+    Timer { id: planAway; objectName: "planAway"; interval: 12000; running: trackViewRoot.planCardOpen && waveDeck.mixAsked && !waveDeck.mixUp; onTriggered: trackViewRoot.planShut(600) }
     function hitName(kind) { return kind === 1 ? qsTr("FLASH") : (kind === 2 ? qsTr("STROBE") : (kind === 3 ? qsTr("DARK \u2192 BANG") : "")) }
     // the next section is the RIG's plan; R484_PL_EDITABLE (Tobias 10-19: "goer det muligt at man
     // kan aendre planen gennem hele tracket fremad"): a later one ("ahead") is his to pick too -
@@ -488,6 +497,7 @@ Rectangle
         property bool ring: false             // a white frame: pinned by hand
         property real fontPx: trackViewRoot.fs(14)
         property bool fit: false              // TRACK_APP_FIX_R570: the text ends with "..." inside the tile
+        property color idleInk: "#D6D6DC"     // TRACK_APP_MIXVIEW_R704: its text when it is not on
         property alias input: btnInput
         property bool touchInputEnabled: true
         // TRACK_APP_HELPDJ_R627: an AUTO that is off - that part runs by hand - glows green, slowly, until it is on
@@ -561,7 +571,7 @@ Rectangle
                 elide: btn.fit ? Text.ElideRight : Text.ElideNone
                 text: btn.text
                 color: btn.full ? (btn.lightFill ? "#101010" : "#FFFFFF")
-                       : ((btn.active || btn.idleTint) ? Qt.lighter(btn.tone, 1.45) : "#D6D6DC")
+                       : ((btn.active || btn.idleTint) ? Qt.lighter(btn.tone, 1.45) : btn.idleInk)
                 Behavior on color { enabled: trackViewRoot.animate; ColorAnimation { duration: 150 } }
                 font.bold: true
                 font.pixelSize: btn.fontPx
@@ -1530,6 +1540,7 @@ Rectangle
                 stripTo: rail.x + verdictTools.x + verdictTools.width - thumbRow.width
                 covered: trackViewRoot.setupOpen || trackViewRoot.helpOpen || hazeWarn.visible || oldShowDialog.visible
                 onTouched: { verdictTools.blaming = 0; trackViewRoot.planCardOpen = false }
+                onMixUpChanged: if (mixUp) trackViewRoot.planShut(600)       // TRACK_APP_MIXVIEW_R704: it waited for the card; never both
             }
             // where the empty page's box stands
             Item { id: waveSpot; x: Math.round(12 * trackViewRoot.ks); width: parent.width - 2 * x; height: parent.height - trackViewRoot.railH }
@@ -1766,6 +1777,17 @@ Rectangle
 
                 readonly property real bh: Math.max(48, Math.round(52 * trackViewRoot.ks))
                 readonly property bool tools: trackManager && trackManager.beatCount > 0 && trackManager.roleMode
+                // TRACK_APP_MIXVIEW_R704: a double tap. The seven kinds stand over WAVE and MIX, the thumbs' list and the
+                // place where a flag is pulled out over all of the strip: the second tap found what stood there before, turned
+                // MIX off or voted. Half a second after they are gone it does nothing
+                readonly property bool kindsLive: !kindsLock.running && live && waveDeck.mode === "roll" && waveDeck.camE === 0
+                readonly property bool live: !stripLock.running
+                readonly property bool kindsOver: waveDeck.rowOpen
+                readonly property bool stripOver: waveDeck.stripTaken || verdictTools.blaming !== 0
+                onKindsOverChanged: if (!kindsOver) kindsLock.restart()
+                onStripOverChanged: if (!stripOver) stripLock.restart()
+                Timer { id: kindsLock; interval: 500 }
+                Timer { id: stripLock; interval: 500 }
 
                 Row
                 {
@@ -1789,7 +1811,41 @@ Rectangle
                         active: trackEngine ? trackEngine.planLane === true : false
                         text: active ? qsTr("PLAN  ON") : qsTr("PLAN  OFF")
                         tone: trackViewRoot.cGold
+                        enabled: !waveDeck.mixShows       // TRACK_APP_MIXVIEW_R704: two songs show, the PLAN waits
+                        touchInputEnabled: rail.live
                         onTapped: if (trackEngine) trackEngine.planLane = !active
+                    }
+
+                    // TRACK_APP_MIXVIEW_R704 (Tobias 12-24, "nice, byg det hele og byg ogsaa en toggle til at slaa mixing
+                    // fra og til"): which of the two drawings the big wave has, and whether a mix shows both songs. Neither
+                    // is gold when on: gold = something lies over the wave
+                    Btn
+                    {
+                        id: waveToggle
+                        objectName: "waveToggle"
+                        visible: !!trackManager && trackManager.waveStyle !== undefined && waveDeck.rowE < 1
+                        opacity: 1 - waveDeck.rowE        // the seven kinds stand here
+                        enabled: !waveDeck.rowOpen
+                        touchInputEnabled: rail.kindsLive
+                        width: Math.max(80, Math.round(127 * trackViewRoot.ks))
+                        height: rail.bh
+                        text: qsTr("WAVE") + "  " + (waveDeck.drawing)
+                        onTapped: trackManager.waveStyle = waveDeck.drawing === 1 ? 2 : 1
+                    }
+                    Btn
+                    {
+                        id: mixToggle
+                        objectName: "mixToggle"
+                        readonly property bool on: !!trackManager && trackManager.mixShown === true
+                        visible: waveToggle.visible
+                        opacity: waveToggle.opacity
+                        enabled: waveToggle.enabled
+                        touchInputEnabled: rail.kindsLive
+                        width: waveToggle.width
+                        height: rail.bh
+                        text: on ? qsTr("MIX  ON") : qsTr("MIX  OFF")
+                        idleInk: on ? "#D6D6DC" : trackViewRoot.cMute
+                        onTapped: trackManager.mixShown = !on
                     }
 
                     // R452_HIT_LIVE: DROP HIT moved to LIVE, beside FLASH WHITE (Tobias 10-14)
@@ -1802,7 +1858,7 @@ Rectangle
                         objectName: "undoFlag"
                         visible: !!trackManager && trackManager.canUndoMarkers === true && waveDeck.mode === "roll" && waveDeck.camE === 0
                         readonly property real room: verdictTools.x + verdictTools.width - thumbRow.width - railLeft.x - planToggle.width
-                                                     - 3 * railLeft.spacing - undoIcon.width - undoWord.implicitWidth - Math.round(60 * trackViewRoot.ks)
+                                                     - 2 * (waveToggle.width + railLeft.spacing) - 3 * railLeft.spacing - undoIcon.width - undoWord.implicitWidth - Math.round(60 * trackViewRoot.ks)
                         width: undoRow.width + Math.round(40 * trackViewRoot.ks)
                         height: rail.bh
                         radius: Math.round(10 * trackViewRoot.ks)
@@ -1823,7 +1879,7 @@ Rectangle
                                 color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(14)
                             }
                         }
-                        TouchInput { id: undoIn; onReleasedAt: (x, y, inside) => { if (inside) waveDeck.undo() } }
+                        TouchInput { id: undoIn; enabled: rail.live; onReleasedAt: (x, y, inside) => { if (inside) waveDeck.undo() } }
                     }
                 }
 
@@ -1896,6 +1952,7 @@ Rectangle
                             width: Math.round(110 * trackViewRoot.ks); height: rail.bh
                             text: "SAVED"; icon: "savedLooks"; fontPx: trackViewRoot.fs(12)
                             active: trackViewRoot.savedRecentOpen; tone: trackViewRoot.cBlue
+                            touchInputEnabled: rail.live
                             onTapped: trackViewRoot.savedRecentOpen = !trackViewRoot.savedRecentOpen
                         }
                         Repeater
@@ -1939,6 +1996,7 @@ Rectangle
                                 {
                                     property bool wasHeld: false
                                     holdEnabled: true
+                                    enabled: rail.live
                                     // the instant the finger lands is the moment judged
                                     onPressedAt: (x, y) => { wasHeld = false; if (trackEngine) trackEngine.markVerdictPoint() }
                                     onHeld:
@@ -3865,7 +3923,7 @@ Rectangle
         border.width: 2
         border.color: "#E03030"
         // a press on the card reaches nothing under it (the page's one touch pattern)
-        TouchInput { }
+        TouchInput { onPressedAt: (x, y) => trackViewRoot.planTouched() }
         Column
         {
             id: cardCol
@@ -3936,6 +3994,7 @@ Rectangle
                     }
                     TouchInput
                     {
+                        onPressedAt: (x, y) => trackViewRoot.planTouched()
                         onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.planToggle(modelData.key) }   // R484_PL_ROW_TAP
                     }
                 }
@@ -3951,7 +4010,7 @@ Rectangle
                     fontPx: trackViewRoot.fs(12)
                     text: qsTr("ENGINE DECIDES")
                     enabled: planCard.nx !== null && (planCard.nx.mode === "his" || planCard.nx.mode === "mem" || planCard.nx.mode === "saved")
-                    onTapped: trackViewRoot.planDecides()   // R484_PL_ENGINE_BTN: the next section's or the later one's
+                    onTapped: { trackViewRoot.planTouched(); trackViewRoot.planDecides() }   // R484_PL_ENGINE_BTN: the next section's or the later one's
                 }
                 Btn
                 {
@@ -3959,7 +4018,7 @@ Rectangle
                     width: Math.round(270 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
                     fontPx: trackViewRoot.fs(12)
                     text: qsTr("FORGET FOR THIS TRACK")
-                    onTapped: if (trackEngine) trackEngine.planForgetTrack()
+                    onTapped: { trackViewRoot.planTouched(); if (trackEngine) trackEngine.planForgetTrack() }
                 }
                 Btn
                 {
@@ -3967,10 +4026,22 @@ Rectangle
                     width: Math.round(120 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
                     fontPx: trackViewRoot.fs(12)
                     text: qsTr("CLOSE")
-                    onTapped: trackViewRoot.planCardOpen = false
+                    onTapped: trackViewRoot.planShut(500)
                 }
             }
         }
+    }
+
+    // TRACK_APP_MIXVIEW_R704: where a card or a list just shut: a tap that was meant for it does nothing (planShut, savedShut)
+    Item
+    {
+        id: tapVeil
+        objectName: "tapVeil"
+        z: 905                          // over the page, under the closing warning (910)
+        visible: veilRun.running && !planCard.visible && !recentPopup.visible       // open again: it takes the finger
+        function over(item, ms) { x = item.x; y = item.y; width = item.width; height = item.height; veilRun.interval = ms; veilRun.restart() }
+        TouchInput { }
+        Timer { id: veilRun }
     }
 
     // =====================================================================
@@ -4261,7 +4332,9 @@ Rectangle
         Column
         {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.max(helpOverlay.pad, (helpOverlay.waveH - height) / 2)
+            // TRACK_APP_MIXVIEW_R704: clear of the WAVE / MIX line under it (a low page)
+            y: Math.min(Math.max(helpOverlay.pad, (helpOverlay.waveH - height) / 2),
+                        rail.y + (rail.height - helpOverlay.tagH) / 2 - height - Math.round(8 * trackViewRoot.ks))
             spacing: Math.round(10 * trackViewRoot.ks)
             HelpTag
             {
@@ -4281,7 +4354,8 @@ Rectangle
                 width: Math.min(helpOverlay.width - 2 * helpOverlay.pad, Math.round(620 * trackViewRoot.ks))
                 height: helpOverlay.tagH * 1.25
                 head: qsTr("A SECTION IS WRONG?")
-                body: qsTr("Tap its flag and pick the right one. Hold the wave for a new flag.")
+                body: waveDeck.mixShows ? qsTr("Two songs show: tap MIX to get the flags back.")      // TRACK_APP_MIXVIEW_R704
+                                        : qsTr("Tap its flag and pick the right one. Hold the wave for a new flag.")
                 px: helpOverlay.tagPx
             }
             HelpTag
@@ -4302,6 +4376,19 @@ Rectangle
                 }
                 px: helpOverlay.tagPx
             }
+        }
+
+        // TRACK_APP_MIXVIEW_R704: the wave's two buttons, beside them (what stands there else is a warning or UNDO)
+        HelpTag
+        {
+            objectName: "helpDj:wave"
+            visible: rail.tools === true
+            x: rail.x + railLeft.x + mixToggle.x + mixToggle.width + Math.round(14 * trackViewRoot.ks)
+            y: rail.y + (rail.height - height) / 2
+            width: Math.min(helpOverlay.width - x - helpOverlay.pad, Math.round(760 * trackViewRoot.ks))
+            height: helpOverlay.tagH
+            arrow: "\u25C0"; px: helpOverlay.tagPx
+            body: qsTr("WAVE - two ways to draw the track.  MIX - both songs show while you mix")
         }
 
         // ---- RIG: the lamps
@@ -4954,14 +5041,14 @@ Rectangle
             x: parent.width - width; y: 0
             width: Math.max(72, Math.round(72 * trackViewRoot.ks))
             height: recentPopup.pad + recentPopup.titleH
-            TouchInput { onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.savedRecentOpen = false } }
+            TouchInput { onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.savedShut(500) } }
         }
         Btn
         {
             objectName: "recentSavedClose"
             x: parent.width - width - recentPopup.pad; y: recentPopup.pad - 3
             width: 38; height: 32; text: "×"; fontPx: 20
-            onTapped: trackViewRoot.savedRecentOpen = false
+            onTapped: trackViewRoot.savedShut(500)
         }
         Text
         {
