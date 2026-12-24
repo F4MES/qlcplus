@@ -164,6 +164,30 @@ TrackManager::TrackManager(QQuickView *view, Doc *doc, QObject *parent)
         m_wave->m_wait = false;
         emit waveChanged();
     });
+    // TRACK_APP_MIXVIEW_R704: the two lanes, and what can change who is in them
+    m_mixTop = new TrackDeck(&m_waveTime, this);
+    m_mixBottom = new TrackDeck(&m_waveTime, this);
+    m_mixShown = settings.value(QStringLiteral("trackengine/mix-view"), true).toBool();
+    m_waveStyle = settings.value(QStringLiteral("trackengine/wave-style"), 1).toInt() == 2 ? 2 : 1;
+    m_mixTimer.setSingleShot(true);
+    connect(&m_mixTimer, &QTimer::timeout, this, &TrackManager::mixUpdate);
+    connect(this, &TrackManager::mixChanged, this, &TrackManager::mixUpdate);
+    connect(this, &TrackManager::linkChanged, this, &TrackManager::mixUpdate);
+    connect(this, &TrackManager::testTrackChanged, this, &TrackManager::mixUpdate);
+    connect(this, &TrackManager::markersChanged, this, [this]() {
+        if (m_songLight.isNull())
+            return;                      // (a flag he moves on the song the light follows moves in its lane)
+        m_songLight->setFlags(m_markers);
+        mixShow(m_songLight);
+    });
+    connect(this, &TrackManager::aiChanged, this, [this]() {
+        for (auto it = m_songs.constBegin(); it != m_songs.constEnd(); ++it)
+            if (it.value() != m_songLight)
+            {
+                mixFlags(it.value());
+                mixShow(it.value());
+            }
+    });
     m_mixing = false;
     m_dropKick = settings.value(SETTINGS_TRACK_DROPKICK, 0.55).toDouble();
     m_breakKick = settings.value(SETTINGS_TRACK_BREAKKICK, 0.30).toDouble();
@@ -370,6 +394,7 @@ void TrackManager::forgetLinkState()
 {
     // LINK_FORGET_FJ3_FN: what BLT had told us about the other decks
     const bool had = m_mixing || m_nextTitle.isEmpty() == false || m_nextMarkers.isEmpty() == false;
+    m_mixReader = false;                     // TRACK_APP_MIXVIEW_R704
     m_mixing = false;
     m_nextTitle.clear();
     m_nextMarkers.clear();
@@ -435,13 +460,27 @@ void TrackManager::slotReadyRead()
     // moves the rest of the buffer per line
     int start = 0, idx;
     QList<QByteArray> lines;             // R303_POS_BURST: cut first, then handle
+    // TRACK_APP_MIXVIEW_R704: what the reader says of the OTHER deck is for the page alone. It is taken out here and
+    // handled when everything else of this read is - so the light has its beat first, and the burst below sees the
+    // very lines it saw before there were any
+    QList<QByteArray> extras;
+    int extrasOld = 0;                   // how many of them have a line behind them that was not one
     while ((idx = buf.indexOf('\n', start)) >= 0)
     {
         QByteArray line = buf.mid(start, idx - start).trimmed();
         start = idx + 1;
-        if (line.isEmpty() == false)
-            lines.append(line);
+        if (line.isEmpty())
+            continue;
+        if (line.contains("\"evt\":\"mixpos\"") || line.contains("\"evt\":\"mixwave\""))
+        {
+            extras.append(line);
+            continue;
+        }
+        extrasOld = int(extras.count());
+        lines.append(line);
     }
+    if (extras.isEmpty() == false)
+        m_readMs = waveNow();            // when they came: the light's lines run first and take their time
     // a playing pos with a later, higher playing pos right behind it: skip it
     auto playingBeat = [](const QByteArray &l) -> int {
         if (l.contains("\"pos\"") == false)
@@ -465,6 +504,12 @@ void TrackManager::slotReadyRead()
         }
         handleLine(lines.at(i));
     }
+    for (int i = 0; i < extras.count(); i++)
+    {
+        m_readOld = i < extrasOld;
+        handleLine(extras.at(i));
+    }
+    m_readOld = false;
     if (start > 0)
         buf.remove(0, start);
     if (m_clients.contains(sock))
@@ -501,9 +546,14 @@ void TrackManager::handleLine(const QByteArray &line)
     {
         wavePlace(obj);                  // TRACK_APP_LIVEDECK_R702: before the engine's own filters, which it never sees
         handlePosition(obj);
+        mixLightPlace(obj);              // TRACK_APP_MIXVIEW_R704
     }
     else if (evt == QStringLiteral("wave"))
         waveFrames(obj);
+    else if (evt == QStringLiteral("mixwave"))
+        mixWave(obj);                    // TRACK_APP_MIXVIEW_R704
+    else if (evt == QStringLiteral("mixpos"))
+        mixPlace(obj, m_readMs);
     else
         handleExtra(evt, obj);
 }
@@ -700,6 +750,7 @@ void TrackManager::handleTrack(const QJsonObject &obj)
              << m_markers.count() << "markers";
 
     waveTrack();                         // TRACK_APP_LIVEDECK_R702
+    mixTrack();                          // TRACK_APP_MIXVIEW_R704
     emit trackChanged();
     emit markersChanged();
     emit positionChanged();
@@ -1830,6 +1881,19 @@ void TrackManager::waveTrack()
         && m_wave->m_player == m_trackPlayer && m_wave->m_beats == m_beatCount)
         return;
 
+    // TRACK_APP_MIXVIEW_R704: the light goes over to the other song of the mix. Its frames are here - the very same
+    // ones, so nothing is painted again - and so is its place
+    const TrackSong::Ptr song = m_testTrack ? TrackSong::Ptr() : m_songs.value(m_trackPlayer);
+    if (song.isNull() == false && song != m_songLight && song->is(m_title, m_trackPlayer, m_beatCount)
+        && song->m_wave.isNull() == false)
+    {
+        if (m_waveClock.known() == false && song->m_clock.known() && waveNow() - song->m_playedAt < 1500.0)
+            m_waveClock = song->m_clock;
+        m_wave = song->m_wave;
+        emit waveChanged();
+        return;
+    }
+
     const bool same = m_wave.isNull() == false && m_wave->m_title == m_title && m_wave->m_player == m_trackPlayer
                    && m_wave->m_beats == m_beatCount;
     const auto bytes = [](const QVariantList &list) {
@@ -1892,6 +1956,7 @@ void TrackManager::waveFrames(const QJsonObject &obj)
         m_waveClock.move(waveNow(), wave->beatMs(m_wave->beatAt(m_waveClock.at(waveNow()))));
     m_wave = wave;
     emit waveChanged();
+    mixTrack();                          // TRACK_APP_MIXVIEW_R704
 }
 
 void TrackManager::wavePlace(const QJsonObject &obj)
@@ -1968,6 +2033,336 @@ int TrackManager::loopToBeat() const
     if (m_cdjLoopTo > 0)
         return m_cdjLoopTo;
     return loopFromBeat() > 0 ? m_loopTop : -1;
+}
+
+/*********************************************************************
+ * TRACK_APP_MIXVIEW_R704 (Tobias 12-24, the mix prototype: "nice, build it all"): the two songs of a mix
+ *
+ * The reader sends the OTHER deck's song ("mixwave") as soon as that deck plays, and its place at every beat ("mixpos").
+ * Which songs there are is kept by player (m_songs); a lane only points at one of them. So when the light goes over to
+ * the other deck nothing moves and nothing is painted: the page's wave and the lane are one and the same object.
+ * Nothing here is read by the engine: missing, late or broken, the light runs as it did and the page shows one song.
+ *********************************************************************/
+
+#define TRACK_MIX_FOLD_MS    2000            // the page folds the mix away in this time
+#define TRACK_MIX_BLINK_MS   20000.0         // the same two songs again so soon: the same mix, in the same lanes
+#define TRACK_MIX_CUED_MS    20000.0         // a deck that stopped keeps its lane this long before a mix
+#define TRACK_MIX_UNSEEN_MS  1000.0          // another song came in, its waveform has not: the old one stays this long
+#define TRACK_MIX_QUIET_MS   6000.0          // no word of a song that plays: its CDJ is off. More than the 4 s after which the
+                                             // reader ends a mix - it never does for a deck that is gone
+
+void TrackManager::setWaveStyle(int style)
+{
+    style = style == 2 ? 2 : 1;
+    if (style == m_waveStyle)
+        return;
+    m_waveStyle = style;
+    QSettings().setValue(QStringLiteral("trackengine/wave-style"), m_waveStyle);
+    emit waveStyleChanged();
+}
+
+void TrackManager::setMixShown(bool on)
+{
+    if (on == m_mixShown)
+        return;
+    m_mixShown = on;
+    QSettings().setValue(QStringLiteral("trackengine/mix-view"), m_mixShown);
+    const bool was = m_mixView;
+    mixUpdate();
+    if (was == m_mixView)
+        emit mixViewChanged();               // else mixUpdate() has said it
+}
+
+void TrackManager::mixTrack()
+{
+    if (m_testTrack || m_beatCount <= 0 || m_trackPlayer < 1)
+    {
+        m_songLight.clear();
+        mixUpdate();
+        return;
+    }
+    TrackSong::Ptr song = m_songs.value(m_trackPlayer);
+    if (song.isNull() || song->is(m_title, m_trackPlayer, m_beatCount) == false)
+    {
+        song.reset(new TrackSong);
+        song->m_title = m_title;
+        song->m_player = m_trackPlayer;
+        song->m_beats = m_beatCount;
+        m_songs.insert(m_trackPlayer, song);
+    }
+    // the light came from another deck: that one is the other now, unless a third one is shown already
+    if (m_mixOther == m_trackPlayer)
+        m_mixOther = -1;
+    if (m_mixOther < 1 && m_songLight.isNull() == false && m_songLight->m_player != m_trackPlayer)
+        m_mixOther = m_songLight->m_player;
+    m_songLight = song;
+    song->m_downbeat = m_downbeat;
+    song->setFlags(m_markers);
+    if (m_wave.isNull() == false && m_wave->coarse() == false)
+    {
+        song->m_wave = m_wave;
+        if (m_waveClock.known())
+            song->m_clock = m_waveClock;
+    }
+    mixUpdate();
+}
+
+void TrackManager::mixLightPlace(const QJsonObject &obj)
+{
+    const TrackSong::Ptr song = m_songLight;
+    if (song.isNull() || song->m_wave.isNull() || song->m_wave != m_wave)
+        return;
+    const bool ready = song->ready();
+    song->m_clock = m_waveClock;             // one clock for both: the lane stands where the big wave stands
+    song->m_playing = obj.value(QStringLiteral("playing")).toBool(true);
+    // a CDJ that is switched off: the reader goes on saying the last beat it heard of, without a place. No news
+    const int beat = obj.value(QStringLiteral("beat")).toInt();
+    const bool news = song->m_playing && (obj.contains(QStringLiteral("ms")) || beat != song->m_beatSaid);
+    song->m_beatSaid = beat;
+    if (news)
+        song->m_playedAt = waveNow();
+    song->setSpeed(obj.value(QStringLiteral("bpm")).toDouble(), qMax(1, obj.value(QStringLiteral("beat")).toInt()), waveNow());
+    if ((ready == false && song->ready()) || (news && m_mixRuns && m_mixView == false))
+        mixUpdate();
+    else
+        mixShow(song);
+}
+
+void TrackManager::mixWave(const QJsonObject &obj)
+{
+    const QString title = obj.value(QStringLiteral("title")).toString();
+    const int player = obj.value(QStringLiteral("player")).toInt(-1), beats = obj.value(QStringLiteral("beats")).toInt();
+    const bool frames = obj.contains(QStringLiteral("frames"));
+    if (player < 1 || player > 6 || title.isEmpty() || (frames && beats <= 0))
+        return;
+    // the light has gone to that deck since it was sent, and to another song: too late
+    if (m_songLight.isNull() == false && m_songLight->m_player == player && m_songLight->is(title, player, beats) == false)
+        return;
+    TrackSong::Ptr song = m_songs.value(player);
+    const bool same = song.isNull() == false && song->is(title, player, beats);
+    TrackWaveData::Ptr wave;
+    if (frames)
+    {
+        if (obj.value(QStringLiteral("fps")).toInt(150) != 150)
+            return;
+        wave.reset(new TrackWaveData);
+        if (wave->setPacked(obj.value(QStringLiteral("frames")).toString().toLatin1(),
+                            obj.value(QStringLiteral("grid")).toString().toLatin1()) == false)
+        {
+            qWarning() << "[TrackManager] the other deck's waveform for" << title << "cannot be read";
+            return;
+        }
+        if (same && song->m_wave.isNull() == false && song->m_wave->m_raw == wave->m_raw && song->m_wave->m_grid == wave->m_grid)
+            wave = song->m_wave;             // sent again (a reconnect): the picture that is there stays
+        else
+        {
+            wave->m_title = title;
+            wave->m_player = player;
+            wave->m_beats = beats;
+            wave->m_bpm = obj.value(QStringLiteral("bpm")).toDouble();
+        }
+    }
+    if (same == false)
+    {
+        // without frames: another song (or another deck) is the other one now, its waveform is to come - or never does
+        if (frames == false)
+            m_mixNoneMs = waveNow();
+        song.reset(new TrackSong);
+        song->m_title = title;
+        song->m_player = player;
+        song->m_beats = beats;
+        m_songs.insert(player, song);
+    }
+    if (wave.isNull() == false)
+        song->m_wave = wave;
+    if (song == m_songLight)
+    {
+        // the light went over while it was on its way: the page's own wave has it now, not at the "wave" to come
+        if (wave.isNull() == false && m_wave.isNull() == false && m_wave->coarse())
+        {
+            m_waveWait.stop();
+            if (m_waveClock.known())
+                m_waveClock.move(waveNow(), wave->beatMs(m_wave->beatAt(m_waveClock.at(waveNow()))));
+            m_wave = wave;
+            emit waveChanged();
+        }
+        mixTrack();
+        return;
+    }
+    song->m_downbeat = qBound(0, obj.value(QStringLiteral("downbeat")).toInt(song->m_downbeat), 3);
+    m_mixReader = true;
+    const QJsonArray plain = obj.value(QStringLiteral("markers")).toArray(), ai = obj.value(QStringLiteral("markersAi")).toArray();
+    if (plain.isEmpty() == false || ai.isEmpty() == false)
+    {
+        song->m_flagsPlain = plain;          // (none: the analysis is not done yet - they come later, on their own)
+        song->m_flagsAi = ai;
+        mixFlags(song);
+    }
+    m_mixOther = player;
+    mixUpdate();
+}
+
+void TrackManager::mixFlags(const TrackSong::Ptr &song)
+{
+    if (song->m_flagsPlain.isEmpty() && song->m_flagsAi.isEmpty())
+        return;                              // none yet - or a song that came with the light: what the page had stays
+    // R525_AI_NEXT: the learnt set or the plain one, as handleTrack and "next" pick
+    const QJsonArray mk = song->m_flagsAi.count() >= 2 && aiSections() ? song->m_flagsAi : song->m_flagsPlain;
+    QVariantList flags;
+    for (int i = 0; i < mk.count(); i++)
+    {
+        const QJsonObject mo = mk.at(i).toObject();
+        QVariantMap marker;
+        marker.insert(QStringLiteral("beat"), mo.value(QStringLiteral("beat")).toInt());
+        marker.insert(QStringLiteral("type"), mo.value(QStringLiteral("type")).toString());
+        marker.insert(QStringLiteral("energy"), mo.value(QStringLiteral("energy")).toDouble(-1.0));
+        if (mo.value(QStringLiteral("own")).toBool(false))
+            marker.insert(QStringLiteral("own"), true);
+        flags.append(marker);
+    }
+    song->setFlags(flags);
+}
+
+void TrackManager::mixPlace(const QJsonObject &obj, double now)
+{
+    const int player = obj.value(QStringLiteral("player")).toInt(-1);
+    const bool playing = obj.value(QStringLiteral("playing")).toBool(true);
+    if (m_testTrack)
+        return;
+    if (m_songLight.isNull() == false && player == m_songLight->m_player)
+    {
+        // the deck the light follows. Only its stop while another deck is heard comes this way: runde 205 holds it back
+        // from the engine for two seconds (the look stays), but the wave stands still when the song does
+        if (playing == false && m_readOld == false)
+        {
+            wavePlace(obj);
+            mixLightPlace(obj);
+        }
+        return;
+    }
+    const TrackSong::Ptr song = m_songs.value(player);
+    if (song.isNull() || song->m_wave.isNull())
+        return;
+    const bool ready = song->ready() && m_mixReader, was = song->m_playing;
+    m_mixReader = true;
+    song->place(obj, now);
+    if (playing)
+        song->m_playedAt = now;
+    if (m_mixOther != player || ready != song->ready() || was != playing || (playing && m_mixRuns && m_mixView == false))
+    {
+        m_mixOther = player;
+        mixUpdate();
+    }
+    else
+        mixShow(song);
+}
+
+void TrackManager::mixShow(const TrackSong::Ptr &song)
+{
+    if (song == m_mixTop->song())
+        m_mixTop->show(song);
+    else if (song == m_mixBottom->song())
+        m_mixBottom->show(song);
+}
+
+void TrackManager::mixUpdate()
+{
+    const double now = waveNow();
+    const TrackSong::Ptr light = m_testTrack ? TrackSong::Ptr() : m_songLight;
+    TrackSong::Ptr other = light.isNull() ? TrackSong::Ptr() : m_songs.value(m_mixOther);
+    if (other == light)
+        other.clear();
+    // only its name is here: the lane keeps what it has for a moment - its waveform is mostly right behind it
+    const bool unseen = other.isNull() == false && other->m_wave.isNull();
+    if (unseen)
+        other.clear();
+    TrackSong::Ptr top = m_mixTop->song(), bottom = m_mixBottom->song();
+    const auto plays = [now](const TrackSong::Ptr &s) { return s->m_playing && now - s->m_playedAt < TRACK_MIX_QUIET_MS; };
+
+    const bool runs = m_mixing && light.isNull() == false;
+    const bool begins = runs && m_mixRuns == false;
+    if (runs == false && m_mixRuns)
+    {
+        m_mixWasTop = top;
+        m_mixWasBottom = bottom;
+        m_mixOverMs = now;
+        m_mixTimer.start(TRACK_MIX_FOLD_MS);
+    }
+    m_mixRuns = runs;
+    if (now - m_mixOverMs > TRACK_MIX_BLINK_MS)
+    {
+        m_mixWasTop.clear();
+        m_mixWasBottom.clear();
+    }
+
+    if (runs == false && now - m_mixOverMs < TRACK_MIX_FOLD_MS - 20.0)
+    {
+        // it is over: the page folds it away with the songs it had
+        if (m_mixTimer.isActive() == false)  // (it came a little early: only what is left)
+            m_mixTimer.start(int(TRACK_MIX_FOLD_MS - (now - m_mixOverMs)) + 10);
+    }
+    else if (runs == false || begins)
+    {
+        // before a mix: the song the light follows on top, the one that plays beside it under it - so the page has both
+        // painted when it comes. A deck he only cues stops and starts: it keeps its lane for a while
+        if (begins && other.isNull() == false && plays(other) == false)
+            other.clear();                   // two are heard, and it is not this one
+        if (other.isNull() == false && plays(other) == false)
+        {
+            const double left = TRACK_MIX_CUED_MS - (now - other->m_playedAt);
+            if (left > 0.0)
+                m_mixTimer.start(int(left) + 50);
+            else
+                other.clear();
+        }
+        top = light;
+        bottom = other;
+        if (other.isNull() == false && light == m_mixWasBottom && other == m_mixWasTop)
+        {
+            top = other;                     // the mix was away for a blink (the link, a fader): as it was
+            bottom = light;
+        }
+    }
+    else if (other.isNull() == false && (other == top || other == bottom || plays(other)))
+    {
+        // it runs: the song the light follows never moves. The other lane is the other song's - one that stands still
+        // keeps a lane it has, and takes none
+        if (light == bottom)
+            top = other;
+        else if (light == top)
+            bottom = other;
+        else if (other == bottom)
+            top = light;                     // another song on the deck the light follows, or a third deck took it
+        else if (other == top)
+            bottom = light;
+        else
+        {
+            top = light;
+            bottom = other;
+        }
+    }
+    m_mixTop->show(top);
+    m_mixBottom->show(bottom);
+
+    const bool here = top.isNull() == false && bottom.isNull() == false && top->ready() && bottom->ready()
+                   && (light == top || light == bottom);
+    // ... and both are heard of. A deck that stopped, or whose CDJ is off, does not hold the page in the mix
+    double left = here ? TRACK_MIX_QUIET_MS - (now - qMin(top->m_playedAt, bottom->m_playedAt)) : 0.0;
+    if (unseen)
+        left = qMin(left, TRACK_MIX_UNSEEN_MS - (now - m_mixNoneMs));
+    const bool view = runs && here && m_mixShown && m_mixReader && m_linkStale == false && left > 0.0;
+    if (view)
+        m_mixTimer.start(int(left) + 20);    // then it is looked at again
+    int lane = m_mixLight;
+    if (light.isNull() == false && (light == top || light == bottom))
+        lane = light == bottom ? 1 : 0;
+    else if (top.isNull() && bottom.isNull())
+        lane = 0;
+    if (view == m_mixView && lane == m_mixLight)
+        return;
+    m_mixView = view;
+    m_mixLight = lane;
+    emit mixViewChanged();
 }
 
 // R465_BLT_LIVE_CPP
@@ -4984,6 +5379,7 @@ void TrackManager::clear()
     m_lastJumpMs = 0;
     waveTrack();                          // TRACK_APP_LIVEDECK_R702: no song
     m_waveClock.reset();
+    mixTrack();                           // TRACK_APP_MIXVIEW_R704
     m_undo.clear();                       // TRACK_APP_LIVEDECK_R702: and nothing to take back - UNDO after TEST TRACK put the
     m_nudgeBeat = -1;                     // old song's flags on an empty page and sent them on without a title
 

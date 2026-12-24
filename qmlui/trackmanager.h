@@ -36,6 +36,7 @@
 #include <QList>
 #include <QMap>
 #include "trackwavedata.h"           // TRACK_APP_LIVEDECK_R702
+#include "trackdeck.h"               // TRACK_APP_MIXVIEW_R704
 
 class QTcpServer;
 class QTcpSocket;
@@ -127,6 +128,16 @@ class TrackManager : public QObject
     // TRACK_APP_LIVEDECK_R702: the DJ's loop, first and last beat (-1: none)
     Q_PROPERTY(int loopFromBeat READ loopFromBeat NOTIFY positionChanged)
     Q_PROPERTY(int loopToBeat READ loopToBeat NOTIFY positionChanged)
+    // TRACK_APP_MIXVIEW_R704: the two songs of a mix, for the page's two lanes - mixTop was there first, mixBottom came
+    // in, and neither moves till the mix is over. mixView: show them (a mix runs, both songs' frames, grids and places
+    // are here, mixShown is on). mixLight: the lane the light follows, 0 the top one, 1 the bottom one
+    Q_PROPERTY(QObject *mixTop READ mixTop CONSTANT)
+    Q_PROPERTY(QObject *mixBottom READ mixBottom CONSTANT)
+    Q_PROPERTY(bool mixView READ mixView NOTIFY mixViewChanged)
+    Q_PROPERTY(int mixLight READ mixLight NOTIFY mixViewChanged)
+    // ... and his two buttons on the wave, kept over a restart: which drawing (1 or 2), and may a mix be shown at all
+    Q_PROPERTY(bool mixShown READ mixShown WRITE setMixShown NOTIFY mixViewChanged)
+    Q_PROPERTY(int waveStyle READ waveStyle WRITE setWaveStyle NOTIFY waveStyleChanged)
     Q_PROPERTY(bool mixing READ mixing NOTIFY mixChanged)
     Q_PROPERTY(QString nextTitle READ nextTitle NOTIFY mixChanged)
     Q_PROPERTY(int nextFirstDrop READ nextFirstDrop NOTIFY mixChanged)
@@ -264,6 +275,15 @@ public:
     Q_INVOKABLE qreal wavePosMs();
     /** the kind the music at this beat suggests (for a flag just set) */
     Q_INVOKABLE QString waveSuggest(int beat) const;
+    /* TRACK_APP_MIXVIEW_R704 */
+    QObject *mixTop() const { return m_mixTop; }
+    QObject *mixBottom() const { return m_mixBottom; }
+    bool mixView() const { return m_mixView; }
+    int mixLight() const { return m_mixLight; }
+    bool mixShown() const { return m_mixShown; }
+    void setMixShown(bool on);
+    int waveStyle() const { return m_waveStyle; }
+    void setWaveStyle(int style);
     bool mixing() const;
     QString nextTitle() const;
     QVariantList nextMarkers() const;
@@ -386,6 +406,8 @@ signals:
     void waveChanged();                  // TRACK_APP_LIVEDECK_R702
     void markersChanged();
     void mixChanged();
+    void mixViewChanged();               // TRACK_APP_MIXVIEW_R704
+    void waveStyleChanged();
     void cacheChanged();
     void positionChanged();
     void stateChanged();
@@ -436,6 +458,14 @@ protected:
     void waveFrames(const QJsonObject &obj);   // ... and its frames, a message of their own
     void wavePlace(const QJsonObject &obj);    // ... and where it is
     double waveNow() const { return m_waveTime.nsecsElapsed() / 1.0e6; }
+    // TRACK_APP_MIXVIEW_R704: the two songs of a mix, for the page - nothing the engine reads
+    void mixTrack();                     // the song the light follows is another one, or has its frames now
+    void mixWave(const QJsonObject &obj);              // the other deck's song
+    void mixPlace(const QJsonObject &obj, double now); // ... and where it is
+    void mixLightPlace(const QJsonObject &obj);        // the place of the song the light follows, for its lane
+    void mixFlags(const TrackSong::Ptr &song);         // which of the reader's two sets, as handleTrack picks
+    void mixUpdate();                    // who is in which lane, and is it shown
+    void mixShow(const TrackSong::Ptr &song);          // something in that song is new: the lane it is in says so
     void sendEvent(const QJsonObject &obj);
     void handleExtra(const QString &evt, const QJsonObject &obj);
     void learnFromFlag(const QString &type, int beat, bool added);
@@ -507,6 +537,23 @@ private:
     bool m_waveSent = true;              // this reader sends frames (believed until one song came without)
     int m_waveBeat = -1;                 // the last beat it said, and when
     double m_waveBeatMs = 0.0;
+    // TRACK_APP_MIXVIEW_R704: the last song on each player, the one the light follows and the other one that plays
+    QHash<int, TrackSong::Ptr> m_songs;
+    TrackSong::Ptr m_songLight;
+    int m_mixOther = -1;                 // the player of the other one
+    TrackDeck *m_mixTop, *m_mixBottom;
+    bool m_mixRuns = false;              // the lanes are taken: a mix runs
+    bool m_mixView = false;
+    int m_mixLight = 0;
+    bool m_mixShown = true;
+    int m_waveStyle = 1;
+    QTimer m_mixTimer;                   // looks at the lanes again: the page has folded a mix away, a cue is long over
+    double m_mixOverMs = -1.0e9;         // when the last mix was over
+    TrackSong::Ptr m_mixWasTop, m_mixWasBottom;   // ... and its order, for one that only blinked
+    bool m_mixReader = false;            // this reader says where the other deck is (an older one never does)
+    double m_mixNoneMs = 0.0;            // when the reader named another deck's song without its waveform
+    double m_readMs = 0.0;               // when the lines being handled now were read
+    bool m_readOld = false;              // ... and a newer place came in the same read
     bool m_mixing;
     QString m_nextTitle;
     QString m_key;                       // this track's key from rekordbox, or empty

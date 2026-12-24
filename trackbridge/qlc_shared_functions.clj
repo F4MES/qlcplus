@@ -3774,6 +3774,18 @@
 (def qlc-wave-most (* 150 60 90))         ; frames: a longer file (a recorded set) is drawn from the beat curves
 (defonce qlc-wave-serial (atom 0))        ; counts the tracks sent: a waveform for the one before is dropped
 (defonce qlc-beat-sent (atom [0 0]))      ; [beat ms]: the last new beat that was put in the queue
+;; TRACK_APP_MIXVIEW_R704 (the other deck's song, further down): the serial of a waveform on its way (the other deck's
+;; waits for it), and player -> {:sig :flags}: the song whose frames QLC+ has for that deck
+(defonce qlc-wave-busy (atom nil))
+(defonce qlc-mix-known (atom {}))
+
+(defn qlc-mix-sig
+  "What makes a deck's waveform the one QLC+ has: the title, the grid, the frames - and the connection it went out on
+   (a QLC+ that came back has none)."
+  [title detail grid]
+  (let [n (.-beatCount ^org.deepsymmetry.beatlink.data.BeatGrid grid)]
+    [title n (qlc-downbeat grid n) (.getFrameCount ^org.deepsymmetry.beatlink.data.WaveformDetail detail)
+     (:socket @qlc-conn)]))
 
 (defn qlc-wave-pack
   "The detail waveform as base64: a little-endian 16-bit number a frame, height << 9 | low << 6 | mid << 3 | high
@@ -3814,11 +3826,13 @@
   "The waveform of the track QLC+ was sent just now. Returns at once."
   [player title detail grid beats]
   (let [serial (swap! qlc-wave-serial inc)]
+    (reset! qlc-wave-busy serial)                                        ; TRACK_APP_MIXVIEW_R704
     (future
       (try
        (if (> (.getFrameCount ^org.deepsymmetry.beatlink.data.WaveformDetail detail) (long qlc-wave-most))
         (timbre/info "QLC+ waveform not sent: longer than an hour and a half")
-        (let [m     (merge {:evt "wave" :title title :player (int player) :beats (int beats) :fps 150}
+        (let [sig   (qlc-mix-sig title detail grid)
+              m     (merge {:evt "wave" :title title :player (int player) :beats (int beats) :fps 150}
                            (qlc-wave-pack detail grid))
               asked (System/currentTimeMillis)
               ^java.util.concurrent.ArrayBlockingQueue out qlc-out]
@@ -3828,27 +3842,29 @@
                 (not= serial @qlc-wave-serial) nil                       ; another track since then
                 (and (qlc-wave-now? (.size out) now asked @qlc-beat-sent)
                      (.offer out m))
-                (timbre/info "QLC+ waveform sent -" (quot (count (:frames m)) 1024) "kB")
+                (do (swap! qlc-mix-known assoc (long player) {:sig sig})   ; TRACK_APP_MIXVIEW_R704
+                    (timbre/info "QLC+ waveform sent -" (quot (count (:frames m)) 1024) "kB"))
                 (> (- now asked) 60000)
                 (timbre/warn "QLC+ waveform not sent: the queue was never free")
                 :else (do (Thread/sleep 15) (recur)))))))
         (catch Throwable e
-          (try (timbre/warn "QLC+ waveform not sent:" (.getMessage e)) (catch Throwable _ nil)))))))
+          (try (timbre/warn "QLC+ waveform not sent:" (.getMessage e)) (catch Throwable _ nil)))
+        (finally (compare-and-set! qlc-wave-busy serial nil))))))
 
 (defn qlc-place-ms
   "Where in the song the deck QLC+ follows is now, in ms - the TimeFinder's own reckoning, a READ. nil when it does
-   not know, or knows of another place than this beat."
-  [beat]
+   not know, or knows of another place than this beat. With a player: that deck (TRACK_APP_MIXVIEW_R704)."
+  ([beat] (qlc-place-ms (first @qlc-sent-track) beat))
+  ([p beat]
   (try
-    (let [[p _] @qlc-sent-track
-          ^org.deepsymmetry.beatlink.data.TimeFinder tf (org.deepsymmetry.beatlink.data.TimeFinder/getInstance)
+    (let [^org.deepsymmetry.beatlink.data.TimeFinder tf (org.deepsymmetry.beatlink.data.TimeFinder/getInstance)
           ^org.deepsymmetry.beatlink.data.TrackPositionUpdate pos (when (and p (.isRunning tf))
                                                                     (.getLatestPositionFor tf (int p)))]
       (when (and pos (< (- (System/nanoTime) (.-timestamp pos)) 1500000000)
                  (<= -1 (- (long beat) (.-beatNumber pos)) 1))
         (let [ms (.getTimeFor tf (int p))]
           (when (>= ms 0) ms))))
-    (catch Throwable _ nil)))
+    (catch Throwable _ nil))))
 
 (defn qlc-send-track! [player]
   (try
@@ -3988,6 +4004,8 @@
           (when-not ok
             (swap! qlc-failed-at assoc [:send player title] (System/currentTimeMillis)))
           (when ok (swap! qlc-missing-now dissoc title))   ; TRACK_APP_NOGRID_R609
+          ;; TRACK_APP_MIXVIEW_R704: what QLC+ has for this deck is this song now - with its frames when they have gone
+          (when ok (swap! qlc-mix-known dissoc (long player)))
           (when ok (qlc-send-wave! player title detail grid (count display)))   ; TRACK_APP_LIVEDECK_R702
           (try (timbre/info "QLC+ track" (if ok "sent" "FAILED") "-"
                             (count display) "beats," (count markers) "markers"
@@ -4030,15 +4048,16 @@
 (defn qlc-deck-tempo
   "The effective tempo of the deck QLC+ follows - the track's BPM with the
    pitch fader in it - read off its latest status. nil when unknown. A READ:
-   nothing goes back to the players (REGLER: vi laeser, vi skriver aldrig)."
-  []
+   nothing goes back to the players (REGLER: vi laeser, vi skriver aldrig).
+   With a player: that deck (TRACK_APP_MIXVIEW_R704)."
+  ([] (qlc-deck-tempo (first @qlc-sent-track)))
+  ([p]
   (try
-    (let [[p _] @qlc-sent-track
-          st    (when p (.getLatestStatusFor (org.deepsymmetry.beatlink.VirtualCdj/getInstance) (int p)))
+    (let [st    (when p (.getLatestStatusFor (org.deepsymmetry.beatlink.VirtualCdj/getInstance) (int p)))
           t     (when st (.getEffectiveTempo st))]
       (when (and t (> (double t) 20.0) (< (double t) 400.0))
         (/ (Math/round (* 100.0 (double t))) 100.0)))
-    (catch Throwable _ nil)))
+    (catch Throwable _ nil))))
 
 ;; LAST_TRACK_FRESH_MIXER: closure uses a single read-only snapshot. A mixer seen
 ;; earlier is not proof it is still reporting; stale/missing/failed status is unknown.
@@ -4388,6 +4407,8 @@
             t))))
     (catch Throwable _ nil)))
 
+(declare qlc-mix-beat!)   ; TRACK_APP_MIXVIEW_R704: defined further down
+
 (defn qlc-on-beat
   "A beat packet from any player. Sent on only when it is the followed deck,
    its track is the one QLC+ has, and it is NOT the tempo master (the
@@ -4410,7 +4431,8 @@
         (let [tf  (org.deepsymmetry.beatlink.data.TimeFinder/getInstance)
               pos (when (.isRunning tf) (.getLatestPositionFor tf (int f)))]
           (when pos
-            (qlc-send-position! (.-beatNumber pos) true)))))
+            (qlc-send-position! (.-beatNumber pos) true))))
+      (qlc-mix-beat! dev))                ; TRACK_APP_MIXVIEW_R704: the other deck's own beat, for the page
     (catch Throwable _ nil)))
 
 ;; defonce: re-evaluating the shared functions must not add a second listener.
@@ -4480,6 +4502,215 @@
         :else nil))
     (catch Throwable _ nil)))
 
+;; ---------------------------------------------------------------- TRACK_APP_MIXVIEW_R704: the other deck, for the page
+;;
+;; Tobias 12-24 (the mix prototype: "nice, build it all"): while two songs are heard the Track page shows both waves. So
+;; QLC+ gets the OTHER deck's song as well - its frames, its grid, its flags - and where it is:
+;;   {:evt "mixwave" :title :player :beats :fps 150 :frames :grid :downbeat :bpm :markers [...] :markersAi [...]}
+;;   {:evt "mixpos" :player :beat :ms :playing :bpm}
+;; The song goes once, as soon as the deck has played for a second - in the headphones as well, so it lies ready when
+;; the mix comes. A deck's song QLC+ has already (the lights followed it a moment ago) does not go again. Flags that
+;; are ready later, or corrected, go alone: the same message without :frames and :grid. The place goes at the deck's
+;; own beats, with every update in between (it is a hundred bytes), and once when it stops. A deck whose waveform is not
+;; here yet (or never comes) is said by its name alone, so the page does not show the song before it in its place.
+;; All of it is for the page. It takes no room a beat could need, waits for the followed deck's own waveform, and
+;; whatever goes wrong with it, nothing else hears of it. An older QLC+ lets both words pass.
+
+(def qlc-mix-room 8)                      ; more than this in the queue: nothing of this goes in
+(def qlc-mix-sure-ms 1000)                ; a tap on play in the headphones is not a song
+(def qlc-mix-gone-ns 3000000000)          ; no status for this long: switched off (beat-link keeps its last one for good)
+(defonce qlc-mix-seen (atom {}))          ; player -> {:title :since :heard}, while it plays
+(defonce qlc-mix-other (atom nil))        ; the player that is the other one
+(defonce qlc-mix-followed (atom nil))     ; the player the lights followed at the update before
+(defonce qlc-mix-busy (atom nil))         ; [player sig]: a waveform on its way
+(defonce qlc-mix-places (atom {}))        ; player -> [beat playing? ms title]: said last
+(defonce qlc-mix-told (atom {}))          ; player -> [title connection]: said by name, its waveform is still to come
+
+(defn qlc-mix-step
+  "Pure. A deck's note after a reading: since when it plays this song, and since when the room hears it."
+  [was title playing? heard? now]
+  (when (and title playing?)
+    (let [same (= title (:title was))]
+      {:title title
+       :since (if same (:since was) now)
+       :heard (when heard? (or (when same (:heard was)) now))})))
+
+(defn qlc-mix-choice
+  "Pure. The other deck: of those the room hears the one that is shown already, else the last that came; none heard:
+   the one that began to play last. nil: no other deck plays."
+  [seen followed shown now]
+  (let [sure  (filter (fn [[p d]] (and (not= p followed) (>= (- (long now) (long (:since d))) (long qlc-mix-sure-ms)))) seen)
+        heard (filter (fn [[_ d]] (:heard d)) sure)
+        last-by (fn [k es] (when (seq es) (first (last (sort-by (fn [[p d]] [(k d) p]) es)))))]
+    (if (some (fn [[p _]] (= p shown)) heard)
+      shown
+      (or (last-by :heard heard) (last-by :since sure)))))
+
+(defn qlc-mix-offer!
+  "Into the queue, if there is room to spare. Never waits, never warns."
+  [m]
+  (let [^java.util.concurrent.ArrayBlockingQueue out qlc-out]
+    (and (< (.size out) (long qlc-mix-room)) (.offer out m))))
+
+(defn qlc-mix-flags
+  "The flags that are good enough to show, by the same rule as NEXT's: his own, or this version's on this very grid.
+   nil: none yet."
+  [title detail grid]
+  (let [n    (.-beatCount ^org.deepsymmetry.beatlink.data.BeatGrid grid)
+        gsig [n (qlc-downbeat grid n)]
+        e    (get @qlc-cache title)
+        hand (qlc-hand-made? e)]
+    (when (and e (or hand (and (not (:rekordbox e)) (= (:version e) qlc-analysis-version) (= (:grid e) gsig))))
+      (when-let [m (seq (qlc-cache-get title (try (.getTotalTime ^org.deepsymmetry.beatlink.data.WaveformDetail detail)
+                                                  (catch Throwable _ nil))))]
+        {:markers (vec m) :markersAi (vec (or (when-not hand (qlc-ml-known title gsig)) []))}))))
+
+(defn qlc-mix-song
+  "What a deck's song is called in both messages."
+  [p title grid flags]
+  (let [n (.-beatCount ^org.deepsymmetry.beatlink.data.BeatGrid grid)]
+    (merge {:evt "mixwave" :title title :player (int p) :beats (int n) :fps 150
+            :downbeat (qlc-downbeat grid n)
+            :bpm (try (/ (.getBpm ^org.deepsymmetry.beatlink.data.BeatGrid grid (int 1)) 100.0) (catch Throwable _ 0.0))}
+           (or flags {:markers [] :markersAi []}))))
+
+(declare qlc-mix-pos!)
+
+(defn qlc-mix-tell!
+  "The other deck is this one now, and QLC+ does not have its song: its name, at once and once."
+  [p title grid]
+  (let [me [title (:socket @qlc-conn)]]
+    (when (not= me (get @qlc-mix-told p))
+      (when (qlc-mix-offer! (if grid
+                              (qlc-mix-song p title grid nil)
+                              {:evt "mixwave" :title title :player (int p) :beats 0}))
+        (swap! qlc-mix-known dissoc p)         ; what QLC+ had for this deck is gone with it
+        (swap! qlc-mix-told assoc p me)))))
+
+(defn qlc-mix-send-wave!
+  "The other deck's song, on a thread of its own. Given up when it is not the other deck's song any more."
+  [p title detail grid sig]
+  (let [me [p sig]]
+    (reset! qlc-mix-busy me)
+    (future
+      (try
+        (if (> (.getFrameCount ^org.deepsymmetry.beatlink.data.WaveformDetail detail) (long qlc-wave-most))
+          (swap! qlc-mix-known assoc p {:sig sig :none true})    ; an hour and a half: never drawn, never asked for again
+          (let [packed (qlc-wave-pack detail grid)
+                asked  (System/currentTimeMillis)
+                ^java.util.concurrent.ArrayBlockingQueue out qlc-out]
+            (loop []
+              (let [now   (System/currentTimeMillis)
+                    flags (qlc-mix-flags title detail grid)]
+                (cond
+                  (or (not= me @qlc-mix-busy) (not= title (qlc-title p))
+                      (not (identical? (peek sig) (:socket @qlc-conn)))) nil
+                  ;; the followed deck's own track and waveform first, and just after one of its beats
+                  (and (nil? @qlc-wave-busy)
+                       (qlc-wave-now? (.size out) now asked @qlc-beat-sent)
+                       (qlc-mix-offer! (merge (qlc-mix-song p title grid flags) packed)))
+                  (do (swap! qlc-mix-known assoc p {:sig sig :flags flags})
+                      (swap! qlc-mix-told dissoc p)
+                      (qlc-mix-pos! p)                           ; and where it is, in the same breath
+                      (timbre/info "QLC+ the other deck's waveform sent - player" p "-"
+                                   (quot (count (:frames packed)) 1024) "kB," (count (:markers flags)) "markers"))
+                  (> (- now asked) 60000) nil
+                  :else (do (Thread/sleep 15) (recur)))))))
+        (catch Throwable e
+          (try (timbre/warn "QLC+ the other deck's waveform not sent:" (.getMessage e)) (catch Throwable _ nil))
+          (try (Thread/sleep 5000) (catch Throwable _ nil)))     ; not five times a second
+        (finally (compare-and-set! qlc-mix-busy me nil))))
+    nil))
+
+(defn qlc-mix-pos!
+  "Where a deck is, for the page - once its song is the one QLC+ has. A deck that stands still says so once."
+  [p]
+  (let [known (get @qlc-mix-known p)
+        title (qlc-title p)
+        [beat was-playing? _ song :as said] (get @qlc-mix-places p)]
+    ;; another song on it (or none): the one QLC+ has does not play any more
+    (when (and was-playing? (not= song title)
+               (qlc-mix-offer! {:evt "mixpos" :player (int p) :beat (max 0 (int beat)) :playing false}))
+      (swap! qlc-mix-places assoc p (assoc said 1 false)))
+    (when (and known title (not (:none known)) (= title (first (:sig known)))
+               (identical? (peek (:sig known)) (:socket @qlc-conn)))
+      (when-let [[beat playing?] (qlc-position-of p)]
+        (let [playing? (boolean playing?)
+              ms       (qlc-place-ms p beat)
+              bpm      (qlc-deck-tempo p)
+              said     [beat playing? ms title]]
+          (when (and beat
+                     (if playing? (and ms (pos? (long beat))) (not= said (get @qlc-mix-places p)))
+                     (qlc-mix-offer! (cond-> {:evt "mixpos" :player (int p) :beat (max 0 (int beat)) :playing playing?}
+                                       ms (assoc :ms ms)
+                                       bpm (assoc :bpm bpm))))
+            (swap! qlc-mix-places assoc p said)))))))
+
+(defn qlc-mix-beat!
+  "A beat of the other deck: its place, on the beat."
+  [dev]
+  (when (and (= dev @qlc-mix-other) (not= dev @qlc-followed))
+    (qlc-mix-pos! dev)))
+
+(defn qlc-mix-update!
+  "Five times a second, after everything else: which deck is the other one, does QLC+ have its song, where is it."
+  [followed]
+  (try
+    (when (and followed (:socket @qlc-conn))
+      (let [f     (long followed)
+            now   (System/currentTimeMillis)
+            heard (qlc-heard-decks)
+            vc    (org.deepsymmetry.beatlink.VirtualCdj/getInstance)
+            was   @qlc-mix-seen
+            seen  (into {} (keep (fn [p]
+                                   (let [st (.getLatestStatusFor vc (int p))]
+                                     (when (and (instance? org.deepsymmetry.beatlink.CdjStatus st)
+                                                (< (- (System/nanoTime) (.getTimestamp ^org.deepsymmetry.beatlink.CdjStatus st))
+                                                   (long qlc-mix-gone-ns)))
+                                       (when-let [d (qlc-mix-step (get was p) (qlc-title p)
+                                                                  (.isPlaying ^org.deepsymmetry.beatlink.CdjStatus st)
+                                                                  (contains? heard p) now)]
+                                         [p d]))))
+                                 [1 2 3 4]))
+            _     (reset! qlc-mix-seen seen)
+            ;; the lights went over to the other one: the deck they left is on the page as well, and stays there - a
+            ;; third one that is heard does not take its lane
+            left  (first (reset-vals! qlc-mix-followed f))
+            shown (if (and left (= f @qlc-mix-other)) left @qlc-mix-other)
+            other (qlc-mix-choice seen f shown now)]
+        (when other
+          (reset! qlc-mix-other other)
+          (let [title  (:title (get seen other))
+                detail (.getLatestDetailFor (org.deepsymmetry.beatlink.data.WaveformFinder/getInstance) (int other))
+                grid   (.getLatestBeatGridFor (org.deepsymmetry.beatlink.data.BeatGridFinder/getInstance) (int other))]
+            ;; no frames to come, or none yet: by name
+            (when-not (and detail grid) (qlc-mix-tell! other title grid))
+            (when (and detail grid)
+              (let [sig   (qlc-mix-sig title detail grid)
+                    known (get @qlc-mix-known other)]
+                (cond
+                  (not= sig (:sig known))
+                  (do (qlc-mix-tell! other title grid)
+                      (when (not= [other sig] @qlc-mix-busy)
+                        (qlc-mix-send-wave! other title detail grid sig)))
+                  (not (:none known))
+                  ;; the flags came later than the frames, or he corrected one
+                  (let [flags (qlc-mix-flags title detail grid)]
+                    (when (and flags (not= flags (:flags known))
+                               (qlc-mix-offer! (qlc-mix-song other title grid flags)))
+                      (swap! qlc-mix-known (fn [k] (if (= sig (:sig (get k other)))
+                                                     (assoc-in k [other :flags] flags) k))))))))))
+        ;; the other one's place - also when it has just stopped, or is moved by hand while it stands
+        (when-let [o @qlc-mix-other]
+          (when (not= o f) (qlc-mix-pos! o)))
+        ;; the followed deck stopped while another is heard: runde 205 holds its stop back from the lights for two
+        ;; seconds, but its wave stands still when the song does
+        (if (false? (second (qlc-position-of f)))
+          (when (and (seq (disj heard f)) (= [f (qlc-title f)] @qlc-sent-track))
+            (qlc-mix-pos! f))
+          (swap! qlc-mix-places dissoc f))))
+    (catch Throwable _ nil)))
+
 (defn qlc-tracked-update!
   ([player beat] (qlc-tracked-update! player beat true))
   ([player beat playing?]
@@ -4520,7 +4751,8 @@
      (qlc-update-mixing!)
      (qlc-note-played!)
      (qlc-prepare-others! f)
-     (qlc-send-mix-profile! f))))
+     (qlc-send-mix-profile! f)
+     (qlc-mix-update! f))))               ; TRACK_APP_MIXVIEW_R704: for the page, last of all
 
 ;; runde 202: only the beat of the deck whose track QLC+ has. At a handover
 ;; BLT tracks the new master at once, but its track is still on its way (the
