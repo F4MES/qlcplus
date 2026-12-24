@@ -241,6 +241,8 @@ public:
     /** TRACK_APP_LIVEDECK_R702: one beat (or beats) to the side, over a beat that has a flag. The taps on one
      *  flag in a row are one step of UNDO */
     Q_INVOKABLE int nudgeMarker(int index, int beats);
+    /** TRACK_APP_NUDGESAVE_R703: he has let go of the flag - the taps on its arrows are saved now, not in a second */
+    Q_INVOKABLE void nudgeDone();
     /** TRACK_APP_LIVEDECK_R702: the place in markers of the flag on this beat, or -1 (markers is not in order) */
     Q_INVOKABLE int markerAt(int beat) const;
     Q_INVOKABLE bool markersManual() const;
@@ -427,7 +429,7 @@ protected:
      *  the energy of its section, measured on the curves. */
     void fillMarkerEnergies(bool all);
     void markersEdited();
-    void markerMoved();                  // TRACK_APP_LIVEDECK_R702: what follows a flag on another beat
+    void markerMoved(bool more = false); // TRACK_APP_LIVEDECK_R702: what follows a flag on another beat
     void pushUndo(const QString &what = QString());
     QString flagPlace(int beat) const;   // TRACK_APP_LIVEDECK_R702: "BAR 81", "BAR 81.2" - as the page counts them
     void waveTrack();                    // ... the track that was read just now, without its frames
@@ -495,6 +497,8 @@ private:
     // A drag is one call since R396, so every other move is a step of its own
     int m_nudgeBeat = -1;
     QString m_nudgeHead;
+    // TRACK_APP_NUDGESAVE_R703: running = taps on the arrows the reader has not heard of yet
+    QTimer m_nudgeSave;
     // ... the song for the page's live deck: nothing the light reads
     TrackWaveData::Ptr m_wave;
     TrackWaveClock m_waveClock;

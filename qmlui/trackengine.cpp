@@ -505,7 +505,7 @@ void TrackEngine::slotFadeTimer()
     if (m_docTimer.isActive())
         return;
     tickFades();
-    if (m_fadeAttr.isEmpty())
+    if (m_fadeAttr.isEmpty() && m_r703Left.isEmpty())
         m_fadeTimer.stop();
 }
 
@@ -548,6 +548,7 @@ void TrackEngine::slotDocChanged()
         m_activeOut.clear();
         m_fadeAttr.clear();
         m_fadeLevel.clear();
+        m_r703Left.clear();              // TRACK_APP_LEAVE_R703
     }
     if (m_docTimer.isActive() == false)
         m_docTimer.start();
@@ -818,6 +819,22 @@ void TrackEngine::slotPulseTimer()
                 }
             }
             continue;
+        }
+        // TRACK_APP_BARAMOK_R703: at 100 % the laser bars on every sixteenth of the drop the music plays (tick() read them)
+        if (m_r703Bars != 0 && m_beatMs > 0.0 && m_groups.value(key).lasers && m_groups.value(key).patternDevice == false
+            && m_pulseDepth.value(key, 0.0) > 0.0 && m_liveMove.value(key).subSteps <= 1)
+        {
+            const qreal r703Within = qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999);
+            const int q = int(r703Within * 4.0);
+            if (q > 0 && m_r703BarSeen.value(key, 0) < q)
+            {
+                m_r703BarSeen.insert(key, q);
+                if ((m_r703Bars & (1 << q)) != 0 && r703Within < 0.25 * qreal(q) + 0.15)
+                {
+                    m_pulseStart.insert(key, now);
+                    m_pulseStrength.insert(key, 1.0);
+                }
+            }
         }
         // R358_GROOVE: the effects hit again on the quarters the drums hit
         // between the beats (an off-beat hat, a dembow's 3-3-2) - not the
@@ -5421,13 +5438,34 @@ void TrackEngine::r695Section(int secStart, int secEnd)
         logSignal(QStringLiteral("sig:notes:%1:%2@%3").arg(m_r695Heads.count()).arg(m_r695Tops.count()).arg(secStart));
 }
 
+static qreal r703Reach(qreal fader, bool inBreak)
+{
+    // TRACK_APP_MIDBREAK_R703 (Tobias 12-19: "Ikke bredere, taettere. Saadan at energi-slideren er mere linear"): how far up
+    // the slider the notes are read in a break. The strobe lamps play a break's hits from 75 % (his line), and up to there
+    // the wash and the Minis alone carried the climb, and hardly did: 0.52 notes a beat at 45 %, 0.53 at 55, 0.61 at 65, 0.69
+    // at 75. In a break from 45 % they reach twice as fast, to what they play at 75 %, which is there from 60 %: 0.61
+    // notes a beat at 55 %, 0.69 from 60 %, the fall between them 0.53 and 0.59 deep (it was 0.47 at 55, 0.53 at 65). And the
+    // softer notes come up nearer the loud ones (r703Full: half of the way from 65 %, back to nothing over 75-85 %, where
+    // the strobe lamps have the hits). At 45 % and under and from 85 % as it was, and in a build
+    return inBreak && fader > 0.45 && fader < 0.75 ? qMin(0.75, 0.45 + 2.0 * (fader - 0.45)) : fader;
+}
+
+static qreal r703Full(qreal fader, bool inBreak, bool strobes)
+{
+    // strobes: the strobe lamps are there to take the break's hits over (BREAK STABS on, the row not switched off in RIG)
+    return inBreak ? 0.50 * qBound(0.0, qMin((fader - 0.45) / 0.20, strobes ? (0.85 - fader) / 0.10 : 1.0), 1.0) : 0.0;
+}
+
 qreal TrackEngine::r695Note(const QString &group, int beat, int quarter) const
 {
     const qreal share = (smallWash(group) ? m_r695Tops : m_r695Heads).value(4 * beat + quarter, 0.0);
-    const qreal least = 0.80 - 0.30 * qBound(0.0, (m_faderNow - R695_FROM) / (1.0 - R695_FROM), 1.0);
+    const qreal reach = r703Reach(m_faderNow, m_quietSpatial);   // TRACK_APP_MIDBREAK_R703 (m_quietSpatial: this beat is a break's)
+    const qreal least = 0.80 - 0.30 * qBound(0.0, (reach - R695_FROM) / (1.0 - R695_FROM), 1.0);
     if (share < least - 1e-9)
         return 0.0;
-    return qBound(0.0, 0.40 + 1.20 * (share - 0.50), 1.0);
+    const qreal hit = qBound(0.0, 0.40 + 1.20 * (share - 0.50), 1.0);
+    return hit + (1.0 - hit) * r703Full(m_faderNow, m_quietSpatial,
+                                        breakStabs() && !m_r536Key.isEmpty() && !m_groupOff.contains(m_r536Key));
 }
 
 void TrackEngine::r651Fire(qint64 now)
@@ -7732,6 +7770,9 @@ void TrackEngine::clearMusicDark()
     m_r671LineHold = 0;
     m_r671RowBeat = -1;
     m_r672And = 0;                       // TRACK_APP_BARAND_R672
+    m_r703Amok = false;                  // TRACK_APP_BARAMOK_R703
+    m_r703Bars = 0;
+    m_r703BarSeen.clear();
     m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
@@ -18920,6 +18961,35 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                      && r671AndStands(beat, 16);
         m_r671LineHold = m_r671Line ? 8 : 0;
     }
+    // TRACK_APP_BARAMOK_R703 (Tobias 10-03: "hold de vilde strobs til naar Energien er 100%. 100% er ment til fuldstaendigt
+    // amok"; 11-29: at 100 % the bars' strobe may stay). It was nearly gone: the bursts take the bars one time in seven
+    // and only as a whole, still picture, so at 100 % they strobed in 4 of 39 drops, 1.4 % of the beats - as at 95 %
+    // (2 of 39). In a drop at 100 % they now blink on every sixteenth the music plays (an onset of 5+ in the lows, the
+    // mids or the highs), all the way down between: the song's own percussion, up to four a beat, never blind. The drop's
+    // first four bars always, after that four bars at a time - seven in ten, four in ten once a long drop has settled -
+    // so the kick chase has the others. Not a drop form or the scissor (they have their own), bars he has set to stand
+    // still by hand, a mix, CALM, a saved look; HOLD keeps
+    // the bars it has. 99 % and under: as before
+    m_r703Bars = 0;
+    m_r703BarSeen.clear();
+    if (m_fullAuto && isDrop && tier == 2 && dropBar >= 0 && m_faderNow >= ENGINE_BARS_AMOK - 1e-9 && m_formNow == 0
+        && isCalm == false && still == false && m_mixing == false && m_blackout == false && m_lastStage == 0
+        && r552Still() == false && m_r621Scissor == false
+        && savedActive() == false && silenceNow == false && m_onsetHigh.isEmpty() == false)
+    {
+        const int from = m_dropFrom >= 0 && m_dropFrom <= beat ? m_dropFrom : secStart;
+        const int part = (beat - from) / 16;
+        if (hold == false)
+        {
+            QRandomGenerator dice(nameScatter(m_trackTitle) ^ (quint32(from + 16 * part) * 2654435761u) ^ 0x7032u);
+            m_r703Amok = part == 0 || int(dice.bounded(100)) < (dropSettled ? 40 : 70);
+        }
+        for (int q = 1; m_r703Amok && q < 4; q++)
+            if (qMax(onsetLow(beat, q), qMax(onsetMid(beat, q), onsetHigh(beat, q))) >= 5)
+                m_r703Bars |= 1 << q;
+    }
+    else
+        m_r703Amok = false;
     // R359_PUMP (Tobias 10-05, "pumpen foelger nummerets egen pumpen"): how
     // far the sound falls between two kicks, over the next eight kicked beats
     // (the music is known ahead: a drop is read on its own kicks from its
@@ -19666,7 +19736,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r534Empty = 0;
     }
     m_r534Frozen = false;
-    m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666: drawn again below, for this beat's bars
+    // TRACK_APP_BARSTAND_R703: emptied on a section's first beat only - on every beat it left the bars that stand lit at the
+    // bottom of their pump until the timer's next frame (their programme's level is set before their turn below)
+    if (sectionChanged)
+        m_r666Back.clear();              // TRACK_APP_BARSBACK_R666: drawn again below, for this beat's bars
     // TRACK_APP_BUILDBASS_R580 (Tobias 11-09: "Skal builds med bas eller kick maaske saettes til at foelge dem?" - "ja"):
     // a build whose kick or bass runs on (5 of the last 8 beats) - the pump and the blinks follow them; where they
     // drop out (the classic last bars: kick out, snare roll up) the build's own roll takes over as before
@@ -19999,17 +20072,22 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // ... and on a drop's landing everything that leaves cuts (runde
             // 242): the build's groups faded out over two beats across the
             // downbeat - a drop is a cut, not a crossfade
+            r703Leave(key, g.lasers || hard);    // TRACK_APP_LEAVE_R703
             stopSlot("col:" + key, g.lasers || hard);
             // B23: the bar programme owns the dimmer and the eyes - it faded
             // while the figure's EFX snapped the mirror home (headless run: up
             // to 24 tilt units at dimmer 255 for 180 ms)
+            // (TRACK_APP_LEAVE_R703: r703Leave() above has these three already, for every type but the heads)
             stopSlot("mot:" + key, g.lasers || hard);
             for (int i = 0; i < g.parts.count(); i++)
                 stopSlot(partSlot(key, i), g.lasers || hard);    // effects fade out over a bar
             m_pulseDepth.remove(key);
             m_breathe.remove(key);
+            m_r666Back.remove(key);              // TRACK_APP_BARSTAND_R703
             continue;
         }
+        if (m_r703Left.contains(key))
+            r703Back(key);                       // TRACK_APP_LEAVE_R703: on stage again before it was gone
 
         TrackMove mv = m_moves.value(key);
         r552StillMove(key, mv);           // TRACK_APP_BARS_R552: ON (still) - no pattern over the bars
@@ -20325,14 +20403,20 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             && silent == false && silenceNow == false
             && fader >= ENGINE_DROP_SHOW - 1e-9 && fader < 0.50 - 1e-9 && r501KickAt(beat, false) >= 0;
         const bool r701Bars = r701Drop && g.lasers && g.patternDevice == false && r552Engaged() == false;
+        // TRACK_APP_MIDKICK_R703: a groove from 40 % too. The bars stand still on purpose under 40 % and play the kick from
+        // 50 %; between the two their pulse was drawn once a bar or on two beats: black through 58 % of the kicks at
+        // 45 %, 9 at 55 %, and the Minis flat through 56 % - neither standing nor playing. To the last kick before a drop
+        const bool r703Groove = tier == 1 && isDrop == false && isBreak == false && isBuild == false && silent == false
+            && silenceNow == false && fader >= 0.40 - 1e-9 && r501KickAt(beat, false) >= 0;
         if (r675Glow)
         {
             mv = TrackMove();
             if (r701Bars)
                 mv.pulse = R629_BARS_DEPTH;
         }
-        else if (isDrop && tier == 2 && dropHidden == false && g.lasers && g.patternDevice == false && mv.pulse > 0.0
-                 && fader >= ENGINE_DROP_SHOW - 1e-9 && fader < 0.75 && m_fullAuto && m_formNow == 0 && isCalm == false
+        else if (((isDrop && tier == 2 && dropHidden == false && fader >= ENGINE_DROP_SHOW - 1e-9) || r703Groove)   // TRACK_APP_MIDKICK_R703
+                 && g.lasers && g.patternDevice == false && mv.pulse > 0.0
+                 && fader < 0.75 && m_fullAuto && m_formNow == 0 && isCalm == false
                  && m_lastStage == 0 && savedActive() == false && m_r493RoofOn == false && r552Engaged() == false
                  && r501KickAt(beat, false) >= 0)
             mv.pulseOn = 0;              // (under HOLD, in a mix and past 50 % too: more ENERGY must never be less pump)
@@ -21328,6 +21412,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_r666Back.insert(key, isBreak ? 0.5 : 1.5);
             else if (r675Glow && r701Bars && depth > 0.0)
                 m_r666Back.insert(key, 4.0);     // TRACK_APP_LOWDROP_R701: a bar without a kick: they stand
+            else
+                m_r666Back.remove(key);          // TRACK_APP_BARSTAND_R703
             // TRACK_APP_BARSBREAKKICK_R668 (Tobias 12-12: "pump ... kun naar der faktisk er kick"): ... and a break's
             // real kick is one of their hits. They stood lit through 88-100 % of a break's kicks at 62-85 % (the
             // smoothed curve below and the pulse's drawn beats kept the kick out): from 50 % (R665's line) the raw
@@ -21391,7 +21477,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 // TRACK_APP_LOWDROP_R701: in a drop from 30 % (0.25 deep there), on every one of its kicks
                 depth = qMax(depth, fader < 0.40 ? 0.25 + 0.20 * qBound(0.0, (fader - 0.30) / 0.10, 1.0)
                                                  : 0.45 + 0.45 * qBound(0.0, (fader - 0.40) / 0.45, 1.0));
-                if ((fader >= 0.50 - 1e-9 || r701Drop) && r501KickAt(beat, false) == 1)
+                if ((fader >= 0.50 - 1e-9 || r701Drop || r703Groove) && r501KickAt(beat, false) == 1)   // TRACK_APP_MIDKICK_R703
                     pulseBeat = true;
             }
             // A KICKLESS STRETCH ON THE BASE (runde 268). No kick is no pulse
@@ -21444,7 +21530,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (r695Here)
             {
                 depth = qMax(depth, r701Here ? 0.40 + 0.50 * r694X - 0.12 * r701Under
-                                    : (0.25 + 0.50 * qBound(0.0, (fader - R695_FROM) / (1.0 - R695_FROM), 1.0))
+                                    : (0.25 + 0.50 * qBound(0.0, (r703Reach(fader, isBreak)   // TRACK_APP_MIDBREAK_R703
+                                                                  - R695_FROM) / (1.0 - R695_FROM), 1.0))
                                     * (isBuild ? 0.8 + 0.2 * prog : 1.0));
                 m_r695Keys.insert(key);
             }
@@ -29171,6 +29258,7 @@ void TrackEngine::stopSlot(const QString &slot, bool hard)
     if (hard || attr < 0)
     {
         if (attr >= 0) func->releaseAttributeOverride(attr);
+        r703NoTail(fid);                 // TRACK_APP_LEAVE_R703
         func->stop(FunctionParent::master());
     }
     else
@@ -29438,6 +29526,7 @@ void TrackEngine::r507SafeHandover(const QSet<QString> &castSet)
         }
         if (handover == false)
             continue;
+        r703Leave(key, true);                    // TRACK_APP_LEAVE_R703: nor a step's own fade-out
         stopSlot("col:" + key, true);
         stopSlot("mot:" + key, true);
         for (int i = 0; i < hg.parts.count(); i++)
@@ -29445,8 +29534,208 @@ void TrackEngine::r507SafeHandover(const QSet<QString> &castSet)
     }
 }
 
+/* =====================================================================
+ * TRACK_APP_LEAVE_R703: a lamp type that leaves the stage goes down, and stays down.
+ *
+ * A group's dimmer scenes own its master dimmer (ReplaceBlend) and were let go the moment their own fade ended. What lay
+ * under them had not ended: the programme and the colour scene fade from their own, higher level, and a programme's steps
+ * have a fade-out of their own (every AUTO programme of the Minis, the strobes and the heads: 1-8 s) that began - from
+ * full - when the programme was stopped. So the Minis went down to 1 % in half a beat, stood at 43 % again beside the beat
+ * and glowed on for up to seven beats in the next section's look (a programme that held the dimmer itself went up on the
+ * section's own beat instead, its next step's first level). Over 74 tracks at ten steps of the ENERGY slider: 678 times
+ * the Minis left inside a track, 79 went up on the line, 16 came back later, a beat lit in the mean. The laser bars' build
+ * programmes (Climb, 2 s) glowed on as well - once under a lit animation laser, which is never to be.
+ *
+ * Now the dimmers go last. They start from what the lamps show (read off the universe where the programme held them), go
+ * down over the time a fade has at this ENERGY, and are held at nought until the programme and the colour are stopped
+ * without a fade-out of their own and every fader they left behind on these lamps is gone. A cut (a drop's landing) is a
+ * cut. The laser bars are cut as before, without the steps' fade-outs. Not the heads (they never leave), the animation
+ * laser (R507 / R514 have it), LAST TRACK or the start scene.
+ * ===================================================================== */
+qreal TrackEngine::r703Shown(quint32 part) const
+{
+    // what the lamp of this dimmer scene shows now: its master dimmer on the universe, 0..1
+    const Scene *scene = m_doc != nullptr ? qobject_cast<Scene *>(m_doc->function(part)) : nullptr;
+    if (scene == nullptr || scene->values().isEmpty())
+        return 0.0;
+    const SceneValue sv = scene->values().first();
+    const Fixture *fxi = m_doc->fixture(sv.fxi);
+    if (fxi == nullptr)
+        return 0.0;
+    qreal shown = 0.0;
+    QList<Universe *> ua = m_doc->inputOutputMap()->claimUniverses();
+    if (fxi->universe() < quint32(ua.count()) && ua.at(int(fxi->universe())) != nullptr)
+        shown = qreal(ua.at(int(fxi->universe()))->preGMValue(int(fxi->address() + sv.channel))) / 255.0;
+    m_doc->inputOutputMap()->releaseUniverses(false);
+    return qBound(0.0, shown, 1.0);
+}
+
+void TrackEngine::r703NoTail(quint32 fid)
+{
+    // the programme of a group that is leaving stops without its steps' own fade-out (start() sets it again)
+    bool leaving = false;
+    for (auto it = m_r703Left.constBegin(); it != m_r703Left.constEnd() && leaving == false; ++it)
+        leaving = it.value().rest.contains(fid);
+    Chaser *chaser = leaving && m_doc != nullptr ? qobject_cast<Chaser *>(m_doc->function(fid)) : nullptr;
+    if (chaser != nullptr)
+        chaser->setOverrideFadeOutSpeed(0);
+}
+
+void TrackEngine::r703Leave(const QString &key, bool cut)
+{
+    const TrackGroup &g = m_groups.value(key);
+    if (m_doc == nullptr || g.heads || g.patternDevice || m_lastStage != 0 || m_startScene)
+        return;
+    const QStringList under = { QStringLiteral("mot:") + key, QStringLiteral("col:") + key, QStringLiteral("colx:") + key };
+    R703Left left;
+    foreach (const QString &slot, under)
+    {
+        const quint32 fid = m_active.value(slot, Function::invalidId());
+        if (fid != Function::invalidId() && left.rest.contains(fid) == false)
+            left.rest.append(fid);
+    }
+    if (left.rest.isEmpty())
+        return;                          // gone on an earlier beat
+    if (g.lasers)
+        left.cutMs = m_clock.elapsed();  // the caller cuts it on this turn: only what its steps leave behind is ours
+    else
+    {
+        if (g.hasDimmer == false)
+            return;
+        m_r703Left.insert(key, left);    // (stopSlot() asks r703NoTail())
+        for (int i = 0; i < g.parts.count(); i++)
+        {
+            const quint32 fid = g.parts.at(i);
+            Function *func = fid != Function::invalidId() ? m_doc->function(fid) : nullptr;
+            if (func == nullptr)
+                continue;
+            const qreal shown = cut ? 0.0 : r703Shown(fid);
+            if (m_active.value(partSlot(key, i), Function::invalidId()) == fid)
+                stopSlot(partSlot(key, i), false);
+            else if (m_fadeAttr.contains(fid) == false)
+            {
+                // the programme held the dimmer: ours takes it where it stands (as setPart() starts a part)
+                if (func->isRunning() && func->stopped())
+                    func->stop(FunctionParent::master(), true);
+                if (func->isRunning() == false)
+                    func->start(m_doc->masterTimer(), FunctionParent::track());
+                m_fadeAttr.insert(fid, func->requestAttributeOverride(ENGINE_INTENSITY_ATTR, shown));
+                m_fadeLevel.insert(fid, shown);
+            }
+            if (m_fadeAttr.contains(fid) == false)
+                continue;
+            if (m_fadeLevel.value(fid, 0.0) > shown)
+            {
+                // never above what the lamp shows: a cut, or a dark over the room (a chop) that lifts on this beat
+                func->adjustAttribute(shown, m_fadeAttr.value(fid));
+                m_fadeLevel.insert(fid, shown);
+            }
+            left.parts.append(fid);
+        }
+        foreach (const QString &slot, under)
+            stopSlot(slot, false);
+    }
+    m_r703Left.insert(key, left);
+    if (m_fadeTimer.isActive() == false)
+        m_fadeTimer.start();
+}
+
+void TrackEngine::r703Back(const QString &key)
+{
+    // on stage again: the dimmers held down are let go before anything new lights
+    const R703Left left = m_r703Left.take(key);
+    foreach (quint32 fid, left.parts)
+    {
+        Function *func = m_fadeAttr.contains(fid) ? m_doc->function(fid) : nullptr;
+        const int attr = m_fadeAttr.take(fid);
+        m_fadeLevel.remove(fid);
+        if (func == nullptr)
+            continue;
+        func->releaseAttributeOverride(attr);
+        if (m_active.values().contains(fid) == false)
+            func->stop(FunctionParent::master());
+    }
+}
+
+void TrackEngine::r703Sweep(const QString &key)
+{
+    // the steps the programme had walked off are still fading out, seconds long: every fading fader that holds only
+    // this group's lamps is let go, as the universe lets a finished one go (r648FaderWatch)
+    const QList<quint32> lamps = m_groups.value(key).fixtures;
+    QList<Universe *> ua = m_doc->inputOutputMap()->claimUniverses();
+    for (Universe *u : ua)
+    {
+        if (u == nullptr)
+            continue;
+        const QList<QSharedPointer<GenericFader> > faders = u->faders();
+        for (const QSharedPointer<GenericFader> &f : faders)
+        {
+            if (f.isNull() || f->deleteRequested() || f->isFadingOut() == false
+                || f->parentFunctionID() == Function::invalidId())
+                continue;
+            const QHash<quint32, FadeChannel> chans = f->channels();
+            bool ours = chans.isEmpty() == false;
+            for (auto it = chans.constBegin(); it != chans.constEnd() && ours; ++it)
+                ours = lamps.contains(it.value().fixture());
+            if (ours == false)
+                continue;
+            f->setPaused(false);
+            f->setFadeOut(false, 0);
+            f->requestDelete();
+        }
+    }
+    m_doc->inputOutputMap()->releaseUniverses(false);
+}
+
+void TrackEngine::r703Step()
+{
+    const qint64 now = m_clock.elapsed();
+    const qint64 frames = 2 * qint64(MasterTimer::tick());
+    foreach (const QString &key, m_r703Left.keys())
+    {
+        R703Left &left = m_r703Left[key];
+        if (left.cutMs < 0)
+        {
+            bool down = true;
+            foreach (quint32 fid, left.parts)
+                down = down && m_fadeLevel.value(fid, 0.0) <= 0.0;
+            if (down == false)
+                continue;
+            foreach (quint32 fid, left.rest)       // the lamps are dark: what lay under the dimmers ends here
+            {
+                if (m_fadeAttr.contains(fid) == false)
+                    continue;
+                Function *func = m_doc->function(fid);
+                const int attr = m_fadeAttr.take(fid);
+                m_fadeLevel.remove(fid);
+                if (func == nullptr)
+                    continue;
+                func->releaseAttributeOverride(attr);
+                if (m_active.values().contains(fid))
+                    continue;
+                r703NoTail(fid);
+                func->stop(FunctionParent::master());
+            }
+            m_r598ColSeen.remove(key);
+            left.cutMs = now;
+        }
+        else if (now - left.cutMs < frames)
+            continue;
+        else if (left.swept == false)
+        {
+            r703Sweep(key);
+            left.swept = true;
+            left.cutMs = now;
+        }
+        else
+            r703Back(key);                         // two frames on: nothing under them any more
+    }
+}
+
 void TrackEngine::tickFades()
 {
+    if (m_r703Left.isEmpty() == false)
+        r703Step();                      // TRACK_APP_LEAVE_R703
     if (m_fadeAttr.isEmpty())
         return;
 
@@ -29464,11 +29753,18 @@ void TrackEngine::tickFades()
         int attr = m_fadeAttr.value(fid);
         qreal level = m_fadeLevel.value(fid, 0.0) - step;
 
-        if (func == nullptr || level <= 0.0)
+        bool r703Held = false;           // TRACK_APP_LEAVE_R703: down, and held there until the rest is gone
+        for (auto it = m_r703Left.constBegin(); it != m_r703Left.constEnd() && r703Held == false; ++it)
+            r703Held = it.value().parts.contains(fid);
+        if (r703Held)
+            level = qMax(0.0, level);
+
+        if (func == nullptr || (level <= 0.0 && r703Held == false))
         {
             if (func != nullptr)
             {
                 func->releaseAttributeOverride(attr);
+                r703NoTail(fid);         // TRACK_APP_LEAVE_R703
                 if (m_active.values().contains(fid) == false)
                     func->stop(FunctionParent::master());
             }
@@ -29639,6 +29935,7 @@ void TrackEngine::stopAll()
     }
     m_fadeAttr.clear();
     m_fadeLevel.clear();
+    m_r703Left.clear();                  // TRACK_APP_LEAVE_R703
     m_cast.clear();
     m_baseCover.clear();                 // runde 260: only tick() says who covers the base
     m_position.clear();

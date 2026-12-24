@@ -1301,7 +1301,7 @@ Rectangle
                     Text
                     {
                         anchors.right: parent.right
-                        visible: !appWarn.visible && !appDeckWarn.visible   // TRACK_APP_WARN_R556 / TRACK_APP_UI_R560: a warning takes its place
+                        visible: !appWarn.visible && !appDeckWarn.visible && !appDark.visible   // TRACK_APP_WARN_R556 / TRACK_APP_UI_R560: a warning takes its place
                         // runde 308: the tempo the engine times on, and from where.
                         // Anything but LINK is amber
                         text: (trackManager && trackManager.playing ? qsTr("PLAYING") : qsTr("PAUSED"))
@@ -1314,6 +1314,35 @@ Rectangle
                                ? (trackManager.tempoSource === "LINK" ? "#59C36A" : "#E3B44F")
                                : trackViewRoot.cMute
                         font.pixelSize: trackViewRoot.fs(13)
+                    }
+                    // TRACK_APP_DARK_R703: BLACKOUT is on and its tile lies under SETTINGS or HELP: said here, first of the
+                    // three. A tap lets it go, as on the tile
+                    Rectangle
+                    {
+                        id: appDark
+                        objectName: "appDark"
+                        visible: !!trackEngine && trackEngine.blackout === true && (trackViewRoot.setupOpen || trackViewRoot.helpOpen)
+                        anchors.right: parent.right
+                        width: appDarkText.implicitWidth + Math.round(22 * trackViewRoot.ks)
+                        height: Math.round(22 * trackViewRoot.ks)
+                        radius: height / 2
+                        color: appDarkIn.down ? "#B03030" : "#E03030"
+                        Text
+                        {
+                            id: appDarkText
+                            anchors.centerIn: parent
+                            text: qsTr("BLACKOUT IS ON  ·  TAP TO LET GO")
+                            color: "#FFFFFF"
+                            font.bold: true
+                            font.pixelSize: trackViewRoot.fs(12)
+                            font.letterSpacing: trackViewRoot.fs(12) * 0.08
+                        }
+                        TouchInput
+                        {
+                            id: appDarkIn
+                            anchors.margins: -Math.round(14 * trackViewRoot.ks)      // a finger's height, not the pill's
+                            onReleasedAt: (x, y, inside) => { if (inside && trackEngine) trackEngine.blackout = false }
+                        }
                     }
                     // TRACK_APP_WARN_R556: what is wrong with the CDJs, in red - only with SHOW ON, after 5 s
                     Rectangle
@@ -1334,7 +1363,7 @@ Rectangle
                         }
                         Component.onCompleted: if (why !== "") appWarnLate.restart()
                         Timer { id: appWarnLate; interval: 5000; onTriggered: appWarn.shown = appWarn.why }
-                        visible: shown !== ""
+                        visible: shown !== "" && !appDark.visible
                         anchors.right: parent.right
                         width: appWarnText.implicitWidth + Math.round(22 * trackViewRoot.ks)
                         height: Math.round(22 * trackViewRoot.ks)
@@ -1365,7 +1394,7 @@ Rectangle
                         id: appDeckWarn
                         objectName: "appDeckWarn"
                         readonly property string shown: trackViewRoot.trackApp && trackManager && trackManager.autoRun === true
-                                                         && !appWarn.visible ? trackAppCtl.deckWarn : ""
+                                                         && !appWarn.visible && !appDark.visible ? trackAppCtl.deckWarn : ""
                         visible: shown !== ""
                         anchors.right: parent.right
                         width: appDeckWarnText.implicitWidth + Math.round(22 * trackViewRoot.ks)

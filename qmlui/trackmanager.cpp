@@ -175,6 +175,13 @@ TrackManager::TrackManager(QQuickView *view, Doc *doc, QObject *parent)
     // TRACK_APP_KEEP_R596: after a crash ENERGY is where it stood (R380's 0 is for a clean start)
     if (m_engine->r596KeptEnergy() > 0)
         m_energyTrim = m_engine->r596KeptEnergy();
+    // TRACK_APP_NUDGESAVE_R703: every tap on a flag's arrow was a message, a save of the reader's whole cache and a
+    // line of training data. The light and the page take each tap at once; the reader hears of a row of taps once
+    m_nudgeSave.setSingleShot(true);
+    m_nudgeSave.setInterval(1000);
+    connect(&m_nudgeSave, &QTimer::timeout, this, [this]() { sendMarkers(true); });
+    if (QCoreApplication::instance() != nullptr)
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() { nudgeDone(); });
     m_phantomTimer.setSingleShot(true);  // TRACK_APP_LOOP_R571
     m_phantomTimer.setInterval(70);
     connect(&m_phantomTimer, &QTimer::timeout, this, [this]() {
@@ -254,6 +261,7 @@ TrackManager::~TrackManager()
     if (QCoreApplication::instance() != nullptr
         && QCoreApplication::instance()->property("trackRemote").value<QObject *>() == this)
         QCoreApplication::instance()->setProperty("trackRemote", QVariant());
+    nudgeDone();                         // TRACK_APP_NUDGESAVE_R703
     stopLook();
     r623::stop();                        // TRACK_APP_OWNMIDI_R623: Windows' MIDI threads say nothing more to us
     if (m_server != nullptr)
@@ -529,6 +537,11 @@ void TrackManager::handleTrack(const QJsonObject &obj)
     // reset the beat to 0 and restarted the engine mid-song: colour, cast
     // and moves thrown away, a drop landed a second time. Flags and
     // curves are still taken; the song's place and the engine are kept.
+    // TRACK_APP_NUDGESAVE_R703: taps the reader has not heard of: they go to it before the title changes - and on the
+    // same song (a deck that stands still, sent again) they stay on the page: the flags in this message are older
+    const bool nudged = m_nudgeSave.isActive() && obj.value(QStringLiteral("title")).toString() == m_title
+        && obj.value(QStringLiteral("beats")).toInt() == m_beatCount;
+    nudgeDone();
     const bool resent = (m_playing || obj.value(QStringLiteral("reread")).toBool(false))   // R544_AI_RESEND
         && m_title.isEmpty() == false
         && obj.value(QStringLiteral("title")).toString() == m_title
@@ -602,7 +615,7 @@ void TrackManager::handleTrack(const QJsonObject &obj)
                                 obj.value(QStringLiteral("kickRef")).toDouble(-1.0),
                                 obj.value(QStringLiteral("lowRef")).toDouble(-1.0));
 
-    const bool keepLocal = resent && m_markersManual;       // R213_KEEP_HAND_FLAGS
+    const bool keepLocal = (resent || nudged) && m_markersManual;   // R213_KEEP_HAND_FLAGS, TRACK_APP_NUDGESAVE_R703
     // R529_AI_SET: the page's stripes - the learnt set's certainty, none when his flags stay (a resend)
     m_aiConf = (obj.value(QStringLiteral("aiPicked")).toBool(false) && keepLocal == false)
              ? obj.value(QStringLiteral("aiConf")).toArray().toVariantList() : QVariantList();
@@ -628,7 +641,8 @@ void TrackManager::handleTrack(const QJsonObject &obj)
     if (keepLocal)
     {
         fillMarkerEnergies(false);              // FJ2_KEEP_MEASURE: before they go back
-        sendMarkers(true);                      // R213_KEEP_HAND_SEND: BLT missed them
+        if (nudged == false)                    // (R703: those taps went a moment ago)
+            sendMarkers(true);                  // R213_KEEP_HAND_SEND: BLT missed them
     }
     else
         m_markersManual = obj.value(QStringLiteral("manual")).toBool(false);
@@ -1725,14 +1739,27 @@ int TrackManager::moveMarker(int index, int beat, bool exact)
     return beat;
 }
 
-void TrackManager::markerMoved()
+void TrackManager::markerMoved(bool more)
 {
     fillMarkerEnergies(true);            // the moved flag and its neighbours span other beats now
 
     emit markersChanged();
     m_markersManual = true;              // FJ_MOVE_MANUAL_FIRST: before updateState() reads it
     updateState();
-    sendMarkers(true);                   // let BLT remember the correction
+    if (more && m_testTrack == false)
+        m_nudgeSave.start();             // TRACK_APP_NUDGESAVE_R703: a second after the last tap
+    else
+        sendMarkers(true);               // let BLT remember the correction
+}
+
+void TrackManager::nudgeDone()
+{
+    if (m_nudgeSave.isActive() == false)
+        return;
+    sendMarkers(true);
+    foreach (QTcpSocket *client, m_clients)
+        if (client != nullptr)
+            client->flush();             // the app may be closing: nothing writes it later
 }
 
 int TrackManager::nudgeMarker(int index, int beats)
@@ -1759,7 +1786,7 @@ int TrackManager::nudgeMarker(int index, int beats)
     marker.insert(QStringLiteral("beat"), beat);
     marker.insert(QStringLiteral("own"), true);
     m_markers.replace(index, marker);
-    markerMoved();
+    markerMoved(true);
     return beat;
 }
 
@@ -4176,6 +4203,14 @@ QString TrackManager::remoteState()
         last.insert(QStringLiteral("closeMin"), e->lastTrackCloseMin());
         last.insert(QStringLiteral("closeAt"), e->lastTrackCloseAt());
         o.insert(QStringLiteral("last"), last);
+        // TRACK_APP_CLOSEWARN_R703: the desk's closing warning, while it is up - the show went off with only the desk told
+        if (e->hazeCloseWarn())
+        {
+            QJsonObject closing;
+            closing.insert(QStringLiteral("left"), e->hazeCloseLeftMin());
+            closing.insert(QStringLiteral("from"), e->hazeCloseFrom());
+            o.insert(QStringLiteral("hazeClose"), closing);
+        }
         o.insert(QStringLiteral("glitch"), e->glitch());   // TRACK_APP_GLITCHMOB_R615: the phone's hidden toggle state
     }
     return QStringLiteral("TRACKSTATE|") + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -4442,6 +4477,8 @@ QString TrackManager::remoteCommand(const QString &line)
     }
     else if (cmd == QStringLiteral("hazeAuto"))
         e->setHazeAuto(true);                // R484_HZ_PHONE_AUTO: as the desk's tile - a hand on HAZE ends it
+    else if (cmd == QStringLiteral("hazeContinue"))
+        e->hazeCloseContinue();              // TRACK_APP_CLOSEWARN_R703: as the desk's CONTINUE (nothing without the warning)
     else if (cmd == QStringLiteral("hazelater"))
         e->hazeLater();                      // R467_HAZE_NAG: quiet for 30 min - the haze stays by hand
     else if (cmd == QStringLiteral("fan"))
@@ -4864,6 +4901,7 @@ void TrackManager::startTestTrack()
     m_testBeats = beat - 1;
     m_testBeat = 0;
     m_testTicks = 0;
+    nudgeDone();                         // TRACK_APP_NUDGESAVE_R703: the real song's, before the made-up one
     m_testTrack = true;                  // before the track: trackLoaded() learns nothing either
     if (m_engine != nullptr)
         m_engine->setTestTrack(true);
@@ -4923,6 +4961,7 @@ void TrackManager::stopTestTrack()
 
 void TrackManager::clear()
 {
+    nudgeDone();                         // TRACK_APP_NUDGESAVE_R703: while the song still has its name
     stopLook();
 
     m_title.clear();
@@ -6171,6 +6210,7 @@ void TrackManager::nextSection(int beat, QString &state, int &beatsToNext) const
 
 void TrackManager::sendMarkers(bool manual)
 {
+    m_nudgeSave.stop();                  // TRACK_APP_NUDGESAVE_R703: the whole set goes now, whatever was waiting
     if (m_testTrack)
         return;                          // R450_TT_NOCACHE: BLT never caches the made-up track
     // The operator moved a flag. Tell BLT, so the correction is cached with
@@ -6701,6 +6741,7 @@ void TrackManager::undoMarkers()
 
 void TrackManager::sendEvent(const QJsonObject &obj)
 {
+    nudgeDone();                         // TRACK_APP_NUDGESAVE_R703: in the order he did it
     QByteArray line = QJsonDocument(obj).toJson(QJsonDocument::Compact) + "\n";
     foreach (QTcpSocket *client, m_clients)
         if (client != nullptr && client->state() == QAbstractSocket::ConnectedState)

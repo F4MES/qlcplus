@@ -151,7 +151,8 @@ Rectangle
         property bool liveLink: false
         Timer
         {
-            interval: 50; running: true; repeat: true
+            // TRACK_APP_IDLEDRAW_R703: hidden (kiosk, the TRACK app) it asks for nothing
+            interval: 50; running: mainToolbar.visible; repeat: true
             onTriggered:
             {
                 mainToolbar.liveBpm = ioManager.bpmNumber
@@ -544,7 +545,9 @@ Rectangle
                     target: ioManager
                     function onBeat()
                     {
-                        cAnim.restart()
+                        // TRACK_APP_IDLEDRAW_R703: a lamp nobody sees blinked half of every beat, and each blink had the
+                        // whole window drawn again and again - all night in the TRACK app, with no track and nothing moving
+                        if (mainToolbar.visible) cAnim.restart()
                     }
                 }
             }
@@ -773,7 +776,7 @@ Rectangle
                 Connections
                 {
                     target: ioManager
-                    function onBeat() { kioskCAnim.restart() }
+                    function onBeat() { if (kioskBeatHeader.visible) kioskCAnim.restart() }   // TRACK_APP_IDLEDRAW_R703
                 }
             }
         }

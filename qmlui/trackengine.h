@@ -2288,6 +2288,10 @@ protected:
     // TRACK_APP_BARAND_R672: the effects play the bar's own "and" - a stab or a hat on the half beat that the track
     // repeats bar after bar (the mids or the highs, read around the beat; R358's slot is the highs' average)
     int m_r672And = 0;                   // this beat's "and" is played: its strength (the onset, 0-15), 0 none
+    // TRACK_APP_BARAMOK_R703: at 100 % in a drop the laser bars hit on every sixteenth the music plays, four bars at a time
+    bool m_r703Amok = false;             // these four bars
+    int m_r703Bars = 0;                  // the quarters of this beat they hit on (bits 1-3)
+    QHash<QString, int> m_r703BarSeen;   // ... and the last one each group has passed
     QHash<QString, int> m_r672AndSeen;   // ... the groups that have passed it this beat
     bool r672Bars(int band, int beat, int quarter, int line) const;   // the quarter is the bar's own (0 low, 1 mid, 2 high)
     int r672AndHit(int beat) const;
@@ -2408,6 +2412,21 @@ protected:
     int figureBeats(quint32 fid) const;
     void stopSlot(const QString &slot, bool hard);
     void tickFades();
+    /** TRACK_APP_LEAVE_R703: a lamp type that leaves the stage - its dimmers go down last, and nothing comes up again */
+    struct R703Left
+    {
+        QList<quint32> parts;            // the dimmer scenes, held at nought until the rest is gone
+        QList<quint32> rest;             // the programme and the colour scene(s) under them
+        qint64 cutMs = -1;               // when the rest was stopped, then swept (-1: still going down)
+        bool swept = false;
+    };
+    QMap<QString, R703Left> m_r703Left;
+    void r703Leave(const QString &key, bool cut);
+    void r703Back(const QString &key);
+    void r703Step();
+    void r703Sweep(const QString &key);
+    void r703NoTail(quint32 fid);
+    qreal r703Shown(quint32 part) const;
     void setDimmer(const QString &group, qreal level);
 
     /* generated motion */

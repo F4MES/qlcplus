@@ -509,7 +509,8 @@ Item
     // flag next to it, or move it a beat (the arrows come up there)
     property var tapped: ({ at: 0, x: 0, y: 0 })
     function twice(ts, x, y) { return mode === "chosen" && ts - tapped.at < 500 && Math.abs(x - tapped.x) < 60 * u && Math.abs(y - tapped.y) < 60 * u }
-    function setMode(m) { mode = m; if (m !== "chosen") walked = 0; away.restart(); wake() }
+    // TRACK_APP_NUDGESAVE_R703: he lets go of the flag: the taps on its arrows are saved at once
+    function setMode(m) { if (mode === "chosen" && m !== "chosen") manager.nudgeDone(); mode = m; if (m !== "chosen") walked = 0; away.restart(); wake() }
     Timer { id: away; interval: 12000; running: false; onTriggered: if (card.rowOpen && !card.ptr) card.leave() }    // left alone: it closes
     function reset()                            // another track: nothing of the old one stays in the hand
     {

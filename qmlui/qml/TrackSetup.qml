@@ -961,7 +961,6 @@ Rectangle
                 openName: "labOpen:colour"
                 onOpen: if (trackEngine) trackEngine.clabOpen()
             }
-            SetRow { name: qsTr("WASH LAB"); help: qsTr("The moving heads  ·  proposal - not built"); opacity: 0.45 }
 
             Sect { title: qsTr("CHECKS"); note: qsTr("any time - SHOW ON is fine") }
             // R467_MIC_CHECK: only listens, so SHOW ON is fine
@@ -2873,7 +2872,9 @@ Rectangle
     {
         id: casPanel
         objectName: "casambiPanel"
-        visible: setupRoot.trackApp && setupRoot.casambiOpen && !!trackEngine && trackEngine.casambiPage !== undefined
+        // TRACK_APP_FIX_R703: asked on its own - opening the page changes casambiPage, and visible ran into itself (a binding loop)
+        readonly property bool here: !!trackEngine && trackEngine.casambiPage !== undefined
+        visible: setupRoot.trackApp && setupRoot.casambiOpen && here
         anchors.fill: pageArea
         radius: setupRoot.radius
         z: 40
