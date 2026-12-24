@@ -59,6 +59,7 @@
 #include "fixturegroupeditor.h"
 #include "inputoutputmanager.h"
 #include "trackmanager.h"
+#include "trackwave.h"
 
 #include "tardis.h"
 #include "networkmanager.h"
@@ -182,6 +183,7 @@ void App::startup()
     qmlRegisterUncreatableType<Function>("org.qlcplus.classes", 1, 0, "QLCFunction", "Can't create a Function!");
     qmlRegisterType<ModelSelector>("org.qlcplus.classes", 1, 0, "ModelSelector");
     qmlRegisterType<FolderBrowser>("org.qlcplus.classes", 1, 0, "FolderBrowser");
+    qmlRegisterType<TrackWave>("org.qlcplus.classes", 1, 0, "TrackWave");   // TRACK_APP_LIVEDECK_R702
 
     setTitle(APPNAME);
     setIcon(QIcon(":/qlcplus.svg"));

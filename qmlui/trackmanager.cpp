@@ -155,8 +155,15 @@ TrackManager::TrackManager(QQuickView *view, Doc *doc, QObject *parent)
     m_lastPosMs = 0;
     m_linkStale = false;
     m_markersManual = false;
-    m_lastMoveIndex = -1;
-    m_lastMoveMs = 0;
+    m_waveTime.start();                   // TRACK_APP_LIVEDECK_R702
+    m_waveWait.setSingleShot(true);
+    connect(&m_waveWait, &QTimer::timeout, this, [this]() {
+        if (m_wave.isNull() || m_wave->m_wait == false)
+            return;
+        m_waveSent = false;              // an older reader: the next song does not wait
+        m_wave->m_wait = false;
+        emit waveChanged();
+    });
     m_mixing = false;
     m_dropKick = settings.value(SETTINGS_TRACK_DROPKICK, 0.55).toDouble();
     m_breakKick = settings.value(SETTINGS_TRACK_BREAKKICK, 0.30).toDouble();
@@ -483,7 +490,12 @@ void TrackManager::handleLine(const QByteArray &line)
     if (evt == QStringLiteral("track"))
         handleTrack(obj);
     else if (evt == QStringLiteral("pos"))
+    {
+        wavePlace(obj);                  // TRACK_APP_LIVEDECK_R702: before the engine's own filters, which it never sees
         handlePosition(obj);
+    }
+    else if (evt == QStringLiteral("wave"))
+        waveFrames(obj);
     else
         handleExtra(evt, obj);
 }
@@ -605,6 +617,8 @@ void TrackManager::handleTrack(const QJsonObject &obj)
         marker.insert(QStringLiteral("type"), mo.value(QStringLiteral("type")).toString());
         marker.insert(QStringLiteral("energy"),
                       mo.value(QStringLiteral("energy")).toDouble(-1.0));
+        if (mo.value(QStringLiteral("own")).toBool(false))
+            marker.insert(QStringLiteral("own"), true);   // TRACK_APP_LIVEDECK_R702: he set this one himself
         m_markers.append(marker);
     }
 
@@ -637,7 +651,9 @@ void TrackManager::handleTrack(const QJsonObject &obj)
         m_trackTimeMs = 0;
         m_movePick = Function::invalidId();    // a new track picks afresh
         m_undo.clear();
-        m_lastMoveIndex = -1;
+        m_nudgeBeat = -1;
+        m_waveClock.reset();             // TRACK_APP_LIVEDECK_R702: where it is comes with its first position
+        m_waveBeat = -1;
         m_lastEngineBeat = -1;
         m_lastSecStart = -1;
         m_lastSecEnd = -1;
@@ -669,6 +685,7 @@ void TrackManager::handleTrack(const QJsonObject &obj)
     qDebug() << "[TrackManager] track:" << m_title << m_beatCount << "beats,"
              << m_markers.count() << "markers";
 
+    waveTrack();                         // TRACK_APP_LIVEDECK_R702
     emit trackChanged();
     emit markersChanged();
     emit positionChanged();
@@ -817,6 +834,7 @@ void TrackManager::handlePosition(const QJsonObject &obj)
     {
         const bool again = qAbs(beat - m_jumpTo) <= 1 && qAbs(m_currentBeat - m_jumpFrom) <= 1;
         m_lastJumpMs = now;              // TRACK_APP_LOOP_R571
+        m_loopAgain = again;             // TRACK_APP_LIVEDECK_R702: for the page only
         m_jumpTo = beat;
         m_jumpFrom = m_currentBeat;
         // R358_LOOP_FIRST: the first step back holds the section as well,
@@ -1675,42 +1693,254 @@ int TrackManager::durationMs() const
     return int(m_beatCount * 60000.0 / b);
 }
 
-void TrackManager::moveMarker(int index, int beat)
+int TrackManager::moveMarker(int index, int beat, bool exact)
 {
     if (index < 0 || index >= m_markers.count())
-        return;
+        return 0;
 
-    // a dragged flag snaps to the bar line
-    beat = qBound(1, snapBar(beat), m_beatCount > 0 ? m_beatCount : beat);   // DOWNBEAT_R104_MOVE
+    // a dragged flag snaps to the bar line - TRACK_APP_LIVEDECK_R702: or stands on the very beat
+    beat = qBound(1, exact ? beat : snapBar(beat), m_beatCount > 0 ? m_beatCount : beat);   // DOWNBEAT_R104_MOVE
 
     QVariantMap marker = m_markers.at(index).toMap();
-    if (marker.value(QStringLiteral("beat")).toInt() == beat)
-        return;
+    const int from = marker.value(QStringLiteral("beat")).toInt();
+    if (from == beat || (exact && markerAt(beat) >= 0))
+        return 0;
 
-    // one undo step per drag, not one per bar it passes
-    qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    if (index != m_lastMoveIndex || nowMs - m_lastMoveMs > 1500)
-        pushUndo();
-    m_lastMoveIndex = index;
-    m_lastMoveMs = nowMs;
+    m_nudgeBeat = -1;
+    const QString kind = marker.value(QStringLiteral("type")).toString().toUpper();
+    pushUndo(kind + QStringLiteral(" \u00B7 ") + flagPlace(from) + QStringLiteral(" \u2192 ") + flagPlace(beat).mid(4));
     marker.insert(QStringLiteral("beat"), beat);
+    marker.insert(QStringLiteral("own"), true);
     // two flags on one bar make no sense: the one already there goes
-    for (int i = m_markers.count() - 1; i >= 0; i--)
+    for (int i = m_markers.count() - 1; i >= 0 && exact == false; i--)
     {
         if (i == index || snapBar(m_markers.at(i).toMap().value(QStringLiteral("beat")).toInt()) != beat)   // DOWNBEAT_R104_SAMEBAR_MOVE
             continue;
         m_markers.removeAt(i);
         if (i < index)
             index--;
-        m_lastMoveIndex = index;
     }
     m_markers.replace(index, marker);
+    markerMoved();
+    return beat;
+}
+
+void TrackManager::markerMoved()
+{
     fillMarkerEnergies(true);            // the moved flag and its neighbours span other beats now
 
     emit markersChanged();
     m_markersManual = true;              // FJ_MOVE_MANUAL_FIRST: before updateState() reads it
     updateState();
     sendMarkers(true);                   // let BLT remember the correction
+}
+
+int TrackManager::nudgeMarker(int index, int beats)
+{
+    // TRACK_APP_LIVEDECK_R702: the arrows beside a chosen flag. Tap, tap, tap is one step of UNDO and one way
+    // ("DROP - BAR 81 > 81.3"); any other edit in between ends it
+    if (index < 0 || index >= m_markers.count() || beats == 0)
+        return 0;
+    QVariantMap marker = m_markers.at(index).toMap();
+    const int from = marker.value(QStringLiteral("beat")).toInt();
+    int beat = from + beats;
+    while (markerAt(beat) >= 0)
+        beat += beats > 0 ? 1 : -1;
+    if (beat < 1 || beat > m_beatCount)
+        return 0;
+    const bool goesOn = m_nudgeBeat == from && m_undo.isEmpty() == false;
+    if (goesOn == false)
+    {
+        m_nudgeHead = marker.value(QStringLiteral("type")).toString().toUpper() + QStringLiteral(" \u00B7 ") + flagPlace(from);
+        pushUndo();
+    }
+    m_undo.last().insert(QStringLiteral("what"), m_nudgeHead + QStringLiteral(" \u2192 ") + flagPlace(beat).mid(4));
+    m_nudgeBeat = beat;
+    marker.insert(QStringLiteral("beat"), beat);
+    marker.insert(QStringLiteral("own"), true);
+    m_markers.replace(index, marker);
+    markerMoved();
+    return beat;
+}
+
+int TrackManager::markerAt(int beat) const
+{
+    for (int i = 0; i < m_markers.count(); i++)
+        if (m_markers.at(i).toMap().value(QStringLiteral("beat")).toInt() == beat)
+            return i;
+    return -1;
+}
+
+QString TrackManager::flagPlace(int beat) const
+{
+    // the page's barOf(): the bars count from the first downbeat
+    const int from = beat - 1 - m_downbeat, in = ((from % 4) + 4) % 4;
+    const int bar = qMax(1, (from - in) / 4 + 1);
+    return QStringLiteral("BAR %1").arg(bar) + (in > 0 ? QStringLiteral(".%1").arg(in + 1) : QString());
+}
+
+/*********************************************************************
+ * TRACK_APP_LIVEDECK_R702: the song for the page's live deck
+ *
+ * The CDJ's own waveform comes as a message of its own right after the track ("wave"), and where the song is comes
+ * with every position. Nothing here is read by the engine: missing, late or broken, the light runs as it did.
+ *********************************************************************/
+
+void TrackManager::waveTrack()
+{
+    m_waveWait.stop();
+    if (m_beatCount <= 0)
+    {
+        if (m_wave.isNull() == false)
+        {
+            m_wave.clear();
+            emit waveChanged();
+        }
+        return;
+    }
+    // the same song read again (a reconnect, SAVED, a switch in SETUP): its frames are here already
+    if (m_wave.isNull() == false && m_wave->coarse() == false && m_wave->m_title == m_title
+        && m_wave->m_player == m_trackPlayer && m_wave->m_beats == m_beatCount)
+        return;
+
+    const bool same = m_wave.isNull() == false && m_wave->m_title == m_title && m_wave->m_player == m_trackPlayer
+                   && m_wave->m_beats == m_beatCount;
+    const auto bytes = [](const QVariantList &list) {
+        QVector<quint8> out;
+        out.reserve(list.count());
+        for (const QVariant &v : list)
+            out.append(quint8(qBound(0, v.toInt(), 255)));
+        return out;
+    };
+    TrackWaveData::Ptr wave(new TrackWaveData);
+    wave->m_title = m_title;
+    wave->m_player = m_trackPlayer;
+    wave->m_beats = m_beatCount;
+    wave->m_bpm = m_bpm > 0.0 ? m_bpm : qreal(m_liveBpm);
+    wave->m_durationMs = m_durationMs;
+    wave->m_level = bytes(m_waveform);
+    wave->m_low = bytes(m_low);
+    wave->m_high = bytes(m_high);
+    wave->m_kick = bytes(m_kick);
+    if (same && wave->m_level == m_wave->m_level && wave->m_low == m_wave->m_low && wave->m_high == m_wave->m_high
+        && wave->m_kick == m_wave->m_kick)
+        return;                          // an older reader said it again
+    // the frames are a moment behind the track: the page keeps the song before till then, and draws this one from
+    // the beat curves only when none come
+    wave->m_wait = m_testTrack == false && m_waveSent;
+    if (wave->m_wait)
+        m_waveWait.start(1500);
+    m_wave = wave;
+    emit waveChanged();
+}
+
+void TrackManager::waveFrames(const QJsonObject &obj)
+{
+    m_waveSent = true;
+    // a late one for another song (or the same song from the other deck): dropped
+    if (m_testTrack || m_beatCount <= 0 || obj.value(QStringLiteral("title")).toString() != m_title
+        || obj.value(QStringLiteral("player")).toInt(-1) != m_trackPlayer
+        || obj.value(QStringLiteral("beats")).toInt() != m_beatCount)
+        return;
+    if (obj.value(QStringLiteral("fps")).toInt(150) != 150)
+        return;                          // frames of another length: not ours
+    TrackWaveData::Ptr wave(new TrackWaveData);
+    if (wave->setPacked(obj.value(QStringLiteral("frames")).toString().toLatin1(),
+                        obj.value(QStringLiteral("grid")).toString().toLatin1()) == false)
+    {
+        qWarning() << "[TrackManager] the waveform for" << m_title << "cannot be read";
+        return;
+    }
+    m_waveWait.stop();
+    if (m_wave.isNull() == false && m_wave->m_title == m_title && m_wave->m_player == m_trackPlayer
+        && m_wave->m_raw == wave->m_raw && m_wave->m_grid == wave->m_grid)
+        return;                          // sent again: nothing new to paint
+    wave->m_title = m_title;
+    wave->m_player = m_trackPlayer;
+    wave->m_beats = m_beatCount;
+    wave->m_bpm = m_bpm;
+    wave->m_durationMs = m_durationMs;
+    // where the song is was counted on the beat curves' even grid till now: the same beat on the CDJ's own
+    if (m_wave.isNull() == false && m_wave->coarse() && m_waveClock.known())
+        m_waveClock.move(waveNow(), wave->beatMs(m_wave->beatAt(m_waveClock.at(waveNow()))));
+    m_wave = wave;
+    emit waveChanged();
+}
+
+void TrackManager::wavePlace(const QJsonObject &obj)
+{
+    if (m_wave.isNull())
+        return;
+    const double now = waveNow();
+    const int beat = obj.value(QStringLiteral("beat")).toInt();
+    const bool playing = obj.value(QStringLiteral("playing")).toBool(true);
+    // the deck's tempo with its pitch against the song's own here
+    const double bpm = obj.value(QStringLiteral("bpm")).toDouble(), length = m_wave->beatLength(qMax(1, beat));
+    if (bpm > 20.0 && bpm < 400.0)
+        m_waveClock.setRate(now, bpm * length / 60000.0);
+
+    if (obj.contains(QStringLiteral("ms")) && m_wave->coarse() == false)
+    {
+        // R702's reader says the place itself, read off as it is sent (on the CDJ's own grid)
+        m_waveClock.place(now, obj.value(QStringLiteral("ms")).toDouble(), playing, length, true);
+        m_waveBeat = beat;
+        m_waveBeatMs = now;
+        return;
+    }
+    // an older one: the number of the beat, new when it changes. The status behind a beat still says the one
+    // before (R187_LAGGING_BEAT_GUARD): no news
+    const bool echo = beat == m_waveBeat - 1 && now - m_waveBeatMs < 150.0;
+    if (beat <= 0 || echo || (beat == m_waveBeat && playing == m_waveClock.running()))
+    {
+        if (playing)
+            m_waveClock.alive(now);
+        else
+            m_waveClock.stop(now);
+        return;
+    }
+    if (beat == m_waveBeat)
+    {
+        // it stopped, or plays on, inside the beat it is in
+        if (playing == false)
+            m_waveClock.stop(now);
+        else
+            m_waveClock.place(now, qMax(m_waveClock.at(now), double(m_wave->beatMs(beat))), true, length, false);
+        return;
+    }
+    m_waveBeat = beat;
+    m_waveBeatMs = now;
+    m_waveClock.place(now, m_wave->beatMs(beat), playing, length, false);
+}
+
+bool TrackManager::waveReady() const { return m_wave.isNull() == false && m_wave->coarse() == false; }
+qreal TrackManager::waveLengthMs() const { return m_wave.isNull() ? 0.0 : m_wave->lengthMs(); }
+QVariant TrackManager::waveData() const { return QVariant::fromValue(m_wave); }
+qreal TrackManager::waveMs(qreal beat) const { return m_wave.isNull() ? 0.0 : m_wave->beatMs(beat); }
+qreal TrackManager::waveBeat(qreal ms) const { return m_wave.isNull() ? 0.0 : m_wave->beatAt(ms); }
+
+qreal TrackManager::wavePosMs()
+{
+    return m_wave.isNull() ? 0.0 : qMin(m_waveClock.at(waveNow()), double(m_wave->lengthMs()));
+}
+
+QString TrackManager::waveSuggest(int beat) const
+{
+    return m_wave.isNull() ? QStringLiteral("normal") : m_wave->suggest(beat);
+}
+
+int TrackManager::loopFromBeat() const
+{
+    // the deck's own word (a CDJ-3000), else the loop heard: the same short step back twice (R235_DJ_LOOP_SEEN)
+    if (m_cdjLoopTo > 0)
+        return m_cdjLoopFrom;
+    return m_loopTop > 0 && m_jumpTo > 0 && m_jumpFrom >= m_loopTop && m_loopAgain ? m_jumpTo : -1;
+}
+
+int TrackManager::loopToBeat() const
+{
+    if (m_cdjLoopTo > 0)
+        return m_cdjLoopTo;
+    return loopFromBeat() > 0 ? m_loopTop : -1;
 }
 
 // R465_BLT_LIVE_CPP
@@ -4656,6 +4886,7 @@ void TrackManager::testStep(quint32 serial)
     pos.insert(QStringLiteral("playing"), true);
     pos.insert(QStringLiteral("time"), int((m_testBeat - 1) * beatMs));
     pos.insert(QStringLiteral("bpm"), m_testBpm);
+    wavePlace(pos);                      // TRACK_APP_LIVEDECK_R702
     handlePosition(pos);
     // on a clock of its own: the next beat is due n beats after the start,
     // so a late beat does not push every later one
@@ -4712,6 +4943,10 @@ void TrackManager::clear()
     m_phantomTimer.stop();                // TRACK_APP_LOOP_R571
     m_phantomObj = QJsonObject();
     m_lastJumpMs = 0;
+    waveTrack();                          // TRACK_APP_LIVEDECK_R702: no song
+    m_waveClock.reset();
+    m_undo.clear();                       // TRACK_APP_LIVEDECK_R702: and nothing to take back - UNDO after TEST TRACK put the
+    m_nudgeBeat = -1;                     // old song's flags on an empty page and sent them on without a title
 
     emit trackChanged();
     emit markersChanged();
@@ -5948,6 +6183,8 @@ void TrackManager::sendMarkers(bool manual)
         mo.insert(QStringLiteral("beat"), marker.value(QStringLiteral("beat")).toInt());
         mo.insert(QStringLiteral("type"), marker.value(QStringLiteral("type")).toString());
         mo.insert(QStringLiteral("energy"), marker.value(QStringLiteral("energy"), -1.0).toDouble());
+        if (marker.value(QStringLiteral("own")).toBool())
+            mo.insert(QStringLiteral("own"), true);   // TRACK_APP_LIVEDECK_R702: comes back with the track
         arr.append(mo);
     }
     QJsonObject obj;
@@ -6241,32 +6478,35 @@ bool TrackManager::refineMarkers()
     return true;
 }
 
-void TrackManager::addMarker(int beat, QString type)
+int TrackManager::addMarker(int beat, QString type, bool exact)
 {
     if (m_beatCount <= 0 || stateNames().contains(type) == false)
-        return;
-    beat = qBound(1, snapBar(beat), m_beatCount);   // DOWNBEAT_R104_ADD
+        return 0;
+    beat = qBound(1, exact ? beat : snapBar(beat), m_beatCount);   // DOWNBEAT_R104_ADD
 
     // a flag already on this bar takes the new type instead
     for (int i = 0; i < m_markers.count(); i++)
     {
         // DOWNBEAT_R104_SAMEBAR: on this bar, not only on this beat - a hand
         // flag from before the track's own bar lines sits 1-3 beats off them
-        if (snapBar(m_markers.at(i).toMap().value(QStringLiteral("beat")).toInt()) == beat)
+        const int there = m_markers.at(i).toMap().value(QStringLiteral("beat")).toInt();
+        if ((exact ? there : snapBar(there)) == beat)   // TRACK_APP_LIVEDECK_R702: exact - on this very beat
         {
             setMarkerType(i, type);
-            return;
+            return there;
         }
     }
 
-    pushUndo();
+    pushUndo(QStringLiteral("+ ") + type.toUpper() + QStringLiteral(" \u00B7 ") + flagPlace(beat));
     QVariantMap mk;
     mk.insert(QStringLiteral("beat"), beat);
     mk.insert(QStringLiteral("type"), type);
     mk.insert(QStringLiteral("energy"), -1.0);
+    mk.insert(QStringLiteral("own"), true);     // TRACK_APP_LIVEDECK_R702: his, not the analysis' - BLT keeps it with the flag
     m_markers.append(mk);
     learnFromFlag(type, beat, true);
     markersEdited();
+    return beat;
 }
 
 void TrackManager::removeMarker(int index)
@@ -6274,7 +6514,8 @@ void TrackManager::removeMarker(int index)
     if (index < 0 || index >= m_markers.count())
         return;
     QVariantMap mk = m_markers.at(index).toMap();
-    pushUndo();
+    pushUndo(QStringLiteral("\u2212 ") + mk.value(QStringLiteral("type")).toString().toUpper()
+             + QStringLiteral(" \u00B7 ") + flagPlace(mk.value(QStringLiteral("beat")).toInt()));
     learnFromFlag(mk.value(QStringLiteral("type")).toString(), mk.value(QStringLiteral("beat")).toInt(), false);
     m_markers.removeAt(index);
     markersEdited();
@@ -6287,14 +6528,16 @@ void TrackManager::setMarkerType(int index, QString type)
     QVariantMap mk = m_markers.at(index).toMap();
     if (mk.value(QStringLiteral("type")).toString() == type)
         return;
-    pushUndo();
     const QString oldType = mk.value(QStringLiteral("type")).toString();     // R210_RELABEL_LESSON
+    pushUndo(oldType.toUpper() + QStringLiteral(" \u2192 ") + type.toUpper()
+             + QStringLiteral(" \u00B7 ") + flagPlace(mk.value(QStringLiteral("beat")).toInt()));
     const bool sameKick = (oldType == QStringLiteral("drop")
                            && (type == QStringLiteral("drive") || type == QStringLiteral("build")))
                        || (oldType == QStringLiteral("break") && type == QStringLiteral("build"));
     if (sameKick == false)
         learnFromFlag(oldType, mk.value(QStringLiteral("beat")).toInt(), false);
     mk.insert(QStringLiteral("type"), type);
+    mk.insert(QStringLiteral("own"), true);     // TRACK_APP_LIVEDECK_R702
     m_markers.replace(index, mk);
     learnFromFlag(type, mk.value(QStringLiteral("beat")).toInt(), true);
     markersEdited();
@@ -6303,7 +6546,7 @@ void TrackManager::setMarkerType(int index, QString type)
 void TrackManager::markersEdited()
 {
     m_markersManual = true;
-    m_lastMoveIndex = -1;                // the next drag is its own undo step
+    m_nudgeBeat = -1;                    // the next tap on an arrow is its own undo step
     fillMarkerEnergies(true);            // a flag came or went: the neighbours' spans moved too
     emit markersChanged();
     // updateState() already runs the engine when the edit changed the state
@@ -6361,7 +6604,7 @@ bool TrackManager::markersManual() const { return m_markersManual; }
  * Undo, the mix, the next track, the cache editor, generic events
  *********************************************************************/
 
-void TrackManager::pushUndo()
+void TrackManager::pushUndo(const QString &what)
 {
     // a snapshot of the flags and the two learned thresholds, so an undo
     // takes the lesson back with the flag
@@ -6373,6 +6616,7 @@ void TrackManager::pushUndo()
     // made it manual has to make it automatic again, or BLT caches it as a
     // correction and the second pass never runs for this track again
     snap.insert(QStringLiteral("manual"), m_markersManual);
+    snap.insert(QStringLiteral("what"), what);    // TRACK_APP_LIVEDECK_R702: said on the UNDO button
     m_undo.append(snap);
     while (m_undo.count() > 30)
         m_undo.removeFirst();
@@ -6421,6 +6665,12 @@ void TrackManager::aiReapply()
 }
 
 bool TrackManager::canUndoMarkers() const { return m_undo.isEmpty() == false; }
+int TrackManager::flagUndoCount() const { return m_undo.count(); }
+
+QString TrackManager::flagUndoText() const
+{
+    return m_undo.isEmpty() ? QString() : m_undo.last().value(QStringLiteral("what")).toString();
+}
 
 void TrackManager::undoMarkers()
 {
@@ -6434,7 +6684,7 @@ void TrackManager::undoMarkers()
     settings.setValue(SETTINGS_TRACK_DROPKICK, m_dropKick);
     settings.setValue(SETTINGS_TRACK_BREAKKICK, m_breakKick);
     m_markersManual = snap.value(QStringLiteral("manual"), true).toBool();
-    m_lastMoveIndex = -1;
+    m_nudgeBeat = -1;
     fillMarkerEnergies(false);
     emit markersChanged();
     const QString stateBefore = m_analysedState;     // R172_ONE_ENGINE_CALL_UNDO

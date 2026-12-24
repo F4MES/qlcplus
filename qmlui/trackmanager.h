@@ -35,6 +35,7 @@
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include "trackwavedata.h"           // TRACK_APP_LIVEDECK_R702
 
 class QTcpServer;
 class QTcpSocket;
@@ -115,6 +116,17 @@ class TrackManager : public QObject
     Q_PROPERTY(QVariantList kickCurve READ kickCurve NOTIFY trackChanged)
     Q_PROPERTY(QVariantList markers READ markers NOTIFY markersChanged)
     Q_PROPERTY(bool canUndoMarkers READ canUndoMarkers NOTIFY markersChanged)
+    // TRACK_APP_LIVEDECK_R702: what UNDO takes back ("BREAK > DROP, BAR 81") and how many steps there are
+    Q_PROPERTY(QString flagUndoText READ flagUndoText NOTIFY markersChanged)
+    Q_PROPERTY(int flagUndoCount READ flagUndoCount NOTIFY markersChanged)
+    // TRACK_APP_LIVEDECK_R702: the CDJ's own waveform (150 frames a second) is in for the song that plays, and
+    // the song's length in ms. The drawing is TrackWave's (trackwave.h)
+    Q_PROPERTY(bool waveReady READ waveReady NOTIFY waveChanged)
+    Q_PROPERTY(qreal waveLengthMs READ waveLengthMs NOTIFY waveChanged)
+    Q_PROPERTY(QVariant waveData READ waveData NOTIFY waveChanged)   // for TrackWave: nothing the page can read
+    // TRACK_APP_LIVEDECK_R702: the DJ's loop, first and last beat (-1: none)
+    Q_PROPERTY(int loopFromBeat READ loopFromBeat NOTIFY positionChanged)
+    Q_PROPERTY(int loopToBeat READ loopToBeat NOTIFY positionChanged)
     Q_PROPERTY(bool mixing READ mixing NOTIFY mixChanged)
     Q_PROPERTY(QString nextTitle READ nextTitle NOTIFY mixChanged)
     Q_PROPERTY(int nextFirstDrop READ nextFirstDrop NOTIFY mixChanged)
@@ -217,17 +229,39 @@ public:
     int bpmHigh() const;
     void setBpmHigh(int bpm);
 
-    Q_INVOKABLE void moveMarker(int index, int beat);
+    /** TRACK_APP_LIVEDECK_R702: the flags by hand. exact: on that very beat (else on the nearest bar line).
+     *  moveMarker, addMarker and nudgeMarker say the beat the flag stands on now, 0 when nothing happened. */
+    Q_INVOKABLE int moveMarker(int index, int beat, bool exact = false);
     /** Flags by hand: a flag on the bar nearest beat, a flag removed, a
      *  flag's type changed. Each goes to BLT's cache as manual and teaches
      *  the second pass what a drop and a break sound like here. */
-    Q_INVOKABLE void addMarker(int beat, QString type);
+    Q_INVOKABLE int addMarker(int beat, QString type, bool exact = false);
     Q_INVOKABLE void removeMarker(int index);
     Q_INVOKABLE void setMarkerType(int index, QString type);
+    /** TRACK_APP_LIVEDECK_R702: one beat (or beats) to the side, over a beat that has a flag. The taps on one
+     *  flag in a row are one step of UNDO */
+    Q_INVOKABLE int nudgeMarker(int index, int beats);
+    /** TRACK_APP_LIVEDECK_R702: the place in markers of the flag on this beat, or -1 (markers is not in order) */
+    Q_INVOKABLE int markerAt(int beat) const;
     Q_INVOKABLE bool markersManual() const;
     /** One step back: flags and the lesson they taught. */
     Q_INVOKABLE void undoMarkers();
     bool canUndoMarkers() const;
+    /* TRACK_APP_LIVEDECK_R702 */
+    QString flagUndoText() const;
+    int flagUndoCount() const;
+    bool waveReady() const;
+    qreal waveLengthMs() const;
+    QVariant waveData() const;
+    int loopFromBeat() const;
+    int loopToBeat() const;
+    /** the song's ms at a beat (1 = the first, fractions between two) and back, by the CDJ's grid */
+    Q_INVOKABLE qreal waveMs(qreal beat) const;
+    Q_INVOKABLE qreal waveBeat(qreal ms) const;
+    /** where the song is NOW, in ms: smooth between the beats - for a page that asks every frame */
+    Q_INVOKABLE qreal wavePosMs();
+    /** the kind the music at this beat suggests (for a flag just set) */
+    Q_INVOKABLE QString waveSuggest(int beat) const;
     bool mixing() const;
     QString nextTitle() const;
     QVariantList nextMarkers() const;
@@ -347,6 +381,7 @@ signals:
     void linkChanged();
     void tempoChanged();        // R313_TEMPO_SIGNAL: engineTempo / tempoSource
     void trackChanged();
+    void waveChanged();                  // TRACK_APP_LIVEDECK_R702
     void markersChanged();
     void mixChanged();
     void cacheChanged();
@@ -392,7 +427,13 @@ protected:
      *  the energy of its section, measured on the curves. */
     void fillMarkerEnergies(bool all);
     void markersEdited();
-    void pushUndo();
+    void markerMoved();                  // TRACK_APP_LIVEDECK_R702: what follows a flag on another beat
+    void pushUndo(const QString &what = QString());
+    QString flagPlace(int beat) const;   // TRACK_APP_LIVEDECK_R702: "BAR 81", "BAR 81.2" - as the page counts them
+    void waveTrack();                    // ... the track that was read just now, without its frames
+    void waveFrames(const QJsonObject &obj);   // ... and its frames, a message of their own
+    void wavePlace(const QJsonObject &obj);    // ... and where it is
+    double waveNow() const { return m_waveTime.nsecsElapsed() / 1.0e6; }
     void sendEvent(const QJsonObject &obj);
     void handleExtra(const QString &evt, const QJsonObject &obj);
     void learnFromFlag(const QString &type, int beat, bool added);
@@ -450,8 +491,18 @@ private:
     bool m_lbStop = false;               // his SECTION or his flags: BLT's flags until the next flag
     int m_lbQuiet = -1;                  // R192's kick look-ahead waits until this bar line (the switch's)
     QList<QVariantMap> m_undo;   // snapshots: flags + thresholds
-    int m_lastMoveIndex;         // a drag is one undo step
-    qint64 m_lastMoveMs;
+    // TRACK_APP_LIVEDECK_R702: the flag the arrows moved last (its beat) and what UNDO calls the whole way.
+    // A drag is one call since R396, so every other move is a step of its own
+    int m_nudgeBeat = -1;
+    QString m_nudgeHead;
+    // ... the song for the page's live deck: nothing the light reads
+    TrackWaveData::Ptr m_wave;
+    TrackWaveClock m_waveClock;
+    QElapsedTimer m_waveTime;
+    QTimer m_waveWait;                   // the frames are on their way: the coarse drawing waits this long
+    bool m_waveSent = true;              // this reader sends frames (believed until one song came without)
+    int m_waveBeat = -1;                 // the last beat it said, and when
+    double m_waveBeatMs = 0.0;
     bool m_mixing;
     QString m_nextTitle;
     QString m_key;                       // this track's key from rekordbox, or empty
@@ -534,6 +585,7 @@ private:
     int m_loopTop = -1;                   // R235_DJ_LOOP: the top of a running DJ loop, -1 none
     int m_jumpFrom = -100;                // the last short step back: from
     int m_jumpTo = -100;                  // ... and to
+    bool m_loopAgain = false;             // TRACK_APP_LIVEDECK_R702: that step came twice - a loop, for the page to show
     // TRACK_APP_LOOP_R571: BLT's beat one past a DJ loop's top, held until the loop's jump says it never was
     QJsonObject m_phantomObj;
     QTimer m_phantomTimer;

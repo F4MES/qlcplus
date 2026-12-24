@@ -3759,6 +3759,97 @@
 ;; the night of 11-13/14 "ANOTR - Relax My Eyes" stood two minutes without a beat grid and the page said ANALYSING
 (defonce qlc-missing-now (atom {}))
 
+;; ---------------------------------------------------------------- TRACK_APP_LIVEDECK_R702: the waveform itself
+;;
+;; Tobias 12-23 ("I like live deck best, so build it all with that one"): the Track page draws the CDJ's own
+;; waveform, 150 frames a second, where it drew one column a beat. The frames are here already (they are what the
+;; analysis measures), so they go to QLC+ as a message of their own, right after the track's:
+;;   {:evt "wave" :title :player :beats :fps 150 :frames <base64> :grid <base64>}
+;; It is an extra. It is packed on a thread of its own, it waits for a queue with room and for the pause right after
+;; a beat, and whatever goes wrong with it is a line in the log: the track and the beats never wait for it. A resend
+;; (QLC+ came back, another deck took over) sends it again with the track. An older QLC+ does not know the word and
+;; lets it pass.
+
+(def qlc-wave-room 64)                    ; more than this in the queue: the waveform waits, a beat never does
+(def qlc-wave-most (* 150 60 90))         ; frames: a longer file (a recorded set) is drawn from the beat curves
+(defonce qlc-wave-serial (atom 0))        ; counts the tracks sent: a waveform for the one before is dropped
+(defonce qlc-beat-sent (atom [0 0]))      ; [beat ms]: the last new beat that was put in the queue
+
+(defn qlc-wave-pack
+  "The detail waveform as base64: a little-endian 16-bit number a frame, height << 9 | low << 6 | mid << 3 | high
+   (the height 0-31, the bands 0-7), and the ms of every beat (32 bit). A blue waveform has no bands: 0 0 0."
+  [detail grid]
+  (let [^org.deepsymmetry.beatlink.data.WaveformDetail detail detail
+        ^org.deepsymmetry.beatlink.data.BeatGrid grid grid
+        n      (.getFrameCount detail)
+        beats  (.-beatCount grid)
+        col?   (.-isColor detail)
+        frames (doto (java.nio.ByteBuffer/allocate (* 2 n)) (.order java.nio.ByteOrder/LITTLE_ENDIAN))
+        times  (doto (java.nio.ByteBuffer/allocate (* 4 beats)) (.order java.nio.ByteOrder/LITTLE_ENDIAN))
+        text   (fn [^java.nio.ByteBuffer b] (.encodeToString (java.util.Base64/getEncoder) (.array b)))]
+    (dotimes [i n]
+      (let [h (long (max 0 (min 31 (.segmentHeight detail (int i) (int 1)))))
+            v (if col?
+                ;; low is .getRed, mid .getBlue and high .getGreen: runde 319, qlc-measure-beat
+                (let [^java.awt.Color c (.segmentColor detail (int i) (int 1))]
+                  (bit-or (bit-shift-left h 9)
+                          (bit-shift-left (quot (+ (* 7 (long (.getRed c))) 127) 255) 6)
+                          (bit-shift-left (quot (+ (* 7 (long (.getBlue c))) 127) 255) 3)
+                          (quot (+ (* 7 (long (.getGreen c))) 127) 255)))
+                (bit-shift-left h 9))]
+        (.putShort ^java.nio.ByteBuffer frames (unchecked-short v))))
+    (dotimes [b beats]
+      (.putInt ^java.nio.ByteBuffer times (unchecked-int (max 0 (.getTimeWithinTrack grid (int (inc b)))))))
+    {:frames (text frames) :grid (text times)}))
+
+(defn qlc-wave-now?
+  "Pure. May the waveform go into the queue now? Not behind much else, and - while a deck plays - only just after a
+   beat: it is a hundred beats long, and the next one is then most of a beat away. After 0.7 s without: now."
+  [queued now asked [_ beat-ms]]
+  (and (< (long queued) (long qlc-wave-room))
+       (or (<= 0 (- (long now) (long beat-ms)) 60)
+           (> (- (long now) (long asked)) 700))))
+
+(defn qlc-send-wave!
+  "The waveform of the track QLC+ was sent just now. Returns at once."
+  [player title detail grid beats]
+  (let [serial (swap! qlc-wave-serial inc)]
+    (future
+      (try
+       (if (> (.getFrameCount ^org.deepsymmetry.beatlink.data.WaveformDetail detail) (long qlc-wave-most))
+        (timbre/info "QLC+ waveform not sent: longer than an hour and a half")
+        (let [m     (merge {:evt "wave" :title title :player (int player) :beats (int beats) :fps 150}
+                           (qlc-wave-pack detail grid))
+              asked (System/currentTimeMillis)
+              ^java.util.concurrent.ArrayBlockingQueue out qlc-out]
+          (loop []
+            (let [now (System/currentTimeMillis)]
+              (cond
+                (not= serial @qlc-wave-serial) nil                       ; another track since then
+                (and (qlc-wave-now? (.size out) now asked @qlc-beat-sent)
+                     (.offer out m))
+                (timbre/info "QLC+ waveform sent -" (quot (count (:frames m)) 1024) "kB")
+                (> (- now asked) 60000)
+                (timbre/warn "QLC+ waveform not sent: the queue was never free")
+                :else (do (Thread/sleep 15) (recur)))))))
+        (catch Throwable e
+          (try (timbre/warn "QLC+ waveform not sent:" (.getMessage e)) (catch Throwable _ nil)))))))
+
+(defn qlc-place-ms
+  "Where in the song the deck QLC+ follows is now, in ms - the TimeFinder's own reckoning, a READ. nil when it does
+   not know, or knows of another place than this beat."
+  [beat]
+  (try
+    (let [[p _] @qlc-sent-track
+          ^org.deepsymmetry.beatlink.data.TimeFinder tf (org.deepsymmetry.beatlink.data.TimeFinder/getInstance)
+          ^org.deepsymmetry.beatlink.data.TrackPositionUpdate pos (when (and p (.isRunning tf))
+                                                                    (.getLatestPositionFor tf (int p)))]
+      (when (and pos (< (- (System/nanoTime) (.-timestamp pos)) 1500000000)
+                 (<= -1 (- (long beat) (.-beatNumber pos)) 1))
+        (let [ms (.getTimeFor tf (int p))]
+          (when (>= ms 0) ms))))
+    (catch Throwable _ nil)))
+
 (defn qlc-send-track! [player]
   (try
     (let [wf     (org.deepsymmetry.beatlink.data.WaveformFinder/getInstance)
@@ -3897,6 +3988,7 @@
           (when-not ok
             (swap! qlc-failed-at assoc [:send player title] (System/currentTimeMillis)))
           (when ok (swap! qlc-missing-now dissoc title))   ; TRACK_APP_NOGRID_R609
+          (when ok (qlc-send-wave! player title detail grid (count display)))   ; TRACK_APP_LIVEDECK_R702
           (try (timbre/info "QLC+ track" (if ok "sent" "FAILED") "-"
                             (count display) "beats," (count markers) "markers"
                             (let [pc (:patent (get @qlc-cache title))]
@@ -4027,12 +4119,16 @@
     (let [bpm (qlc-deck-tempo)
           closure (qlc-closure-state)   ; LAST_TRACK_FRESH_MIXER: one consistent snapshot
           air (:air closure)
-          faders (:faders closure)]
+          faders (:faders closure)
+          place (qlc-place-ms beat)]    ; TRACK_APP_LIVEDECK_R702: the page's waveform rolls by it
+      (when (and playing? (not= (int beat) (first @qlc-beat-sent)))
+        (reset! qlc-beat-sent [(int beat) (System/currentTimeMillis)]))
       ;; LAST_TRACK_CONFIRMED_STOP: device loss cannot fabricate a stop, and a
       ;; playing/on-air deck 5/6 protects the room just like another deck 1-4.
       (when (or playing? (and (qlc-deck-stopped?) (not (:otherHeard closure))))
         (qlc-send! (cond-> {:evt "pos" :beat (max 0 (int beat)) :playing (boolean playing?)}
                    bpm (assoc :bpm bpm)
+                   place (assoc :ms place)
                    (some? air) (assoc :air air)
                    (some? faders) (assoc :faders faders)
                    closure (assoc :mixerTime (:mixerTime closure))
