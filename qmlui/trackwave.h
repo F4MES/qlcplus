@@ -107,7 +107,7 @@ public:
     /** one tile, a picture with a clear ground; any thread */
     static QImage paintTile(const TrackWaveData &data, const TrackWaveLook &look, int tile);
 
-    enum { TileWidth = 1024 };
+    static constexpr int TileWidth = 1024;   // no enum: C++20 (GCC 16's own choice) warns where one meets a qreal
 
     /** for the tests: bytes held as pictures, tiles painted since the start, tiles still to come */
     qint64 heldBytes() const;

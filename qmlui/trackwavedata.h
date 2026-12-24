@@ -435,7 +435,7 @@ private:
         m_set[Overview][High] = loud(high);
     }
 
-    enum { KeepFrames = 150 * 60 * 30 };
+    static constexpr int KeepFrames = 150 * 60 * 30;
 
     QMutex m_lock;
     std::atomic<bool> m_ready { false };
