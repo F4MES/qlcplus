@@ -29,6 +29,8 @@
 /** What a tile looks like - everything painting one needs, so it can be done anywhere */
 struct TrackWaveLook
 {
+    enum Half { Whole = 0, Up, Down };       // TRACK_APP_MIXVIEW_R704: a lane of the mix, standing or hanging
+
     TrackWaveData::View view = TrackWaveData::Roll;
     double scale = 0.06;                     // screen pixels a ms
     int height = 0;                          // screen pixels
@@ -36,12 +38,14 @@ struct TrackWaveLook
     qreal ratio = 1.0;                       // screen pixels an item pixel
     QRgb color[TrackWaveData::BandCount] = { 0, 0, 0, 0 };
     double midScale = 0.0, highScale = 0.0;
+    int drawing = 1;                         // WAVE 1 or 2
+    Half half = Whole;
 
     bool operator==(const TrackWaveLook &o) const
     {
         return view == o.view && scale == o.scale && height == o.height && width == o.width && ratio == o.ratio
             && std::equal(color, color + TrackWaveData::BandCount, o.color)
-            && midScale == o.midScale && highScale == o.highScale;
+            && midScale == o.midScale && highScale == o.highScale && drawing == o.drawing && half == o.half;
     }
     bool operator!=(const TrackWaveLook &o) const { return !(*this == o); }
 };
@@ -68,6 +72,12 @@ class TrackWave : public QQuickItem
     Q_PROPERTY(QColor highColor READ highColor WRITE setHighColor NOTIFY lookChanged)
     Q_PROPERTY(qreal midScale READ midScale WRITE setMidScale NOTIFY lookChanged)
     Q_PROPERTY(qreal highScale READ highScale WRITE setHighScale NOTIFY lookChanged)
+    /** TRACK_APP_MIXVIEW_R704: 1 = the mirrored wave, 2 = the one wave: the kicks stand on a ground line, voice and
+     *  chords behind them, the hats hang under it. "roll" and "open" only; its colours are the drawing's own */
+    Q_PROPERTY(int drawing READ drawing WRITE setDrawing NOTIFY drawingChanged)
+    /** "": the whole picture. A lane of the mix: "up" = what is above the middle (drawing 2: above the ground), its foot
+     *  at the item's bottom edge; "down" = the same upside down, hanging from the top edge */
+    Q_PROPERTY(QString half READ half WRITE setHalf NOTIFY halfChanged)
     /** what it shows is the song that plays (false: the one before still, or nothing yet) */
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
     /** ... drawn from the one value a beat, not from the CDJ's own frames */
@@ -101,6 +111,10 @@ public:
     void setMidScale(qreal scale);
     qreal highScale() const;
     void setHighScale(qreal scale);
+    int drawing() const { return m_drawing; }
+    void setDrawing(int drawing);
+    QString half() const;
+    void setHalf(const QString &half);
     bool ready() const;
     bool coarse() const { return m_show.data.isNull() == false && m_show.data->coarse(); }
 
@@ -122,6 +136,8 @@ signals:
     void shownPxPerMsChanged();
     void paintHeightChanged();
     void lookChanged();
+    void drawingChanged();
+    void halfChanged();
     void readyChanged();
 
 protected:
@@ -158,6 +174,8 @@ private:
     void visibleTiles(const Set &set, int &from, int &to) const;
     bool seen() const;                       // it, or (hidden itself) the card it is on
     void lookMoved();                        // another zoom, height, colour: paint again
+    void lookTurned();                       // another drawing: at once, the one before stays till it is there
+    bool one() const { return m_drawing == 2 && m_view != TrackWaveData::Overview; }
     void painted(quint64 set, int tile, const QImage &image);
     void trim(Set &set);
 
@@ -166,6 +184,8 @@ private:
     qreal m_leftMs = 0.0, m_pxPerMs = 0.06, m_shownPxPerMs = 0.0, m_paintHeight = 0.0;
     QColor m_color[TrackWaveData::BandCount];    // invalid: the view's own
     qreal m_midScale = -1.0, m_highScale = -1.0;
+    int m_drawing = 1;
+    TrackWaveLook::Half m_half = TrackWaveLook::Whole;
 
     TrackWaveData::Ptr m_data;               // the song that plays
     Set m_show;                              // on the screen

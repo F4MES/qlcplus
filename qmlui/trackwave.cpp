@@ -18,6 +18,7 @@
 #include <QSGTexture>
 #include <QThreadPool>
 #include <QMatrix4x4>
+#include <QVarLengthArray>
 #include <QThread>
 
 #include "trackwave.h"
@@ -26,6 +27,7 @@
  * the zoomed-in one the minutes round where it stands. With a 4K screen both hold what is nearest */
 #define TRACKWAVE_ROLL_BYTES  (32 * 1024 * 1024)
 #define TRACKWAVE_OPEN_BYTES  (18 * 1024 * 1024)
+#define TRACKWAVE_LANE_BYTES  (12 * 1024 * 1024)    // a lane of the mix: there are two, over the roll that waits under them
 #define TRACKWAVE_IN_FLIGHT   2              // tiles on the worker at a time: a jump in the song is next in line soon
 #define TRACKWAVE_REST_MS     140            // a window being resized rests this long before the song is painted again
 
@@ -87,6 +89,11 @@ const QRgb s_colors[TrackWaveData::ViewCount][TrackWaveData::BandCount] = {
     { qRgb(0x1C, 0x42, 0x4A), qRgb(0x26, 0x77, 0x80), qRgb(0x4F, 0x6E, 0x6B), qRgb(0xA2, 0x9D, 0x91) },
     { qRgb(0x1C, 0x42, 0x4A), qRgb(0x2B, 0x8A, 0x94), qRgb(0x4F, 0x6E, 0x6B), qRgb(0xBC, 0xB6, 0xA8) },
     { qRgb(0x1B, 0x3F, 0x47), qRgb(0x2F, 0x97, 0xA1), qRgb(0x5D, 0x7F, 0x80), qRgb(0xEC, 0xE6, 0xD8) } };
+/* TRACK_APP_MIXVIEW_R704: the other drawing's (ONE in wave2/mix/index.html), rolling and opened: the kicks the lightest
+ * thing on the line, voice and chords behind them, the hats under it. (The first is not used: it has no dark body) */
+const QRgb s_oneColors[2][TrackWaveData::BandCount] = {
+    { qRgb(0xD2, 0xCC, 0xBD), qRgb(0xD2, 0xCC, 0xBD), qRgb(0x1A, 0x7F, 0x7D), qRgb(0x58, 0xB0, 0xA4) },
+    { qRgb(0xF3, 0xEE, 0xDF), qRgb(0xF3, 0xEE, 0xDF), qRgb(0x1C, 0x8E, 0x8C), qRgb(0x6F, 0xD6, 0xC8) } };
 const qreal s_midScale[TrackWaveData::ViewCount] = { 0.0, 0.52, 0.60 };
 const qreal s_highScale[TrackWaveData::ViewCount] = { 0.36, 0.36, 0.43 };
 
@@ -146,46 +153,183 @@ void readBand(const QVector<float> &band, double from, double step, int count, d
     }
 }
 
+/** Where a shape stands: the row at its foot, the way to the next one, how many there are */
+struct Ground
+{
+    Ground(QImage &image, int row, bool up)
+        : foot(image.bits() + row * qptrdiff(image.bytesPerLine()))
+        , step(up ? -qptrdiff(image.bytesPerLine()) : qptrdiff(image.bytesPerLine()))
+        , rows(up ? row + 1 : image.height() - row) {}
+
+    uchar *foot;
+    qptrdiff step;
+    int rows;
+};
+
+/** one pixel's column of a shape: from first above the line's zero, under a line that goes from y0 to y1 over it */
+inline void fillColumn(const Ink &ink, const Ground &ground, int x, double first, double y0, double y1)
+{
+    const double lo = qMin(y0, y1), hi = qMax(y0, y1);
+    uchar *p = ground.foot + x * 4;
+    for (int j = 0; j < ground.rows; j++, p += ground.step)
+    {
+        const double a = first + j;
+        if (a >= hi)
+            break;
+        if (a + 1.0 <= lo)
+            ink.solid(p);
+        else
+            ink.over(p, under(y0, y1, a, 1.0));
+    }
+}
+
 /** the area between the line and its mirror round the middle, in one colour, the edge by exact cover */
 void fillShape(QImage &image, const QVector<double> &y, QRgb color)
 {
     const int w = image.width(), h = image.height();
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
-    const qsizetype line = image.bytesPerLine();
-#else
-    const int line = image.bytesPerLine();
-#endif
-    uchar *bits = image.bits();
     const Ink ink(color);
     const bool odd = h & 1;
     const int half = h / 2;                  // whole rows on either side
     const double first = odd ? 0.5 : 0.0;    // where the first of them begins
+    const Ground up(image, half - 1, true), down(image, half + (odd ? 1 : 0), false);
+    uchar *middle = image.bits() + half * qptrdiff(image.bytesPerLine());
     for (int x = 0; x < w; x++)
     {
-        const double y0 = y.at(x), y1 = y.at(x + 1), lo = qMin(y0, y1), hi = qMax(y0, y1);
-        if (hi <= 0.0)
+        const double y0 = y.at(x), y1 = y.at(x + 1);
+        if (qMax(y0, y1) <= 0.0)
             continue;
         if (odd)
-            ink.over(bits + half * line + x * 4, 2.0 * under(y0, y1, 0.0, 0.5));
-        uchar *up = bits + (half - 1) * line + x * 4, *down = bits + (half + (odd ? 1 : 0)) * line + x * 4;
-        for (int j = 0; j < half; j++, up -= line, down += line)
+            ink.over(middle + x * 4, 2.0 * under(y0, y1, 0.0, 0.5));
+        fillColumn(ink, up, x, first, y0, y1);
+        fillColumn(ink, down, x, first, y0, y1);
+    }
+}
+
+/** ... and only one side of it, in a lane of the mix */
+void fillHalf(int width, const Ground &ground, const QVector<double> &y, QRgb color)
+{
+    const Ink ink(color);
+    for (int x = 0; x < width; x++)
+        fillColumn(ink, ground, x, 0.0, y.at(x), y.at(x + 1));
+}
+
+/* ---- TRACK_APP_MIXVIEW_R704: the other drawing, the prototype's hold() and line() ---- */
+
+/** several frames a pixel: every frame a bar of its own, a pixel is covered by as many of them as reach it - the kicks
+ *  keep their height and their steep side, and nothing flickers from one tile to the next */
+void fillBars(int width, const Ground &ground, const QVector<float> &band, double from, double step, double high, QRgb color)
+{
+    const Ink ink(color);
+    const int n = int(band.count());
+    const double most = qMin(high, double(ground.rows));
+    if (most <= 0.0)
+        return;
+    QVector<double> cover(int(most) + 2, 0.0);
+    for (int x = 0; x < width; x++)
+    {
+        const double a = from + x * step, b = a + step;
+        if (b <= 0.0 || a >= n)
+            continue;
+        const int i0 = qMax(0, int(std::floor(a))), i1 = qMin(n, qMax(i0 + 1, int(std::ceil(b))));
+        const double each = 1.0 / (i1 - i0);
+        int top = 0;
+        for (int i = i0; i < i1; i++)
         {
-            const double a = first + j;
-            if (a >= hi)
-                break;
-            if (a + 1.0 <= lo)
-            {
-                ink.solid(up);
-                ink.solid(down);
-            }
-            else
-            {
-                const double cover = under(y0, y1, a, 1.0);
-                ink.over(up, cover);
-                ink.over(down, cover);
-            }
+            const double y = qMin(most, band.at(i) * high);
+            const int row = int(y);
+            cover[row] += (y - row) * each;
+            if (row > 0)
+                cover[row - 1] += (1.0 - (y - row)) * each;
+            top = qMax(top, row);
+        }
+        double sum = 0.0;
+        uchar *p = ground.foot + x * 4 + top * ground.step;
+        for (int row = top; row >= 0; row--, p -= ground.step)
+        {
+            sum += cover.at(row);
+            cover[row] = 0.0;
+            if (row < ground.rows && sum >= 0.004)
+                ink.over(p, qMin(1.0, sum));
         }
     }
+}
+
+/** a frame a pixel or less: a line with a corner at every frame; further in (round) the curve those corners draw */
+void fillLine(int width, const Ground &ground, const QVector<float> &band, double from, double step, double high, QRgb color)
+{
+    struct Part { double share, y0, y1; };
+    const Ink ink(color);
+    const int n = int(band.count());
+    if (n < 2 || high <= 0.0)
+        return;
+    const float *v = band.constData();
+    const bool round = step < 1.0 / 1.2;
+    const double fine = round ? 8.0 : 1.0;   // straight pieces a frame
+    const auto at = [v, n, round, high](double p) {
+        const int c = int(std::floor(p + 0.5));
+        if (round == false || c < 1 || c > n - 2)
+        {
+            const int i = qMin(n - 2, int(p));
+            return high * (v[i] + (double(v[i + 1]) - v[i]) * (p - i));
+        }
+        const double u = p + 0.5 - c;        // from the middle of the line before the corner to the middle of the next
+        return high * (0.5 * (1.0 - u) * (1.0 - u) * (double(v[c - 1]) + v[c]) + 2.0 * u * (1.0 - u) * v[c]
+                       + 0.5 * u * u * (double(v[c]) + v[c + 1]));
+    };
+    QVarLengthArray<Part, 24> parts;
+    for (int x = 0; x < width; x++)
+    {
+        const double a = qMax(0.0, from + x * step), b = qMin(n - 1.0, from + (x + 1) * step);
+        if (b <= a)
+            continue;
+        parts.clear();
+        double lo = b - a < step * (1.0 - 1e-6) ? 0.0 : high * 2.0, hi = 0.0, y = at(a);
+        for (double p = a; p < b; )
+        {
+            const double next = qMin(b, (std::floor(p * fine + 1e-7) + 1.0) / fine), to = at(next);
+            parts.append({ (next - p) / step, y, to });
+            lo = qMin(lo, qMin(y, to));
+            hi = qMax(hi, qMax(y, to));
+            p = next;
+            y = to;
+        }
+        uchar *p = ground.foot + x * 4;
+        for (int j = 0; j < ground.rows && j < hi; j++, p += ground.step)
+        {
+            if (j + 1.0 <= lo)
+            {
+                ink.solid(p);
+                continue;
+            }
+            double cover = 0.0;
+            for (const Part &part : parts)
+                cover += part.share * under(part.y0, part.y1, j, 1.0);
+            ink.over(p, qMin(1.0, cover));
+        }
+    }
+}
+
+/** the whole of it, or in a lane of the mix what stands on the line: PAINT.one */
+void paintOne(QImage &image, const TrackWaveData &data, const TrackWaveLook &look, double from, double step)
+{
+    const int h = image.height(), hair = TrackWaveData::roundInt(3.0 * look.ratio);
+    const bool whole = look.half == TrackWaveLook::Whole;
+    const int zero = whole ? TrackWaveData::roundInt(h * 0.745) : h;     // the ground line, rows from the top
+    const auto fill = [&](const Ground &ground, TrackWaveData::OneBand band, double high, QRgb color) {
+        if (step > 1.0 / 0.55)
+            fillBars(image.width(), ground, data.one(band), from, step, high, color);
+        else
+            fillLine(image.width(), ground, data.one(band), from, step, high, color);
+    };
+    if (zero > 0)
+    {
+        const Ground stands = look.half == TrackWaveLook::Down ? Ground(image, 0, false) : Ground(image, zero - 1, true);
+        fill(stands, TrackWaveData::LowMid, zero - hair, look.color[TrackWaveData::Mid]);
+        fill(stands, TrackWaveData::Low, zero - hair, look.color[TrackWaveData::Kick]);
+    }
+    const int hang = zero + qMax(2, hair);
+    if (whole && hang < h)
+        fill(Ground(image, hang, false), TrackWaveData::Hats, h - hang, look.color[TrackWaveData::High]);
 }
 
 }   // namespace
@@ -200,9 +344,14 @@ QImage TrackWave::paintTile(const TrackWaveData &data, const TrackWaveLook &look
         return image;
     image.fill(0);
 
-    const bool overview = look.view == TrackWaveData::Overview;
-    const double middle = h / 2.0, high = overview ? middle : middle - 2.0 * look.ratio;
     const double from = tile * double(TileWidth) / look.scale * data.rate(), step = data.rate() / look.scale;
+    if (look.drawing == 2)
+    {
+        paintOne(image, data, look, from, step);
+        return image;
+    }
+    const bool overview = look.view == TrackWaveData::Overview, whole = look.half == TrackWaveLook::Whole;
+    const double middle = whole ? h / 2.0 : h, high = overview ? middle : middle - 2.0 * look.ratio;
     const double gain[TrackWaveData::BandCount] = { high, high, high * look.midScale, high * look.highScale };
     const double add = (overview ? 0.5 : 0.6) * look.ratio;         // hats and air never thinner than a hair
     QVector<double> y(w + 1);
@@ -212,7 +361,10 @@ QImage TrackWave::paintTile(const TrackWaveData &data, const TrackWaveLook &look
         if (band.isEmpty())
             continue;
         readBand(band, from, step, w + 1, gain[b], b == TrackWaveData::High ? add : 0.0, y);
-        fillShape(image, y, look.color[b]);
+        if (whole)
+            fillShape(image, y, look.color[b]);
+        else
+            fillHalf(w, look.half == TrackWaveLook::Up ? Ground(image, h - 1, true) : Ground(image, 0, false), y, look.color[b]);
     }
     return image;
 }
@@ -332,7 +484,9 @@ void TrackWave::setPaintHeight(qreal height)
 
 QColor TrackWave::color(int band) const
 {
-    return m_color[band].isValid() ? m_color[band] : QColor(s_colors[m_view][band]);
+    if (m_color[band].isValid())
+        return m_color[band];
+    return QColor(one() ? s_oneColors[m_view == TrackWaveData::Open ? 1 : 0][band] : s_colors[m_view][band]);
 }
 
 void TrackWave::setColor(int band, const QColor &c)
@@ -363,6 +517,34 @@ void TrackWave::setHighScale(qreal scale)
     m_highScale = scale;
     emit lookChanged();
     lookMoved();
+}
+
+void TrackWave::setDrawing(int drawing)
+{
+    drawing = drawing == 2 ? 2 : 1;
+    if (drawing == m_drawing)
+        return;
+    m_drawing = drawing;
+    emit drawingChanged();
+    emit lookChanged();                      // its colours are its own
+    lookTurned();
+}
+
+QString TrackWave::half() const
+{
+    return m_half == TrackWaveLook::Up ? QStringLiteral("up")
+         : (m_half == TrackWaveLook::Down ? QStringLiteral("down") : QString());
+}
+
+void TrackWave::setHalf(const QString &half)
+{
+    const TrackWaveLook::Half h = half == QLatin1String("up") ? TrackWaveLook::Up
+                                : (half == QLatin1String("down") ? TrackWaveLook::Down : TrackWaveLook::Whole);
+    if (h == m_half)
+        return;
+    m_half = h;
+    emit halfChanged();
+    lookTurned();
 }
 
 bool TrackWave::ready() const
@@ -408,8 +590,16 @@ TrackWaveLook TrackWave::wantedLook(const TrackWaveData &data) const
     }
     for (int b = 0; b < TrackWaveData::BandCount; b++)
         look.color[b] = color(b).rgb();
-    look.midScale = midScale();
-    look.highScale = highScale();
+    if (m_view != TrackWaveData::Overview)
+    {
+        look.drawing = m_drawing;
+        look.half = m_half;
+    }
+    if (look.drawing == 1)
+    {
+        look.midScale = midScale();
+        look.highScale = highScale();
+    }
     return look;
 }
 
@@ -438,6 +628,12 @@ void TrackWave::lookMoved()
         plan();
     else
         m_settle.start(TRACKWAVE_REST_MS);   // the picture there is is stretched meanwhile
+}
+
+void TrackWave::lookTurned()
+{
+    if (m_settle.isActive() == false)        // else it is painted when the size has come to rest
+        plan();
 }
 
 void TrackWave::plan()
@@ -501,7 +697,8 @@ void TrackWave::plan()
         order.append(i);
     const auto away = [from, to](int i) { return i > to ? i - to : (i < from ? 2 * (from - i) : 0); };
     std::stable_sort(order.begin(), order.end(), [&away](int a, int b) { return away(a) < away(b); });
-    const qint64 bytes = m_view == TrackWaveData::Open ? TRACKWAVE_OPEN_BYTES : TRACKWAVE_ROLL_BYTES;
+    const qint64 bytes = set.look.half != TrackWaveLook::Whole ? TRACKWAVE_LANE_BYTES
+                       : (m_view == TrackWaveData::Open ? TRACKWAVE_OPEN_BYTES : TRACKWAVE_ROLL_BYTES);
     const int room = qMax(to - from + 2, int(bytes / (qint64(TileWidth) * 4 * set.look.height)));
     for (int k = room + 2; k < count; k++)
         set.tiles.remove(order.at(k));
@@ -520,7 +717,10 @@ void TrackWave::plan()
         worker->m_pool.start([worker, guard, wanted, id, data, look, tile]() {
             if (wanted->load() != id)
                 return;                      // another song, another size since
-            data->prepare();                 // the first tile's: once for the song
+            if (look.drawing == 2)
+                data->prepareOne();
+            else
+                data->prepare();             // the first tile's: once for the song
             const QImage image = paintTile(*data, look, tile);
             QMetaObject::invokeMethod(worker, [guard, id, tile, image]() {
                 if (guard)

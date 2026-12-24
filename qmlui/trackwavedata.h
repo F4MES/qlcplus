@@ -54,6 +54,11 @@ public:
     enum View { Overview = 0, Roll, Open, ViewCount };
     const QVector<float> &band(View view, Band band) const { return m_set[view][band]; }
 
+    /* TRACK_APP_MIXVIEW_R704: the other drawing (WAVE 2, prepareOne()): the low end, the low end with the voice and
+     * the chords, the hats */
+    enum OneBand { Low = 0, LowMid, Hats, OneCount };
+    const QVector<float> &one(OneBand band) const { return m_one[band]; }
+
     /** ... and how many of them a ms: the CDJ's own, half of it (a quarter ...) for a song past half an hour */
     double rate() const { return m_rate; }
 
@@ -122,6 +127,21 @@ public:
         else
             prepareRaw();
         m_ready = true;
+    }
+
+    /** TRACK_APP_MIXVIEW_R704: ... and the other drawing's bands, the first time somebody wants that one. A lock of its
+     *  own: a finger on the wave (suggest()) never waits for them */
+    void prepareOne()
+    {
+        prepare();
+        QMutexLocker lock(&m_oneLock);
+        if (m_oneReady)
+            return;
+        if (m_raw.isEmpty())
+            oneCoarse();
+        else
+            oneRaw();
+        m_oneReady = true;
     }
 
     /** the kind the music suggests at a beat - for a flag just put there (the prototype's suggest()) */
@@ -435,12 +455,122 @@ private:
         m_set[Overview][High] = loud(high);
     }
 
+    /* ---- the other drawing: the prototype's own arithmetic too (wave2/mix/index.html, one()) ---- */
+    // up at once, down by q a frame; then only what falls is evened out - the attack stays as steep as it is
+    static QVector<float> attack(const QVector<float> &a, double q)
+    {
+        const int n = a.count();
+        QVector<float> o(n);
+        double e = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            e = qMax(double(a.at(i)), e * q);
+            if (e < 0.004)
+                e = 0.0;
+            o[i] = float(e);
+        }
+        float *v = o.data();
+        for (int k = 0; k < 2; k++)
+            for (int i = 1; i < n - 1; i++)
+                if (v[i + 1] <= v[i])
+                    v[i] = float((double(v[i - 1]) + 2.0 * v[i] + v[i + 1]) / 4.0);
+        return o;
+    }
+
+    // the loudest of the song reaches the top
+    void oneGain()
+    {
+        const QVector<float> &all = m_one[LowMid];
+        QVector<float> s = all;
+        const int at = qMin(int(s.count()) - 1, int(s.count() * 0.9985));
+        std::nth_element(s.begin(), s.begin() + at, s.end());
+        const double gain = 0.98 / qMax(0.3, double(s.at(at)));
+        for (int b = Low; b <= LowMid; b++)
+            for (float &v : m_one[b])
+                v = float(qMin(1.0, v * gain));
+    }
+
+    void oneRaw()
+    {
+        const int n = m_raw.count(), by = qMax(1, roundInt(TRACKWAVE_FRAMES_MS / m_rate));
+        QVector<float> low(n), both(n), hats(n);
+        bool blue = true;                    // no bands in it (see prepareRaw()): the kicks found in its height
+        for (int i = 0; i < n && blue; i++)
+            blue = (m_raw.at(i) & 511) == 0;
+        const QVector<float> &sail = m_set[Roll][Kick];
+        for (int i = 0; i < n; i++)
+        {
+            const quint16 v = m_raw.at(i);
+            const double h = (v >> 9 & 31) / 31.0;
+            const int r = v >> 6 & 7, g = v >> 3 & 7, b = v & 7, sum = qMax(1, r + g + b);
+            low[i] = blue ? float(qMin(h, double(sail.at(qMin(int(sail.count()) - 1, i / by))))) : float(h * r / sum);
+            both[i] = blue ? float(h) : float(h * (r + g) / sum);
+            hats[i] = float(std::tanh(blue ? 0.5 * h : 2.1 * h * b / sum) / 0.97);
+        }
+        m_one[Low] = attack(low, 0.9);
+        m_one[LowMid] = attack(both, 0.9);
+        m_one[Hats] = attack(hats, 0.82);
+        oneGain();
+        if (by > 1)
+            for (QVector<float> &band : m_one)
+                band = thin(band, by);
+    }
+
+    // no frames: from the one value a beat the strokes a beat has on average in the real ones - the kick's sail, the
+    // voice behind it with the beat and between two, the hats on every quarter of it
+    void oneCoarse()
+    {
+        const int n = m_height.count(), beats = qMax(qMax(int(m_level.count()), int(m_low.count())), qMax(m_beats, 1));
+        const double slower = TRACKWAVE_FRAMES_MS / m_rate;              // a frame here is that many of the CDJ's
+        const auto at = [](const QVector<quint8> &a, int b, double none) {
+            return a.isEmpty() ? none : a.at(qMax(0, qMin(int(a.count()) - 1, b))) / 255.0;
+        };
+        QVector<float> low(n, 0.0f), voice(n, 0.0f), hats(n, 0.0f);
+        for (int b = 0; b < beats; b++)
+        {
+            const double start = beatMs(b + 1) * m_rate, length = qMax(1.0, beatMs(b + 2) * m_rate - start);
+            const double lv = at(m_level, b, 0.3), lo = m_low.isEmpty() ? lv : at(m_low, b, lv);
+            const double ki = at(m_kick, b, 0.0), hi = at(m_high, b, lv * 0.5);
+            const auto stroke = [n, start, length, slower](QVector<float> &a, double place, double v) {
+                const int s = roundInt(start + place * length);
+                for (int i = qMax(0, s); i < qMin(n, s + qMax(1, roundInt(3.0 / slower))); i++)
+                    a[i] = qMax(a.at(i), float(v));
+            };
+            if (ki > 0.35)
+                for (int i = qMax(0, roundInt(start)); i < qMin(n, roundInt(start + length)); i++)
+                {
+                    const double u = (i - start) / length;
+                    low[i] = float(qMax(lo, ki) * qMax(0.16 - 0.1 * u, qMin(1.0 - 0.3 * u, 1.0 - (u - 0.15) * 2.4)));
+                }
+            else
+            {
+                stroke(low, 0.0, 0.45 * lo);
+                stroke(low, 0.5, 0.3 * lo);
+            }
+            const double v = qMax(0.0, lv - 0.9 * lo) * 0.9 + 0.1 * lv;  // what the low end is not
+            stroke(voice, 0.0, v);
+            stroke(voice, 0.5, ki > 0.35 ? qMax(v, 0.4 * lv) : 0.75 * v);
+            stroke(voice, 0.75, 0.6 * v);
+            for (int k = 0; k < 4; k++)
+                stroke(hats, k * 0.25, hi * (k == 0 ? 0.8 : (k == 2 ? 0.7 : 0.45)));
+        }
+        m_one[Low] = attack(low, std::pow(0.92, slower));
+        m_one[LowMid] = attack(voice, std::pow(0.95, slower));
+        m_one[Hats] = attack(hats, std::pow(0.92, slower));
+        for (int i = 0; i < n; i++)
+            m_one[LowMid][i] = qMax(m_one[LowMid].at(i), m_one[Low].at(i));
+        oneGain();
+    }
+
     static constexpr int KeepFrames = 150 * 60 * 30;
 
     QMutex m_lock;
     std::atomic<bool> m_ready { false };
     double m_rate = TRACKWAVE_FRAMES_MS;
     QVector<float> m_set[ViewCount][BandCount];
+    QMutex m_oneLock;
+    bool m_oneReady = false;
+    QVector<float> m_one[OneCount];
     QVector<float> m_height;
     QVector<quint8> m_kicks;                 // by beat, 1 = the first
 };
