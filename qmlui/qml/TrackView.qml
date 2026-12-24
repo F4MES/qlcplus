@@ -194,88 +194,14 @@ Rectangle
         if (trackViewRoot.trackApp && trackViewRoot.barsHand) trackEngine.barsAuto()   // TRACK_APP_ALLAUTO_R556
         if (trackViewRoot.trackApp && trackViewRoot.aniHand) trackEngine.aniAuto()     // TRACK_APP_FIX_R570
     }             // runde 393: the guide over the page
-    // the pencil: the flag tools stay out until it is tapped again (Tobias 10-07)
-    property bool markerEdit: false
-    property string r594Title: ""        // TRACK_APP_FIX_R594: the track the MARKERS pencil was opened on
-
-    property int dragIndex: -1
-    // runde 396: the bar a dragged flag would land on - drawn while the finger moves,
-    // moved ONCE on release (one undo step, one note to BLT, no section flipping live
-    // while the flag passes the playhead); a cancelled drag moves nothing
-    property int previewBeat: -1
-    function markerBeat(i)
-    {
-        if (i === dragIndex && previewBeat > 0) return previewBeat
-        var mk = trackManager ? trackManager.markers : []
-        return (i >= 0 && i < mk.length) ? mk[i].beat : 0
-    }
     function barOf(beat)
     {
         var db = trackManager ? (trackManager.downbeat || 0) : 0
         return Math.max(1, Math.floor((beat - 1 - db) / 4) + 1)
     }
-    property real dragX: 0
-    property real dragOffset: 0
-    property bool zoomActive: false
-    property int zoomCenter: 1
-    property int zoomSpan: 64
-
-    // R502_M_STATE (Tobias 10-25, mockup approved: "Hvis man bare trykker skal den bare saette hvor
-    // man 'er', men hvis man hiver skal den goere som du foreslaar"): a + TYPE chip DRAGGED onto
-    // the track lands on the bar under the finger - a dashed line in the type's colour, snapped
-    // as a moved tab snaps (snapBeat), with the bar and its distance to the playhead in a bubble.
-    // Let go over the track: addMarker() once; anywhere else: nothing. A TAP is as before.
-    property string flagDragType: ""        // the chip a finger drags ("": none) - one at a time
-    property real flagDragX: 0              // the finger, on the page
-    property real flagDragY: 0
-    property int flagDragBeat: -1           // the bar it would land on; -1: not over the track
-    property string flagSetText: ""         // "DROP SET · BAR 129" - 1.5 s after it landed
-    property int flagSetBeat: -1
-    function flagDragMove(type, item, x, y)
-    {
-        if (flagDragType !== type) return
-        var p = item.mapToItem(trackViewRoot, x, y)
-        flagDragX = p.x
-        flagDragY = p.y
-        var q = item.mapToItem(wfCanvas, x, y)
-        if (beatCount <= 0 || q.x < 0 || q.y < 0 || q.x > wfCanvas.width || q.y > wfCanvas.height)
-            flagDragBeat = -1
-        else
-            flagDragBeat = Math.max(1, Math.min(snapBeat(wfArea.beatAt(q.x)), beatCount))
-        // R503_UI_LAST_BAR: snapping rounds up, so the last beats clamped to beatCount - mid-bar, beside
-        // a flag already on that bar's line (addMarker's same-bar check missed it: two flags on one bar).
-        // Never past the last bar line: the line and the flag stand where the bubble's BAR says.
-        var lastBar = snapBeat(beatCount) > beatCount ? snapBeat(beatCount) - 4 : snapBeat(beatCount)
-        if (flagDragBeat > lastBar && lastBar >= 1) flagDragBeat = lastBar
-    }
-    function flagDragEnd(type, commit)
-    {
-        if (flagDragType !== type) return
-        var b = flagDragBeat
-        flagDragType = ""
-        flagDragBeat = -1
-        if (commit !== true || b <= 0 || !trackManager) return
-        trackManager.addMarker(b, type)
-        flagSetBeat = b
-        flagSetText = type.toUpperCase() + " " + qsTr("SET") + " · " + qsTr("BAR") + " " + barOf(b)
-        flagSetOff.restart()
-    }
-    function barsWord(n) { return n + " " + (n === 1 ? qsTr("BAR") : qsTr("BARS")) }
-    readonly property string flagDragText:
-    {
-        if (flagDragType === "" || flagDragBeat <= 0) return ""
-        var s = flagDragType.toUpperCase() + " · " + qsTr("BAR") + " " + barOf(flagDragBeat)
-        if (currentBeat <= 0) return s
-        var d = barOf(flagDragBeat) - barOf(currentBeat)
-        return s + " · " + (d > 0 ? qsTr("IN") + " " + barsWord(d)
-                                : (d < 0 ? barsWord(-d) + " " + qsTr("AGO") : qsTr("THIS BAR")))
-    }
-    Timer { id: flagSetOff; interval: 1500; onTriggered: trackViewRoot.flagSetText = "" }
-
-    // R443_PLAN_LANE (N5 A): the plan of every section on the track - PLAN beside
-    // MARKERS turns it on (OFF until he does; the engine remembers it)
-    readonly property bool planShown: !!trackEngine && trackEngine.planLane === true && !markerEdit && beatCount > 0
-    readonly property real laneH: Math.max(30, Math.round(38 * ks))
+    // R443_PLAN_LANE (N5 A): the plan of every section on the track - PLAN in the
+    // card's strip turns it on (OFF until he does; the engine remembers it)
+    readonly property bool planShown: !!trackEngine && trackEngine.planLane === true && beatCount > 0
     property var planModel: []
     property bool planCardOpen: false
     property int planCardBeat: -1                    // R484_PL_PAGE: the section the card is for (its flag)
@@ -284,7 +210,7 @@ Rectangle
     function planRefresh()
     {
         if (!planShown || !trackEngine || !trackManager) { planModel = []; planCardOpen = false; return }
-        var mk = wfCanvas.sortedMarkers()
+        var mk = waveDeck.flags                 // TRACK_APP_LIVEDECK_R702: in the track's order
         var secs = []
         for (var i = 0; i < mk.length; i++)
             secs.push({ beat: mk[i].beat, end: i + 1 < mk.length ? mk[i + 1].beat : beatCount + 1, type: mk[i].type })
@@ -295,23 +221,7 @@ Rectangle
         if (planCardOpen)
             planCardRows = planRowsOf(nx)
     }
-    // R445_DROP_HIT: the next DROP flag ahead of the track (-1: none)
-    function nextDropBeat()
-    {
-        var mk = trackManager ? trackManager.markers : []
-        var cur = trackManager ? trackManager.currentBeat : 0
-        var best = -1
-        for (var i = 0; i < mk.length; i++)
-            if (mk[i].type === "drop" && mk[i].beat > cur && (best < 0 || mk[i].beat < best)) best = mk[i].beat
-        return best
-    }
     function hitName(kind) { return kind === 1 ? qsTr("FLASH") : (kind === 2 ? qsTr("STROBE") : (kind === 3 ? qsTr("DARK \u2192 BANG") : "")) }
-    function planNext()
-    {
-        for (var j = 0; j < planModel.length; j++)
-            if (planModel[j].next) return planModel[j]
-        return null
-    }
     // the next section is the RIG's plan; R484_PL_EDITABLE (Tobias 10-19: "goer det muligt at man
     // kan aendre planen gennem hele tracket fremad"): a later one ("ahead") is his to pick too -
     // the engine plays it when it comes. A section that has begun is not
@@ -355,7 +265,7 @@ Rectangle
         if (kind === "head")   return "#E0921A"
         return "#4F8CE3"
     }
-    onPlanShownChanged: { planRefresh(); wfCanvas.requestPaint() }
+    onPlanShownChanged: planRefresh()
     Timer { interval: 1000; repeat: true; running: trackViewRoot.planShown; onTriggered: trackViewRoot.planRefresh() }
     Connections
     {
@@ -364,8 +274,12 @@ Rectangle
         function onDropSetChanged() { trackViewRoot.planRefresh() }
         function onPlanLaneChanged() { trackViewRoot.planRefresh() }
     }
-
-    onMarkerEditChanged: { if (!markerEdit) { wfArea.release(); wfCanvas.selected = -1 } wfCanvas.requestPaint() }
+    Connections
+    {
+        target: trackManager                // TRACK_APP_LIVEDECK_R702: a flag set, moved or gone - its lamps at once, not at the next second
+        enabled: trackViewRoot.planShown
+        function onMarkersChanged() { trackViewRoot.planRefresh() }
+    }
 
     function markerColor(type)
     {
@@ -405,112 +319,21 @@ Rectangle
         return m + ":" + (s < 10 ? "0" : "") + s
     }
 
-    // the nearest bar line of THIS track, as TrackManager::snapBar(): the
-    // first bar starts on beat downbeat + 1 (BACKLOG 104), and a beat before it
-    // goes to beat 1 when that is nearer
-    function snapBeat(b)
-    {
-        var db = trackManager.downbeat || 0
-        var x = Math.max(1, b - db)
-        var shifted = Math.max(1, Math.floor((x - 1 + 2) / 4) * 4 + 1) + db
-        return (db > 0 && b - 1 < shifted - b) ? 1 : shifted
-    }
-
-    function viewCount()
-    {
-        if (beatCount <= 0) return 1
-        return zoomActive ? Math.min(zoomSpan, beatCount) : beatCount
-    }
-
-    function viewFirst()
-    {
-        if (!zoomActive || beatCount <= 0) return 1
-        var vc = viewCount()
-        var f = Math.round(zoomCenter - vc / 2)
-        if (f < 1) f = 1
-        if (f > beatCount - vc + 1) f = beatCount - vc + 1
-        return f
-    }
-
+    // TRACK_APP_LIVEDECK_R702: the next CHANGE of section - a flag of the kind that plays already is not one. The top
+    // bar's "Next:" and the big flag that rides in on the wave say the same
     function nextMarker()
     {
         if (!trackManager) return null
         var mk = trackManager.markers
-        var best = null
+        var cur = Math.max(1, currentBeat)
+        var here = null, best = null
         for (var i = 0; i < mk.length; i++)
-            if (mk[i].beat > currentBeat && (best === null || mk[i].beat < best.beat))
-                best = mk[i]
+            if (mk[i].beat <= cur && (here === null || mk[i].beat > here.beat))
+                here = mk[i]
+        for (var j = 0; j < mk.length; j++)
+            if (mk[j].beat > cur && mk[j].type !== (here === null ? "normal" : here.type) && (best === null || mk[j].beat < best.beat))
+                best = mk[j]
         return best
-    }
-
-    Connections
-    {
-        target: trackManager
-        // TRACK_APP_FIX_R594: a NEW track closes the MARKERS pencil. Left open after a flag was fixed (DONE never
-        // tapped) it hid the PLAN lane, the armed HIT tag and LAST's outro band on every track that followed -
-        // all armed in the engine, none of it on the page. The same track sent again leaves it open
-        function onTrackChanged()
-        {
-            wfArea.release(); wfCanvas.selected = -1
-            const t = trackManager ? trackManager.title : ""
-            if (t !== trackViewRoot.r594Title)
-            {
-                if (trackViewRoot.r594Title !== "")
-                    trackViewRoot.markerEdit = false
-                trackViewRoot.r594Title = t
-            }
-            wfCanvas.requestPaint()
-        }
-        function onMarkersChanged()
-        {
-            // runde 397: the list changed under a drag (the other hand on UNDO,
-            // DELETE or + TYPE): the index may point at another flag now - drop
-            // the drag, move nothing
-            if (trackViewRoot.dragIndex >= 0 || wfArea.pressIndex >= 0)
-                wfArea.release(false)
-            // only drop the selection when the flag is actually gone: RETYPE
-            // must keep the flag it just retyped
-            if (wfCanvas.selected >= trackManager.markers.length)
-                wfCanvas.selected = -1
-            wfCanvas.requestPaint()
-        }
-        // positionChanged arrives once per beat (runde 144), so this repaints once per beat
-        function onPositionChanged() { wfCanvas.requestPaint() }
-    }
-    Connections
-    {
-        target: trackEngine
-        // the canvas reads one thing from the engine - the colour of the played
-        // part. liveChanged fires on every frame of a fader drag (runde 204)
-        function onLiveChanged()
-        {
-            var c = trackEngine ? trackEngine.currentColour : ""
-            if (c !== wfCanvas.paintedColour)
-            {
-                wfCanvas.paintedColour = c
-                wfCanvas.requestPaint()
-            }
-        }
-    }
-
-    Timer
-    {
-        id: panTimer
-        interval: 40
-        repeat: true
-        running: false
-        property int dir: 0
-
-        onTriggered:
-        {
-            if (trackViewRoot.dragIndex < 0) { running = false; return }
-            var step = Math.max(1, Math.round(trackViewRoot.viewCount() / 32))
-            trackViewRoot.zoomCenter =
-                Math.max(1, Math.min(trackViewRoot.beatCount,
-                                     trackViewRoot.zoomCenter + dir * step))
-            wfArea.preview(wfArea.beatAt(trackViewRoot.dragX) + trackViewRoot.dragOffset)
-            wfCanvas.requestPaint()
-        }
     }
 
     // =====================================================================
@@ -643,7 +466,6 @@ Rectangle
             }
             else if (kind === "bolt") { c.beginPath(); c.moveTo(14,2); c.lineTo(5,13.5); c.lineTo(11,13.5); c.lineTo(9,22); c.lineTo(19,9.5); c.lineTo(13,9.5); c.lineTo(15.5,2); c.closePath(); c.fill() }   // R445_DROP_HIT
             else if (kind === "plan") { c.fillRect(3,5,17,3); c.fillRect(3,11,11,3); c.fillRect(3,17,14,3) }   // R443_PLAN_LANE
-            else if (kind === "pencil") { c.beginPath(); c.moveTo(4,20); c.lineTo(5,15); c.lineTo(15.5,4.5); c.lineTo(19.5,8.5); c.lineTo(9,19); c.closePath(); c.stroke(); line(13,7,17,11) }
             else if (kind === "check") { c.beginPath(); c.moveTo(4,12.5); c.lineTo(9.5,18); c.lineTo(20,6.5); c.stroke() }
             else if (kind === "lock") { c.strokeRect(5,10.5,14,10); c.beginPath(); c.moveTo(8,10.5); c.lineTo(8,7.5); c.arc(12,7.5,4,Math.PI,0); c.lineTo(16,10.5); c.stroke() }
             else if (kind === "help") { circle(12,12,9.5); c.font = "bold 15px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("?", 12, 13) }
@@ -1658,718 +1480,30 @@ Rectangle
             Layout.minimumHeight: 160
             color: "#111115"
             radius: Math.round(14 * trackViewRoot.ks)
-            border.width: trackViewRoot.zoomActive ? 2 : 0      // R403_NO_LINES: the orange frame when zoomed
-            border.color: trackViewRoot.zoomActive ? "#E0921A" : trackViewRoot.cEdge
+            border.width: 0                 // R403_NO_LINES
             clip: true
 
-            // ---- the drawing: section strip with the analysed energy, the
-            //      waveform, bass as a warm floor, highs as a cool line, kicks
-            //      as ticks, the played part of this section in the running
-            //      colour, the flags and the playhead
-            Canvas
+            // TRACK_APP_LIVEDECK_R702 (Tobias 12-23: "kan bedst lide live deck, saa byg det hele med den"): the whole
+            // song on top, standing still, the wave that rolls in under it, the flags and all that is done to them.
+            // It took the place of the canvas with one column a beat, the MARKERS mode and the + TYPE row
+            TrackWaveCard
             {
-                id: wfCanvas
-                x: Math.round(12 * trackViewRoot.ks)
-                y: 0
-                width: parent.width - 2 * x
-                height: parent.height - trackViewRoot.railH
-                renderStrategy: Canvas.Threaded
-
-                property string paintedColour: ""
-                // the curves once per track, not once per paint
-                property var wfC: trackManager ? trackManager.waveform : []
-                property var lowC: trackManager ? trackManager.lowCurve : []
-                property var highC: trackManager ? trackManager.highCurve : []
-                property var kickC: trackManager ? trackManager.kickCurve : []
-                property int selected: -1          // the selected flag, an index into trackManager.markers
-                property real stripH: Math.max(34, Math.round(44 * trackViewRoot.ks))
-
-                // runde 396: in MARKERS, every flag has a handle at the foot of the track -
-                // a tab the thumb can take, not a 2 px line (Tobias 10-07: "de kan godt
-                // vaere lidt svaere at hive i med tommelfingeren"). Two rows: a handle
-                // that would cover its neighbour goes up one.
-                readonly property real handleH: Math.max(44, Math.round(50 * trackViewRoot.ks))
-                function handles()
-                {
-                    var out = []
-                    if (!trackViewRoot.markerEdit || !trackManager || trackViewRoot.beatCount <= 0) return out
-                    var vf = trackViewRoot.viewFirst(), vc = trackViewRoot.viewCount(), px = width / vc
-                    var ks = trackViewRoot.ks
-                    var base = height - 8
-                    var rowEnd = [ -1e9, -1e9 ]
-                    var sorted = sortedMarkers()
-                    for (var j = 0; j < sorted.length; j++)
-                    {
-                        var m = sorted[j]
-                        if (m.beat < vf - 4 || m.beat > vf + vc + 4) continue
-                        var label = m.type.toUpperCase()
-                        // the dragged one says where it lands
-                        if (m.index === trackViewRoot.dragIndex) label += "  \u2192  " + qsTr("BAR") + " " + trackViewRoot.barOf(m.beat)
-                        var w = Math.max(Math.round(84 * ks), Math.round((label.length * 10 + 44) * ks))
-                        var fx = (m.beat - vf) * px
-                        var x = Math.min(Math.max(fx - w / 2, 0), width - w)
-                        var row = (x < rowEnd[0] + 6) ? 1 : 0
-                        rowEnd[row] = Math.max(rowEnd[row], x + w)
-                        out.push({ index: m.index, type: m.type, label: label, fx: fx, x: x, w: w,
-                                   y: base - handleH - row * (handleH + Math.round(6 * ks)), h: handleH })
-                    }
-                    return out
-                }
-                function handleAt(x, y)
-                {
-                    var hs = handles()
-                    // the upper row first: it lies over the lower one's line
-                    for (var i = hs.length - 1; i >= 0; i--)
-                        if (x >= hs[i].x - 4 && x <= hs[i].x + hs[i].w + 4 && y >= hs[i].y - 4 && y <= hs[i].y + hs[i].h + 4)
-                            return hs[i].index
-                    return -1
-                }
-
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-
-                function sortedMarkers()
-                {
-                    var mk = trackManager ? trackManager.markers : []
-                    var out = []
-                    for (var i = 0; i < mk.length; i++) out.push({ beat: trackViewRoot.markerBeat(i), type: mk[i].type, energy: mk[i].energy, index: i })
-                    out.sort(function(a, b) { return a.beat - b.beat })
-                    return out
-                }
-
-                onPaint:
-                {
-                    var ctx = getContext("2d")
-                    var w = width, h = height
-                    ctx.reset()
-                    ctx.clearRect(0, 0, w, h)
-                    var n = trackViewRoot.beatCount
-                    if (n <= 0) return
-
-                    var vf = trackViewRoot.viewFirst()
-                    var vc = trackViewRoot.viewCount()
-                    var px = w / vc
-                    function xOf(beat) { return (beat - vf) * px }
-                    var strip = stripH
-                    var base = h - 8
-                    var barTop = strip + 30 + (trackViewRoot.planShown ? trackViewRoot.laneH : 0)   // R443_PLAN_LANE
-                    var ks = trackViewRoot.ks
-                    var sorted = sortedMarkers()
-                    var cur = trackManager.currentBeat
-
-                    // section strip: bands (energy as strength) and the labels, in
-                    // two rows so close flags stay readable (runde 178)
-                    ctx.font = "bold " + Math.max(10, Math.round(11 * ks)) + "px sans-serif"
-                    ctx.textBaseline = "middle"
-                    var rowH = Math.floor((strip - 8) / 2)
-                    var rowRight = [ -1e9, -1e9 ]
-                    for (var j = 0; j < sorted.length; j++)
-                    {
-                        var m = sorted[j]
-                        var endBeat = j + 1 < sorted.length ? sorted[j + 1].beat : n + 1
-                        if (endBeat < vf || m.beat > vf + vc) continue
-                        var col = Qt.color(trackViewRoot.markerColor(m.type))
-                        var e = m.energy >= 0 ? m.energy : 0.5
-                        var x0 = Math.max(0, xOf(m.beat)), x1 = Math.min(w, xOf(endBeat))
-                        ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, 0.22 + 0.55 * e)
-                        ctx.fillRect(x0, 0, x1 - x0, 5)
-
-                        var label = m.type.toUpperCase() + (m.energy >= 0 ? "  " + Math.round(m.energy * 100) + "%" : "")
-                        var tw = ctx.measureText(label).width + 18
-                        var mxp = xOf(m.beat)
-                        var bx = Math.min(Math.max(mxp, 0), w - tw)
-                        var lr = (bx < rowRight[0] + 3) ? 1 : 0
-                        if (lr === 1 && bx < rowRight[1] + 3) lr = 0
-                        rowRight[lr] = bx + tw
-                        var ly = 6 + lr * rowH
-                        if (m.index === selected)
-                        {
-                            ctx.fillStyle = "rgba(255,255,255,0.14)"
-                            ctx.fillRect(bx, ly, tw, rowH)
-                            ctx.strokeStyle = "rgba(255,255,255,0.9)"
-                            ctx.lineWidth = 2
-                            ctx.strokeRect(bx + 1, ly + 1, tw - 2, rowH - 2)
-                        }
-                        ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, 1)
-                        ctx.fillRect(bx, ly, 2, rowH)
-                        ctx.fillText(label, bx + 10, ly + rowH / 2)
-                    }
-                    ctx.fillStyle = "#24242A"
-                    ctx.fillRect(0, strip, w, 1)
-
-                    // the played part of this section, in the running colour
-                    if (cur > 0)
-                    {
-                        var secStart = 1
-                        for (var s = 0; s < sorted.length; s++)
-                            if (sorted[s].beat <= cur) secStart = sorted[s].beat
-                        if (trackEngine && trackEngine.currentColour !== "")
-                        {
-                            var rc = Qt.color(trackViewRoot.swatch(trackEngine.currentColour))
-                            ctx.fillStyle = Qt.rgba(rc.r, rc.g, rc.b, 0.13)
-                            ctx.fillRect(xOf(secStart), strip + 1, xOf(cur) - xOf(secStart), base - strip - 1)
-                        }
-                    }
-
-                    // the bar grid flags snap to - the track's own (BACKLOG 104)
-                    var gridStep = trackViewRoot.zoomActive ? 4 : 32
-                    var firstBar = (trackManager.downbeat || 0) + 1
-                    ctx.strokeStyle = "rgba(255,255,255,0.07)"
-                    ctx.lineWidth = 1
-                    for (var gb = Math.ceil((vf - firstBar) / gridStep) * gridStep + firstBar; gb < vf + vc; gb += gridStep)
-                    {
-                        ctx.beginPath(); ctx.moveTo(Math.round(xOf(gb)) + 0.5, strip + 1); ctx.lineTo(Math.round(xOf(gb)) + 0.5, base); ctx.stroke()
-                    }
-
-                    // the waveform: the played part brighter
-                    var wf = wfC
-                    var bw = Math.max(1, px - (px > 4 ? 1.6 : 0.4))
-                    for (var i = 0; i < vc; i++)
-                    {
-                        var b = vf + i
-                        if (b < 1 || b > n) continue
-                        var v = ((b - 1) < wf.length ? wf[b - 1] : 0) / 255.0
-                        var bh = Math.max(1, v * (base - barTop))
-                        ctx.fillStyle = (cur > 0 && b <= cur) ? "#3C7FC2" : "#26527F"
-                        ctx.fillRect(xOf(b) + (px - bw) / 2, base - bh, bw, bh)
-                    }
-
-                    // R529_AI_UNSURE (Tobias 11-02, forslag 3, mockup approved): where the learnt sections are unsure
-                    // (under 0.60 - BLT's aiConf, only on the learnt set and never over his own flags) faint diagonal
-                    // stripes over those bars, so a glance shows where a flag is worth checking
-                    var conf = (trackManager.aiConf && !(typeof trackManager.markersManual === "function" && trackManager.markersManual()))
-                               ? trackManager.aiConf : []
-                    if (conf.length > 0)
-                    {
-                        ctx.save()
-                        ctx.strokeStyle = "rgba(255,255,255,0.20)"
-                        ctx.lineWidth = 1
-                        var ui = 0
-                        while (ui < conf.length)
-                        {
-                            if (conf[ui][1] >= 0.60) { ui++; continue }
-                            var uj = ui
-                            while (uj + 1 < conf.length && conf[uj + 1][1] < 0.60) uj++
-                            var ub0 = conf[ui][0], ub1 = uj + 1 < conf.length ? conf[uj + 1][0] : n + 1
-                            ui = uj + 1
-                            if (ub1 < vf || ub0 > vf + vc) continue
-                            var ux0 = Math.max(0, xOf(ub0)), ux1 = Math.min(w, xOf(ub1))
-                            var utop = strip + 1
-                            ctx.save()
-                            ctx.beginPath(); ctx.rect(ux0, utop, ux1 - ux0, base - utop); ctx.clip()
-                            ctx.beginPath()
-                            var uh = base - utop
-                            for (var ux = ux0 - uh - (ux0 % 9); ux < ux1; ux += 9)
-                            {
-                                ctx.moveTo(ux, base); ctx.lineTo(ux + uh, utop)
-                            }
-                            ctx.stroke()
-                            ctx.restore()
-                        }
-                        ctx.restore()
-                    }
-
-                    var step = Math.max(1, Math.floor(vc / w))
-                    // bass: a warm floor over the bars, with a line on top
-                    var low = lowC
-                    if (low && low.length > 0)
-                    {
-                        ctx.beginPath()
-                        ctx.moveTo(0, base)
-                        var pts = []
-                        for (var b1 = vf; b1 < vf + vc && b1 <= low.length; b1 += step)
-                        {
-                            var lv = 0
-                            for (var k1 = 0; k1 < step && b1 - 1 + k1 < low.length; k1++) lv = Math.max(lv, low[b1 - 1 + k1])
-                            var py = base - (lv / 255) * (base - strip) * 0.32
-                            pts.push([xOf(b1) + px / 2, py])
-                            ctx.lineTo(xOf(b1) + px / 2, py)
-                        }
-                        ctx.lineTo(w, base)
-                        ctx.closePath()
-                        ctx.fillStyle = "rgba(227, 180, 79, 0.13)"
-                        ctx.fill()
-                        ctx.beginPath()
-                        for (var p = 0; p < pts.length; p++) { if (p === 0) ctx.moveTo(pts[p][0], pts[p][1]); else ctx.lineTo(pts[p][0], pts[p][1]) }
-                        ctx.strokeStyle = "rgba(227, 180, 79, 0.55)"
-                        ctx.lineWidth = 1.4
-                        ctx.stroke()
-                    }
-                    // highs: a cool line in the upper third
-                    var high = highC
-                    if (high && high.length > 0)
-                    {
-                        ctx.beginPath()
-                        var started = false
-                        for (var b2 = vf; b2 < vf + vc && b2 <= high.length; b2 += step)
-                        {
-                            var hv = 0
-                            for (var k2 = 0; k2 < step && b2 - 1 + k2 < high.length; k2++) hv = Math.max(hv, high[b2 - 1 + k2])
-                            var hy = strip + (base - strip) * 0.30 - (hv / 255) * (base - strip) * 0.20
-                            if (!started) { ctx.moveTo(xOf(b2) + px / 2, hy); started = true }
-                            else ctx.lineTo(xOf(b2) + px / 2, hy)
-                        }
-                        ctx.strokeStyle = "rgba(127, 211, 255, 0.62)"
-                        ctx.lineWidth = 1.4
-                        ctx.stroke()
-                    }
-                    // kicks: ticks along the floor, brighter the harder
-                    var kick = kickC
-                    if (kick && kick.length > 0 && vc < w * 2)
-                    {
-                        for (var b3 = vf; b3 < vf + vc && b3 <= kick.length; b3++)
-                        {
-                            var kv = kick[b3 - 1] / 255
-                            if (kv < 0.45) continue
-                            ctx.fillStyle = "rgba(255, 106, 106, " + (0.2 + 0.55 * kv).toFixed(2) + ")"
-                            ctx.fillRect(xOf(b3) + px * 0.25, base + 1, Math.max(1, px * 0.5), 3)
-                        }
-                    }
-
-                    // the flags: a line down; the one held by the finger thicker,
-                    // with the beat it would land on
-                    var mk = trackManager.markers
-                    for (var o = 0; o < mk.length; o++)
-                    {
-                        var mb = trackViewRoot.markerBeat(o)
-                        if (mb < vf - 2 || mb > vf + vc + 2) continue
-                        var fx = xOf(mb)
-                        var held = (o === trackViewRoot.dragIndex)
-                        var fc = Qt.color(trackViewRoot.markerColor(mk[o].type))
-                        ctx.strokeStyle = Qt.rgba(fc.r, fc.g, fc.b, (held || o === selected) ? 1 : 0.75)
-                        ctx.lineWidth = held ? 4 : (o === selected ? 3 : 1.5)
-                        ctx.beginPath(); ctx.moveTo(fx, strip + 1); ctx.lineTo(fx, base); ctx.stroke()
-                        if (held)
-                        {
-                            ctx.fillStyle = Qt.rgba(fc.r, fc.g, fc.b, 1)
-                            ctx.font = "bold " + Math.max(11, Math.round(13 * ks)) + "px sans-serif"
-                            ctx.fillText(qsTr("BAR") + " " + trackViewRoot.barOf(mb), fx + 8, strip + 16)
-                        }
-                    }
-
-                    // the handles (MARKERS on)
-                    var hs = handles()
-                    ctx.textBaseline = "middle"
-                    for (var hi = 0; hi < hs.length; hi++)
-                    {
-                        var hd = hs[hi]
-                        var hc = Qt.color(trackViewRoot.markerColor(hd.type))
-                        var sel = (hd.index === selected || hd.index === trackViewRoot.dragIndex)
-                        // the stem from the flag line into the tab
-                        ctx.strokeStyle = Qt.rgba(hc.r, hc.g, hc.b, 1); ctx.lineWidth = sel ? 3 : 2
-                        ctx.beginPath(); ctx.moveTo(hd.fx, strip + 1); ctx.lineTo(hd.fx, hd.y); ctx.stroke()
-                        var rr = Math.round(10 * ks)
-                        ctx.beginPath()
-                        ctx.moveTo(hd.x + rr, hd.y); ctx.lineTo(hd.x + hd.w - rr, hd.y); ctx.arcTo(hd.x + hd.w, hd.y, hd.x + hd.w, hd.y + rr, rr)
-                        ctx.lineTo(hd.x + hd.w, hd.y + hd.h - rr); ctx.arcTo(hd.x + hd.w, hd.y + hd.h, hd.x + hd.w - rr, hd.y + hd.h, rr)
-                        ctx.lineTo(hd.x + rr, hd.y + hd.h); ctx.arcTo(hd.x, hd.y + hd.h, hd.x, hd.y + hd.h - rr, rr)
-                        ctx.lineTo(hd.x, hd.y + rr); ctx.arcTo(hd.x, hd.y, hd.x + rr, hd.y, rr); ctx.closePath()
-                        ctx.fillStyle = sel ? Qt.rgba(hc.r, hc.g, hc.b, 1) : Qt.rgba(hc.r * 0.35 + 0.05, hc.g * 0.35 + 0.05, hc.b * 0.35 + 0.06, 0.96)
-                        ctx.fill()
-                        ctx.strokeStyle = sel ? "#FFFFFF" : Qt.rgba(hc.r, hc.g, hc.b, 1); ctx.lineWidth = sel ? 3 : 2; ctx.stroke()
-                        // the grip and the type
-                        var ink = sel ? "#101010" : Qt.lighter(Qt.rgba(hc.r, hc.g, hc.b, 1), 1.5)
-                        ctx.fillStyle = ink
-                        var gx = hd.x + Math.round(14 * ks), gy = hd.y + hd.h / 2
-                        for (var gl = -1; gl <= 1; gl++) ctx.fillRect(gx, gy + gl * Math.round(5 * ks) - 1, Math.round(10 * ks), 2)
-                        ctx.font = "bold " + Math.max(11, Math.round(13 * ks)) + "px sans-serif"
-                        ctx.fillText(hd.label, gx + Math.round(18 * ks), gy + 1)
-                    }
-
-                    // the playhead
-                    if (cur > 0 && cur >= vf && cur < vf + vc)
-                    {
-                        var ph = xOf(cur)
-                        ctx.strokeStyle = "#FFFFFF"
-                        ctx.lineWidth = 2
-                        ctx.beginPath(); ctx.moveTo(ph, strip + 1); ctx.lineTo(ph, h); ctx.stroke()
-                        ctx.fillStyle = "#FFFFFF"
-                        ctx.beginPath(); ctx.moveTo(ph - 7, h); ctx.lineTo(ph + 7, h); ctx.lineTo(ph, h - 10); ctx.closePath(); ctx.fill()
-                    }
-                }
-
-                Connections
-                {
-                    target: trackViewRoot
-                    function onZoomActiveChanged() { wfCanvas.requestPaint() }
-                    function onZoomCenterChanged() { wfCanvas.requestPaint() }
-                    function onDragIndexChanged() { wfCanvas.requestPaint() }
-                    function onPreviewBeatChanged() { wfCanvas.requestPaint() }
-                    function onMarkerEditChanged() { wfCanvas.requestPaint() }
-                }
+                id: waveDeck
+                objectName: "liveDeck"
+                anchors.fill: parent
+                z: 2                        // over the rail: its kinds come in between PLAN and SAVED
+                page: trackViewRoot
+                manager: trackManager
+                engine: trackEngine
+                stripH: rail.bh
+                stripY: rail.y + (rail.height - rail.bh) / 2
+                stripFrom: rail.x + railLeft.x + planToggle.width
+                stripTo: rail.x + verdictTools.x + verdictTools.width - thumbRow.width
+                covered: trackViewRoot.setupOpen || trackViewRoot.helpOpen || hazeWarn.visible || oldShowDialog.visible
+                onTouched: { verdictTools.blaming = 0; trackViewRoot.planCardOpen = false }
             }
-
-            // R402_BEAT_PULSE: a soft band on the playhead that fades out over the
-            // first half of each beat
-            Rectangle
-            {
-                id: playPulse
-                objectName: "playPulse"
-                readonly property int vf: trackViewRoot.viewFirst()
-                readonly property int vc: trackViewRoot.viewCount()
-                readonly property int cur: trackViewRoot.currentBeat
-                visible: trackManager && trackManager.playing && cur > 0 && cur >= vf && cur < vf + vc
-                width: Math.round(12 * trackViewRoot.ks)
-                x: wfCanvas.x + (cur - vf) * wfCanvas.width / Math.max(1, vc) - width / 2
-                y: wfCanvas.y + wfCanvas.stripH + 1
-                height: wfCanvas.height - wfCanvas.stripH - 1
-                color: "#FFFFFF"
-                opacity: 0
-                OpacityAnimator { id: playFade; target: playPulse; from: 0.30; to: 0.0; duration: 320; easing.type: Easing.OutQuad }
-                Connections
-                {
-                    target: trackViewRoot
-                    function onCurrentBeatChanged() { if (trackViewRoot.animate && playPulse.visible) playFade.restart() }
-                }
-            }
-
-            // A finger on a flag - while the pencil is on: press = select it
-            // (RETYPE / DELETE wake up), move = drag it. The flag keeps its
-            // distance to the finger and the zoom opens around it.
-            MouseArea
-            {
-                id: wfArea
-                objectName: "waveformInput"
-                x: wfCanvas.x
-                y: wfCanvas.y
-                width: wfCanvas.width
-                height: wfCanvas.height
-                // runde 395: SETUP or HELP over it ends a flag drag (onCanceled = release)
-                enabled: trackViewRoot.beatCount > 0 && !trackViewRoot.setupOpen && !trackViewRoot.helpOpen
-                preventStealing: true
-
-                property int pressIndex: -1
-                property real pressX: 0
-
-                function beatAt(mx)
-                {
-                    return Math.round(mx / (width / trackViewRoot.viewCount()))
-                           + trackViewRoot.viewFirst()
-                }
-
-                function press(px, py)
-                {
-                    if (!trackViewRoot.markerEdit) return
-                    var hit = wfCanvas.handleAt(px, py)
-                    if (hit >= 0)
-                    {
-                        pressIndex = hit
-                        pressX = px
-                        trackViewRoot.dragIndex = -1
-                        wfCanvas.selected = hit
-                        wfCanvas.requestPaint()
-                        return
-                    }
-                    var b = beatAt(px)
-                    var mk = trackManager.markers
-                    var best = -1, bestDist = 1e9
-                    for (var i = 0; i < mk.length; i++)
-                    {
-                        var d = Math.abs(mk[i].beat - b)
-                        if (d < bestDist) { bestDist = d; best = i }
-                    }
-                    pressIndex = (best >= 0 && bestDist <= Math.max(3, trackViewRoot.viewCount() * 0.03)) ? best : -1
-                    pressX = px
-                    trackViewRoot.dragIndex = -1
-                    wfCanvas.selected = pressIndex
-                    wfCanvas.requestPaint()
-                }
-
-                // moveMarker() drops any flag already on the target bar: the drag
-                // stops at the neighbour instead (runde 176, 179, 198)
-                function barTaken(wantBeat)
-                {
-                    var snapped = trackViewRoot.snapBeat(wantBeat)
-                    if (trackViewRoot.beatCount > 0)
-                        snapped = Math.min(snapped, trackViewRoot.beatCount)
-                    var mk = trackManager.markers
-                    var from = (trackViewRoot.dragIndex >= 0 && trackViewRoot.dragIndex < mk.length)
-                               ? mk[trackViewRoot.dragIndex].beat : snapped   // where it stands, not the preview
-                    var lo = Math.min(from, snapped), hi = Math.max(from, snapped)
-                    for (var i = 0; i < mk.length; i++)
-                        if (i !== trackViewRoot.dragIndex
-                            && (trackViewRoot.snapBeat(mk[i].beat) === snapped || (mk[i].beat > lo && mk[i].beat < hi)))
-                            return true
-                    return false
-                }
-
-                function reindex(wantBeat)
-                {
-                    var snapped = trackViewRoot.snapBeat(wantBeat)
-                    var mk = trackManager.markers
-                    var best = -1, bd = 1e9
-                    for (var i = 0; i < mk.length; i++)
-                    {
-                        var d = Math.abs(mk[i].beat - snapped)
-                        if (d < bd) { bd = d; best = i }
-                    }
-                    pressIndex = best
-                    trackViewRoot.dragIndex = best
-                    wfCanvas.selected = best
-                }
-
-                function move(px)
-                {
-                    if (pressIndex < 0) return
-                    if (trackViewRoot.dragIndex < 0)
-                    {
-                        // a thumb trembles: a press that moves less than this only selects
-                        if (Math.abs(px - pressX) < Math.max(10, Math.round(12 * trackViewRoot.ks))) return
-                        var mk = trackManager.markers[pressIndex]
-                        if (!mk) { pressIndex = -1; return }
-                        trackViewRoot.dragIndex = pressIndex
-                        trackViewRoot.zoomActive = true
-                        var vc = trackViewRoot.viewCount()
-                        trackViewRoot.zoomCenter = Math.round(mk.beat - px / width * vc + vc / 2)
-                        trackViewRoot.dragOffset = mk.beat - beatAt(px)
-                    }
-                    trackViewRoot.dragX = px
-                    preview(beatAt(px) + trackViewRoot.dragOffset)
-                    var edge = width * 0.08
-                    panTimer.dir = px < edge ? -1 : (px > width - edge ? 1 : 0)
-                    panTimer.running = (panTimer.dir !== 0)
-                    wfCanvas.requestPaint()
-                }
-
-                // the bar the flag would land on - up to a neighbour, never past it
-                function preview(wantBeat)
-                {
-                    if (trackViewRoot.dragIndex < 0) return
-                    if (barTaken(wantBeat)) return
-                    var snapped = trackViewRoot.snapBeat(wantBeat)
-                    if (trackViewRoot.beatCount > 0)
-                        snapped = Math.max(1, Math.min(snapped, trackViewRoot.beatCount))
-                    trackViewRoot.previewBeat = snapped
-                }
-
-                // commit: a finger let go on purpose - the flag moves once, to the preview.
-                // Anything else (cancel, SETUP / HELP, a new track, DONE) moves nothing.
-                function release(commit)
-                {
-                    var idx = trackViewRoot.dragIndex, to = trackViewRoot.previewBeat
-                    panTimer.running = false
-                    panTimer.dir = 0
-                    pressIndex = -1
-                    trackViewRoot.dragIndex = -1
-                    trackViewRoot.previewBeat = -1
-                    trackViewRoot.zoomActive = false
-                    if (commit === true && idx >= 0 && to > 0 && trackManager
-                        && idx < trackManager.markers.length && trackManager.markers[idx].beat !== to)
-                    {
-                        trackManager.moveMarker(idx, to)
-                        wfCanvas.selected = idx
-                    }
-                    wfCanvas.requestPaint()
-                }
-
-                onPressed: (mouse) => press(mouse.x, mouse.y)
-                onPositionChanged: (mouse) => move(mouse.x)
-                onReleased: release(true)
-                onCanceled: release(false)
-                // disabled under a finger (SETUP / HELP opened): no cancel comes - end it here
-                onEnabledChanged: if (!enabled) release()
-
-                // the same, for one finger of its own (multitouch)
-                MultiPointTouchArea
-                {
-                    anchors.fill: parent
-                    mouseEnabled: false
-                    maximumTouchPoints: 10
-                    property int pid: -1          // one finger drags a flag; others are ignored (runde 390)
-                    function mine(pts) { for (var i = 0; i < pts.length; i++) if (pts[i].pointId === pid) return pts[i]; return null }
-                    onPressed: (pts) => { if (pid >= 0 || wfArea.pressed) return; pid = pts[0].pointId; wfArea.press(pts[0].x, pts[0].y) }
-                    onUpdated: (pts) => { var p = mine(pts); if (p) wfArea.move(p.x) }
-                    onReleased: (pts) => { if (mine(pts) === null) return; pid = -1; wfArea.release(true) }
-                    onCanceled: (pts) => { if (pid < 0) return; pid = -1; wfArea.release() }
-                    onEnabledChanged: if (!enabled) pid = -1     // runde 395: no stale finger after SETUP / HELP
-                }
-            }
-
-            // R443_PLAN_LANE: the lane under the section labels - each section's
-            // lamps: grey = ran, colour = on now, outlined = the engine's plan (thin:
-            // its guess), a red line = his, MEM = his from the last time. A tap on
-            // the NEXT section opens its card. After the flag input: it takes the taps.
-            Item
-            {
-                id: planLaneBox
-                objectName: "planLane"
-                z: 2
-                visible: trackViewRoot.planShown
-                x: wfCanvas.x
-                y: wfCanvas.stripH + 1
-                width: wfCanvas.width
-                height: trackViewRoot.laneH
-                clip: true
-                readonly property int vf: trackViewRoot.viewFirst()
-                readonly property int vc: Math.max(1, trackViewRoot.viewCount())
-                readonly property real px: width / vc
-                Rectangle { anchors.fill: parent; color: "#101014" }
-                Repeater
-                {
-                    model: trackViewRoot.planModel
-                    Item
-                    {
-                        id: sec
-                        property var md: modelData ? modelData : ({ beat: 0, end: 0, type: "", mode: "", next: false, chips: [] })
-                        objectName: "planSec:" + md.beat
-                        readonly property real x0: (md.beat - planLaneBox.vf) * planLaneBox.px
-                        readonly property real x1: (md.end - planLaneBox.vf) * planLaneBox.px
-                        readonly property bool his: md.mode === "saved" || md.mode === "his" || md.mode === "mem" || md.mode === "onhis"
-                        readonly property bool filled: his || md.mode === "on"
-                        readonly property string tag: md.mode === "saved" ? qsTr("SAVED") : md.mode === "mem" ? qsTr("MEM") : ((md.mode === "his" || md.mode === "onhis") ? qsTr("YOURS") : "")
-                        readonly property bool tappable: trackViewRoot.planEditable(md)
-                        readonly property real pad: Math.round(6 * trackViewRoot.ks)
-                        readonly property real tagW: tag !== "" ? Math.max(trackViewRoot.fs(10) * 4.2 + 14, Math.round(64 * trackViewRoot.ks)) : 0
-                        readonly property int n: Math.max(1, md.chips.length)
-                        readonly property real fitW: Math.floor((width - 2 * pad - tagW) / n) - Math.round(4 * trackViewRoot.ks)
-                        // a word needs this much (the type never goes under 10 px)
-                        readonly property real wordW: trackViewRoot.fs(10) * 3.4 + 8
-                        // a short section (or a far zoom): the chips are squares without words
-                        readonly property bool compact: fitW < wordW
-                        readonly property real chipW: compact ? Math.max(6, Math.min(Math.round(14 * trackViewRoot.ks), Math.floor((width - 2 * pad) / n) - 3))
-                                                              : Math.min(Math.max(wordW, Math.round(52 * trackViewRoot.ks)), fitW)
-                        visible: x1 > 0 && x0 < planLaneBox.width && width > 4
-                        x: Math.max(0, x0)
-                        width: Math.max(0, Math.min(planLaneBox.width, x1) - x)
-                        height: parent.height
-                        clip: true
-                        Rectangle { anchors.fill: parent; visible: sec.tappable; color: trackViewRoot.planCardOpen && trackViewRoot.planCardBeat === sec.md.beat ? "#24242C" : "#18181E" }   // R484_PL_LANE_BG: the card's section
-                        Rectangle { visible: sec.x0 >= 0; width: 2; height: parent.height; color: trackViewRoot.markerColor(sec.md.type) }
-                        Row
-                        {
-                            x: sec.pad + 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: sec.compact ? 3 : Math.round(4 * trackViewRoot.ks)
-                            Repeater
-                            {
-                                model: sec.md.chips
-                                Rectangle
-                                {
-                                    objectName: "planChip:" + sec.md.beat + ":" + modelData.key
-                                    readonly property color kc: trackViewRoot.kindColour(modelData.kind)
-                                    width: sec.chipW
-                                    height: sec.compact ? Math.round(12 * trackViewRoot.ks) : trackViewRoot.laneH - Math.round(16 * trackViewRoot.ks)
-                                    radius: Math.round(4 * trackViewRoot.ks)
-                                    color: sec.filled ? kc : (sec.md.mode === "ran" ? (sec.compact ? "#3A3A44" : "#1E1E24") : "#18181E")
-                                    border.width: (sec.md.mode === "next" || sec.md.mode === "guess") ? 1 : 0
-                                    border.color: sec.md.mode === "next" ? "#A0A0AA" : "#55555F"
-                                    Text
-                                    {
-                                        visible: !sec.compact
-                                        anchors.centerIn: parent
-                                        text: modelData.short
-                                        color: sec.filled ? "#0C0C10" : (sec.md.mode === "ran" ? "#8C8C96" : (sec.md.mode === "next" ? "#D0D0D8" : "#8C8C96"))
-                                        font.bold: true
-                                        font.pixelSize: trackViewRoot.fs(12)
-                                    }
-                                    Rectangle
-                                    {
-                                        visible: sec.his
-                                        anchors.top: parent.bottom; anchors.topMargin: 1
-                                        width: parent.width; height: Math.max(2, Math.round(3 * trackViewRoot.ks))
-                                        color: "#E03030"
-                                    }
-                                }
-                            }
-                            Rectangle
-                            {
-                                objectName: "planTag:" + sec.md.beat
-                                visible: sec.tag !== "" && !sec.compact
-                                width: sec.tagW - Math.round(6 * trackViewRoot.ks)
-                                height: trackViewRoot.laneH - Math.round(16 * trackViewRoot.ks)
-                                radius: Math.round(4 * trackViewRoot.ks)
-                                color: "#3A1416"
-                                border.width: 1
-                                border.color: "#E03030"
-                                Text { anchors.centerIn: parent; text: sec.tag; color: "#F05050"; font.bold: true; font.pixelSize: trackViewRoot.fs(12) }
-                            }
-                        }
-                        TouchInput
-                        {
-                            enabled: sec.tappable
-                            onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.planTap(sec.md) }   // R484_PL_LANE_TAP: this section's card
-                        }
-                    }
-                }
-            }
-
-            // R458_LAST_BTN (mockup C): the last track's outro - the lasers and the
-            // strobes go out at the gold line, the soft white comes at the end
-            Item
-            {
-                id: lastOutro
-                objectName: "lastOutro"
-                z: 2
-                readonly property int stage: trackEngine ? trackEngine.lastTrack : 0
-                readonly property int from:
-                {
-                    var n = trackViewRoot.beatCount
-                    var mk = trackManager ? trackManager.markers : []
-                    var best = -1
-                    for (var i = 0; i < mk.length; i++)
-                        if (mk[i].type === "outro") best = Math.max(best, trackViewRoot.markerBeat(i))
-                    // R479_LAST_WHITE_LANE: the engine's end - the music's, not the file's
-                    var end = (trackEngine && trackEngine.lastTrackEnd > 0) ? trackEngine.lastTrackEnd : n
-                    return best > 0 ? best : Math.max(1, end - 31)
-                }
-                readonly property int vf: trackViewRoot.viewFirst()
-                readonly property int vc: Math.max(1, trackViewRoot.viewCount())
-                readonly property real x0: wfCanvas.x + Math.max(0, from - vf) * wfCanvas.width / vc
-                visible: (stage === 1 || stage === 2) && trackViewRoot.beatCount > 0 && from < vf + vc && !trackViewRoot.markerEdit
-                x: x0
-                y: wfCanvas.y + wfCanvas.stripH + (trackViewRoot.planShown ? trackViewRoot.laneH : 0)
-                width: Math.max(0, wfCanvas.x + wfCanvas.width - x0)
-                height: wfCanvas.height - wfCanvas.stripH - (trackViewRoot.planShown ? trackViewRoot.laneH : 0)
-                Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.45 }
-                Rectangle { width: 2; height: parent.height; color: trackViewRoot.cGold }
-                Column
-                {
-                    // at the foot: the countdown box sits at the top right
-                    x: Math.round(8 * trackViewRoot.ks)
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: Math.round(14 * trackViewRoot.ks)
-                    width: Math.max(0, parent.width - x - 4)
-                    spacing: 2
-                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("LAST \u00B7 OUTRO"); color: trackViewRoot.cGold; font.bold: true; font.pixelSize: trackViewRoot.fs(13) }
-                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("lasers and strobes out"); color: trackViewRoot.cGold; font.pixelSize: trackViewRoot.fs(13) }
-                    Text { width: parent.width; elide: Text.ElideRight; text: qsTr("full warm white at the end \u2192") /* R479_LAST_WHITE_RAIL */; color: trackViewRoot.cText; font.pixelSize: trackViewRoot.fs(13) }
-                }
-            }
-
-            // R445_DROP_HIT: the armed hit on the next DROP flag
-            Rectangle
-            {
-                id: hitTag
-                objectName: "hitTag"
-                z: 3
-                readonly property int at: trackViewRoot.nextDropBeat()
-                readonly property int vf: trackViewRoot.viewFirst()
-                readonly property int vc: Math.max(1, trackViewRoot.viewCount())
-                visible: !!trackEngine && trackEngine.hitKind > 0 && at > 0 && at >= vf && at < vf + vc && !trackViewRoot.markerEdit
-                x: Math.min(wfCanvas.x + (at - vf) * wfCanvas.width / vc + 2, waveCard.width - width - Math.round(8 * trackViewRoot.ks))
-                y: wfCanvas.stripH + (trackViewRoot.planShown ? trackViewRoot.laneH : 0) + Math.round(6 * trackViewRoot.ks)
-                width: hitRow.implicitWidth + Math.round(18 * trackViewRoot.ks)
-                height: Math.max(22, Math.round(26 * trackViewRoot.ks))
-                radius: Math.round(5 * trackViewRoot.ks)
-                color: "#3A1416"
-                border.width: 1
-                border.color: "#E23B3B"
-                Row
-                {
-                    id: hitRow
-                    anchors.centerIn: parent
-                    spacing: Math.round(6 * trackViewRoot.ks)
-                    ControlIcon { anchors.verticalCenter: parent.verticalCenter; width: Math.round(14 * trackViewRoot.ks); height: width; kind: "bolt"; ink: "#F05A5A" }
-                    Text
-                    {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("HIT") + "  \u00B7  " + trackViewRoot.hitName(trackEngine ? trackEngine.hitKind : 0)
-                        color: "#F05A5A"
-                        font.bold: true
-                        font.pixelSize: trackViewRoot.fs(13)
-                    }
-                }
-            }
+            // where the empty page's box stands
+            Item { id: waveSpot; x: Math.round(12 * trackViewRoot.ks); width: parent.width - 2 * x; height: parent.height - trackViewRoot.railH }
 
             // R452_EMPTY (Tobias 10-14, mockup C/D/E: "Waiting for track data ... paenere
             // ... en lille guide ... start Beat-link-trigger ... system-tray ... genstarte
@@ -2378,7 +1512,7 @@ Rectangle
             {
                 id: emptyBox
                 objectName: "emptyTrack"
-                anchors.centerIn: wfCanvas
+                anchors.centerIn: waveSpot
                 visible: trackViewRoot.beatCount === 0 || emptyBox.gone   // R518_BLT_GONE_SHOW
                 onVisibleChanged: if (!visible) trackViewRoot.bltGuideOpen = false   // R544_GUIDE_FORGET
                 readonly property bool linked: !!trackManager && trackManager.connected === true
@@ -2587,164 +1721,7 @@ Rectangle
                 }
             }
 
-            // the countdown to the next section, in bars - the last 32 bars
-            Rectangle
-            {
-                id: countdown
-                property var nm: trackViewRoot.nextMarker()
-                property int bars: nm ? Math.ceil((nm.beat - trackViewRoot.currentBeat) / 4) : 0
-                visible: nm !== null && trackManager && trackManager.playing && bars <= 32 && trackViewRoot.currentBeat > 0
-                anchors.right: parent.right
-                anchors.rightMargin: Math.round(16 * trackViewRoot.ks)
-                y: wfCanvas.stripH + (trackViewRoot.planShown ? trackViewRoot.laneH : 0) + Math.round(10 * trackViewRoot.ks)   // R443_PLAN_LANE
-                width: cdCol.width + Math.round(28 * trackViewRoot.ks)
-                height: cdCol.height + Math.round(16 * trackViewRoot.ks)
-                radius: Math.round(10 * trackViewRoot.ks)
-                color: Qt.rgba(0.03, 0.03, 0.04, 0.78)
-                Column
-                {
-                    id: cdCol
-                    anchors.centerIn: parent
-                    Text
-                    {
-                        anchors.right: parent.right
-                        text: countdown.nm ? countdown.nm.type.toUpperCase() + " " + qsTr("IN") : ""
-                        color: Qt.lighter(trackViewRoot.markerColor(countdown.nm ? countdown.nm.type : ""), 1.25)
-                        font.bold: true
-                        font.pixelSize: trackViewRoot.fs(13)
-                        font.letterSpacing: trackViewRoot.fs(13) * 0.12
-                    }
-                    Row
-                    {
-                        anchors.right: parent.right
-                        spacing: 6
-                        Text
-                        {
-                            id: cdBars
-                            text: countdown.bars
-                            color: trackViewRoot.markerColor(countdown.nm ? countdown.nm.type : "")
-                            font.bold: true
-                            font.pixelSize: trackViewRoot.fs(44)
-                        }
-                        Text
-                        {
-                            y: cdBars.baselineOffset - baselineOffset
-                            text: countdown.bars === 1 ? qsTr("BAR") : qsTr("BARS")
-                            color: Qt.lighter(trackViewRoot.markerColor(countdown.nm ? countdown.nm.type : ""), 1.25)
-                            font.bold: true
-                            font.pixelSize: trackViewRoot.fs(14)
-                            font.letterSpacing: (trackViewRoot.fs(14)) * 0.12
-                        }
-                    }
-                }
-            }
-
-            // R502_M_DROP_LINE: a + TYPE chip held over the track - a dashed line in its colour
-            // on the bar it would land on, the bar and its distance to the playhead above it;
-            // after it landed, "DROP SET · BAR 129" for 1.5 s on the same spot
-            Item
-            {
-                id: flagDropLayer
-                objectName: "flagDropLayer"
-                z: 4
-                x: wfCanvas.x
-                y: wfCanvas.y
-                width: wfCanvas.width
-                height: wfCanvas.height
-                readonly property int vf: trackViewRoot.viewFirst()
-                readonly property int vc: Math.max(1, trackViewRoot.viewCount())
-                function xOf(b) { return (b - vf) * width / vc }
-                readonly property color tone: trackViewRoot.markerColor(trackViewRoot.flagDragType)
-                readonly property bool lightTone: 0.299 * tone.r + 0.587 * tone.g + 0.114 * tone.b > 0.6
-                readonly property real topY: wfCanvas.stripH + Math.round(10 * trackViewRoot.ks)
-                Connections
-                {
-                    // SETUP or HELP over the page, the pencil put away, a new track: the chip goes back, nothing lands
-                    target: trackViewRoot
-                    function onSetupOpenChanged() { if (trackViewRoot.setupOpen) trackViewRoot.flagDragEnd(trackViewRoot.flagDragType, false) }
-                    function onHelpOpenChanged() { if (trackViewRoot.helpOpen) trackViewRoot.flagDragEnd(trackViewRoot.flagDragType, false) }
-                    function onMarkerEditChanged() { if (!trackViewRoot.markerEdit) trackViewRoot.flagDragEnd(trackViewRoot.flagDragType, false) }
-                }
-                Connections
-                {
-                    target: trackManager
-                    function onTrackChanged() { trackViewRoot.flagDragEnd(trackViewRoot.flagDragType, false) }
-                }
-                Item
-                {
-                    id: flagDropLine
-                    objectName: "flagDropLine"
-                    readonly property real lw: Math.max(2, Math.round(3 * trackViewRoot.ks))
-                    readonly property real dash: Math.max(8, Math.round(14 * trackViewRoot.ks))
-                    readonly property real gap: Math.max(5, Math.round(8 * trackViewRoot.ks))
-                    visible: trackViewRoot.flagDragType !== "" && trackViewRoot.flagDragBeat > 0
-                    x: flagDropLayer.xOf(Math.max(1, trackViewRoot.flagDragBeat)) - lw / 2
-                    y: wfCanvas.stripH
-                    width: lw
-                    height: flagDropLayer.height - y
-                    clip: true
-                    Repeater
-                    {
-                        // R511_UI_DASH_MODEL: never below 0 - before the track card has its height the line's
-                        // height is negative ("Model size of -4 is less than 0" in the log)
-                        model: Math.max(0, Math.ceil(flagDropLine.height / (flagDropLine.dash + flagDropLine.gap)))
-                        Rectangle
-                        {
-                            y: index * (flagDropLine.dash + flagDropLine.gap)
-                            width: flagDropLine.lw
-                            height: flagDropLine.dash
-                            color: flagDropLayer.tone
-                        }
-                    }
-                }
-                Rectangle
-                {
-                    id: flagDropBubble
-                    objectName: "flagDropBubble"
-                    visible: flagDropLine.visible
-                    readonly property string text: trackViewRoot.flagDragText
-                    width: flagDropText.implicitWidth + Math.round(36 * trackViewRoot.ks)
-                    height: Math.max(30, Math.round(42 * trackViewRoot.ks))
-                    x: Math.max(0, Math.min(flagDropLine.x + flagDropLine.lw / 2 - width / 2, flagDropLayer.width - width))
-                    y: flagDropLayer.topY
-                    radius: Math.round(8 * trackViewRoot.ks)
-                    color: flagDropLayer.tone
-                    Text
-                    {
-                        id: flagDropText
-                        anchors.centerIn: parent
-                        text: flagDropBubble.text
-                        color: flagDropLayer.lightTone ? "#101010" : "#FFFFFF"
-                        font.bold: true
-                        font.pixelSize: trackViewRoot.fs(18)
-                        font.letterSpacing: trackViewRoot.fs(18) * 0.06
-                    }
-                }
-                Rectangle
-                {
-                    id: flagSetNote
-                    objectName: "flagSetNote"
-                    visible: trackViewRoot.flagSetText !== "" && trackViewRoot.flagDragType === ""
-                    width: flagSetLabel.implicitWidth + Math.round(36 * trackViewRoot.ks)
-                    height: Math.max(30, Math.round(42 * trackViewRoot.ks))
-                    x: Math.max(0, Math.min(flagDropLayer.xOf(Math.max(1, trackViewRoot.flagSetBeat)) - width / 2, flagDropLayer.width - width))
-                    y: flagDropLayer.topY
-                    radius: Math.round(8 * trackViewRoot.ks)
-                    color: "#26262D"
-                    Text
-                    {
-                        id: flagSetLabel
-                        anchors.centerIn: parent
-                        text: trackViewRoot.flagSetText
-                        color: trackViewRoot.cText
-                        font.bold: true
-                        font.pixelSize: trackViewRoot.fs(18)
-                        font.letterSpacing: trackViewRoot.fs(18) * 0.06
-                    }
-                }
-            }
-
-            // ---- the rail: the pencil, a warning, the verdict
+            // ---- the rail: PLAN, UNDO of the flags, a warning, the verdict
             Rectangle
             {
                 id: rail
@@ -2768,26 +1745,15 @@ Rectangle
                     anchors.leftMargin: Math.round(10 * trackViewRoot.ks)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Math.round(8 * trackViewRoot.ks)
-                    visible: rail.tools && verdictTools.blaming === 0
-
-                    Btn
-                    {
-                        objectName: "markerEdit"
-                        width: Math.round((trackViewRoot.markerEdit ? 150 : 184) * trackViewRoot.ks)
-                        height: rail.bh
-                        icon: trackViewRoot.markerEdit ? "check" : "pencil"
-                        text: trackViewRoot.markerEdit ? qsTr("DONE") : qsTr("MARKERS")
-                        active: trackViewRoot.markerEdit
-                        tone: trackViewRoot.cGold
-                        onTapped: trackViewRoot.markerEdit = !trackViewRoot.markerEdit
-                    }
+                    visible: rail.tools && verdictTools.blaming === 0 && !waveDeck.stripTaken
 
                     // R443_PLAN_LANE: the plan on the track, on / off - no legend beside
                     // it (Tobias: "dobbeltkonfekt da RIGGEN viser det")
                     Btn
                     {
+                        id: planToggle
                         objectName: "planToggle"
-                        visible: !trackViewRoot.markerEdit && !!trackEngine
+                        visible: !!trackEngine
                         width: Math.round(172 * trackViewRoot.ks)
                         height: rail.bh
                         icon: "plan"
@@ -2799,150 +1765,43 @@ Rectangle
 
                     // R452_HIT_LIVE: DROP HIT moved to LIVE, beside FLASH WHITE (Tobias 10-14)
 
-                    // ---- the flag tools: a flag on the bar the track is at, the
-                    //      selected flag retyped or deleted. What the operator sets
-                    //      is the truth - it goes to BLT's cache as manual.
-                    Row
+                    // TRACK_APP_LIVEDECK_R702: one step back for each thing he did to a flag - it says what it takes
+                    // back. Nothing done: no button. Away while the seven kinds stand in the strip
+                    Rectangle
                     {
-                        id: flagTools
-                        visible: trackViewRoot.markerEdit
-                        spacing: Math.round(8 * trackViewRoot.ks)
-                        // R402_SLIDE_IN: up from the rail's foot as the pencil opens them
-                        transform: Translate { id: flagShift }
-                        onVisibleChanged: if (visible && trackViewRoot.animate) flagIn.restart()
-                        ParallelAnimation
+                        id: undoFlag
+                        objectName: "undoFlag"
+                        visible: !!trackManager && trackManager.canUndoMarkers === true && waveDeck.mode === "roll" && waveDeck.camE === 0
+                        readonly property real room: verdictTools.x + verdictTools.width - thumbRow.width - railLeft.x - planToggle.width
+                                                     - 3 * railLeft.spacing - undoIcon.width - undoWord.implicitWidth - Math.round(60 * trackViewRoot.ks)
+                        width: undoRow.width + Math.round(40 * trackViewRoot.ks)
+                        height: rail.bh
+                        radius: Math.round(10 * trackViewRoot.ks)
+                        color: undoIn.down ? Qt.lighter(trackViewRoot.cBtn, 1.35) : trackViewRoot.cBtn
+                        Row
                         {
-                            id: flagIn
-                            NumberAnimation { target: flagShift; property: "y"; from: rail.bh * 0.7; to: 0; duration: 220; easing.type: Easing.OutCubic }
-                            OpacityAnimator { target: flagTools; from: 0; to: 1; duration: 180 }
-                        }
-                        property real tw: Math.max(56, (rail.width - verdictTools.width - Math.round(210 * trackViewRoot.ks)
-                                                        - 9 * spacing - Math.round(30 * trackViewRoot.ks)) / 10)
-                        Repeater
-                        {
-                            // every type the engine understands (NORMAL, DRIVE, rekordbox' INTRO/OUTRO)
-                            model: [ "normal", "drive", "break", "build", "drop", "intro", "outro" ]
-                            Rectangle
+                            id: undoRow
+                            anchors.centerIn: parent
+                            spacing: Math.round(10 * trackViewRoot.ks)
+                            ControlIcon { id: undoIcon; anchors.verticalCenter: parent.verticalCenter; width: Math.round(18 * trackViewRoot.ks); height: width; kind: "revert"; ink: "#D6D6DC" }
+                            Text { id: undoWord; anchors.verticalCenter: parent.verticalCenter; text: qsTr("UNDO"); color: "#D6D6DC"; font.bold: true; font.pixelSize: trackViewRoot.fs(14); font.letterSpacing: trackViewRoot.fs(14) * trackViewRoot.air }
+                            Text
                             {
-                                id: addChip
-                                objectName: "addFlag:" + modelData
-                                width: flagTools.tw
-                                height: rail.bh
-                                radius: Math.round(10 * trackViewRoot.ks)
-                                // R502_M_CHIP_LOOK: while it is dragged the chip stays behind as an empty frame
-                                readonly property bool lifted: trackViewRoot.flagDragType === modelData
-                                color: lifted ? "transparent" : (addIn.down ? "#2C2C33" : trackViewRoot.cBtn)
-                                border.width: lifted ? 2 : 0
-                                border.color: trackViewRoot.cDim
-                                // R403_NO_LINES
-                                scale: addIn.down && !lifted ? 0.965 : 1.0      // R402_PRESS
-                                Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
-                                Row
-                                {
-                                    opacity: addChip.lifted ? 0.45 : 1.0
-                                    anchors.centerIn: parent
-                                    spacing: 7
-                                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: trackViewRoot.markerColor(modelData) }
-                                    Text
-                                    {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: "+ " + modelData.toUpperCase()
-                                        color: "#D6D6DC"
-                                        font.bold: true
-                                        font.pixelSize: trackViewRoot.fs(13)
-                                        font.letterSpacing: (trackViewRoot.fs(13)) * 0.06
-                                    }
-                                }
-                                TouchInput
-                                {
-                                    id: addIn
-                                    // R502_M_CHIP_DRAG: a tap - the finger stays within the tremble a
-                                    // moved tab allows - sets the flag on the bar that is playing, as
-                                    // always. Past it the chip is lifted and follows the finger; let go
-                                    // over the track = the bar under it, anywhere else = nothing. The
-                                    // finger stays this chip's (mouse grab / its own touch point), so it
-                                    // fires nothing it crosses and a second finger elsewhere still works.
-                                    property real px0: 0
-                                    property real py0: 0
-                                    property bool lifting: false
-                                    // R503_UI_TAPONLY_FLAG: pulled while another chip was out = a tap for the whole
-                                    // touch - it does not lift later, far off its chip, once that one landed
-                                    property bool tapOnly: false
-                                    onPressedAt: (x, y) => { px0 = x; py0 = y; lifting = false; tapOnly = false }
-                                    onMovedTo: (x, y) =>
-                                    {
-                                        if (!lifting)
-                                        {
-                                            if (Math.abs(x - px0) < Math.max(10, Math.round(12 * trackViewRoot.ks))
-                                                && Math.abs(y - py0) < Math.max(10, Math.round(12 * trackViewRoot.ks))) return
-                                            if (tapOnly) return             // R503_UI_TAPONLY_GUARD
-                                            if (trackViewRoot.flagDragType !== "") { tapOnly = true; return }   // another chip is out: this one taps
-                                            lifting = true
-                                            trackViewRoot.flagDragType = modelData
-                                        }
-                                        trackViewRoot.flagDragMove(modelData, addIn, x, y)
-                                    }
-                                    onReleasedAt: (x, y, inside) =>
-                                    {
-                                        if (lifting)
-                                        {
-                                            lifting = false
-                                            trackViewRoot.flagDragMove(modelData, addIn, x, y)
-                                            trackViewRoot.flagDragEnd(modelData, true)
-                                            return
-                                        }
-                                        if (inside) trackManager.addMarker(trackManager.currentBeat > 0 ? trackManager.currentBeat : 1, modelData)
-                                    }
-                                    onCanceled: { if (lifting) { lifting = false; trackViewRoot.flagDragEnd(modelData, false) } }
-                                }
+                                objectName: "undoFlagText"
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, Math.min(implicitWidth, undoFlag.room)); elide: Text.ElideRight
+                                text: trackManager && trackManager.flagUndoText !== undefined ? trackManager.flagUndoText : ""
+                                color: trackViewRoot.cMute; font.bold: true; font.pixelSize: trackViewRoot.fs(14)
                             }
                         }
-                        Item { width: Math.round(14 * trackViewRoot.ks); height: 1 }
-                        Btn
-                        {
-                            objectName: "retypeFlag"
-                            width: flagTools.tw; height: rail.bh
-                            fontPx: trackViewRoot.fs(13)
-                            text: qsTr("RETYPE")
-                            // greyed rather than hidden: hiding re-flowed the row (r204)
-                            enabled: wfCanvas.selected >= 0
-                            onTapped:
-                            {
-                                var mk = trackManager.markers[wfCanvas.selected]
-                                if (mk === undefined) { wfCanvas.selected = -1; return }
-                                var order = [ "normal", "drive", "break", "build", "drop", "intro", "outro" ]
-                                var next = order[(order.indexOf(mk.type) + 1) % order.length]
-                                trackManager.setMarkerType(wfCanvas.selected, next)
-                            }
-                        }
-                        Btn
-                        {
-                            objectName: "deleteFlag"
-                            width: flagTools.tw; height: rail.bh
-                            fontPx: trackViewRoot.fs(13)
-                            text: qsTr("DELETE")
-                            enabled: wfCanvas.selected >= 0
-                            active: wfCanvas.selected >= 0
-                            tone: "#E36B6B"
-                            onTapped: { var i = wfCanvas.selected; wfCanvas.selected = -1; trackManager.removeMarker(i) }
-                        }
-                        // one step back - the flag and the lesson it taught
-                        Btn
-                        {
-                            objectName: "undoFlag"
-                            width: flagTools.tw; height: rail.bh
-                            fontPx: trackViewRoot.fs(13)
-                            text: qsTr("UNDO")
-                            enabled: trackManager ? trackManager.canUndoMarkers : false
-                            onTapped: { wfCanvas.selected = -1; trackManager.undoMarkers() }
-                        }
+                        TouchInput { id: undoIn; onReleasedAt: (x, y, inside) => { if (inside) waveDeck.undo() } }
                     }
                 }
 
                 // a warning that stands all night sits here, where it covers nothing
                 Row
                 {
-                    // R445_DROP_HIT: right of MARKERS / PLAN / DROP HIT (it lay over them,
+                    // R445_DROP_HIT: right of PLAN / UNDO (it lay over them,
                     // centred), centred only when the rail has no buttons
                     readonly property real leftEdge: railLeft.visible ? railLeft.x + railLeft.width + Math.round(16 * trackViewRoot.ks) : 0
                     readonly property real room: railLeft.visible ? verdictTools.x - Math.round(16 * trackViewRoot.ks) - leftEdge
@@ -2951,7 +1810,7 @@ Rectangle
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 10
                     visible: trackManager && trackManager.roleMode && !trackViewRoot.setupOpen
-                             && !trackViewRoot.markerEdit && verdictTools.blaming === 0 && warnText.text.length > 0
+                             && !waveDeck.rowOpen && !waveDeck.stripTaken && verdictTools.blaming === 0 && warnText.text.length > 0
                     width: Math.max(0, Math.min(implicitWidth, room))
                     ControlIcon { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; kind: trackEngine && trackEngine.lastTrack > 0 ? "moon" : "warn"; ink: "#E3B44F" }   // R458_LAST_BTN
                     Text
@@ -2991,6 +1850,7 @@ Rectangle
                     anchors.verticalCenter: parent.verticalCenter
                     visible: trackManager && trackEngine && trackManager.beatCount > 0 && !trackViewRoot.setupOpen && !trackViewRoot.helpOpen
                     property int blaming: 0
+                    onBlamingChanged: if (blaming !== 0 && waveDeck.rowOpen) waveDeck.leave()      // the list wants the whole strip
                     property var stageRows: []
                     width: blaming === 0 ? thumbRow.width : blameRow.width
                     height: rail.bh
@@ -4956,18 +3816,18 @@ Rectangle
         readonly property real pad: Math.round(16 * trackViewRoot.ks)
         width: Math.min(trackViewRoot.width - 2 * pad, Math.round(680 * trackViewRoot.ks))
         // where the next section starts, under the lane (read again when the page moves)
-        readonly property real moved: trackViewRoot.width + trackViewRoot.height + waveCard.x + waveCard.y + waveCard.height + planLaneBox.px + planLaneBox.vf
+        readonly property real moved: trackViewRoot.width + trackViewRoot.height + waveCard.x + waveCard.y + waveCard.height + waveDeck.ovK + waveDeck.laneY + waveDeck.laneH
         x:
         {
             var dep = moved
             if (!nx) return pad
-            var p = planLaneBox.mapToItem(trackViewRoot, (nx.beat - planLaneBox.vf) * planLaneBox.px, 0)
+            var p = waveDeck.mapToItem(trackViewRoot, waveDeck.planSpot(nx.beat).x, 0)
             return Math.max(pad, Math.min(trackViewRoot.width - width - pad, p.x))
         }
         y:
         {
             var dep = moved
-            var p = planLaneBox.mapToItem(trackViewRoot, 0, planLaneBox.height)
+            var p = waveDeck.mapToItem(trackViewRoot, 0, waveDeck.laneY + waveDeck.laneH)      // under the whole song's lane
             return Math.max(pad, Math.min(trackViewRoot.height - height - pad, p.y + Math.round(6 * trackViewRoot.ks)))
         }
         height: cardCol.implicitHeight + 2 * pad
@@ -5368,7 +4228,7 @@ Rectangle
         readonly property real tagH: Math.max(30, Math.round(trackViewRoot.rowH * 0.62))
         readonly property real tagPx: trackViewRoot.fs(13)
 
-        // ---- the track: one line - and the one thing a DJ does up there: LAST TRACK
+        // ---- the track: what it does, how a flag is put right, and the one thing a DJ does up there: LAST TRACK
         Column
         {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -5382,6 +4242,17 @@ Rectangle
                 height: helpOverlay.tagH * 1.25
                 head: qsTr("THE TRACK")
                 body: qsTr("The lights read the music by themselves - nothing to do here.")
+                px: helpOverlay.tagPx
+            }
+            HelpTag
+            {
+                // TRACK_APP_LIVEDECK_R702: what a finger does on the wave
+                objectName: "helpDj:flags"
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(helpOverlay.width - 2 * helpOverlay.pad, Math.round(620 * trackViewRoot.ks))
+                height: helpOverlay.tagH * 1.25
+                head: qsTr("A SECTION IS WRONG?")
+                body: qsTr("Tap its flag and pick the right one. Hold the wave for a new flag.")
                 px: helpOverlay.tagPx
             }
             HelpTag
@@ -6137,64 +5008,6 @@ Rectangle
             width: parent.width - 2 * recentPopup.pad; height: recentPopup.footH
             text: "ALL SAVED LOOKS"; icon: "savedLooks"; fontPx: trackViewRoot.fs(13)
             onTapped: { trackViewRoot.savedRecentOpen = false; trackViewRoot.setupOpen = true; trackViewRoot.savedFavoritesOpen = true }
-        }
-    }
-
-    // R502_M_GHOST: the + TYPE chip in the finger's hand - over the page, just above the finger
-    // (a ring marks the finger), framed in its colour. Flat: no shadow, no glow. Takes no input.
-    Item
-    {
-        id: flagGhost
-        objectName: "flagGhost"
-        z: 600
-        anchors.fill: parent
-        visible: trackViewRoot.flagDragType !== ""
-        readonly property real ringR: Math.max(16, Math.round(24 * trackViewRoot.ks))
-        Rectangle
-        {
-            objectName: "flagGhostRing"
-            width: 2 * flagGhost.ringR; height: width; radius: width / 2
-            x: trackViewRoot.flagDragX - width / 2
-            y: trackViewRoot.flagDragY - height / 2
-            color: "transparent"
-            border.width: 2
-            border.color: Qt.rgba(1, 1, 1, 0.55)
-        }
-        Rectangle
-        {
-            id: flagGhostChip
-            objectName: "flagGhostChip"
-            width: flagTools.tw
-            height: rail.bh
-            // above the finger; where that would cover the bubble (a short track at 1366 x 768) beside it
-            readonly property real gapPx: Math.round(4 * trackViewRoot.ks)
-            readonly property real aboveY: trackViewRoot.flagDragY - flagGhost.ringR - gapPx - height
-            readonly property real bubbleFoot: trackViewRoot.flagDragType === "" ? 0
-                : flagDropBubble.mapToItem(trackViewRoot, 0, flagDropBubble.height).y + trackViewRoot.flagDragY * 0   // (read again as the finger moves)
-            readonly property bool beside: flagDropBubble.visible && aboveY < bubbleFoot + gapPx
-            readonly property real besideX: trackViewRoot.flagDragX + flagGhost.ringR + gapPx + width <= flagGhost.width
-                ? trackViewRoot.flagDragX + flagGhost.ringR + gapPx : trackViewRoot.flagDragX - flagGhost.ringR - gapPx - width
-            x: beside ? besideX : Math.max(0, Math.min(trackViewRoot.flagDragX - width / 2, flagGhost.width - width))
-            y: beside ? Math.max(bubbleFoot + gapPx, trackViewRoot.flagDragY - height / 2) : Math.max(0, aboveY)
-            radius: Math.round(10 * trackViewRoot.ks)
-            color: "#2C2C33"
-            border.width: 2
-            border.color: trackViewRoot.markerColor(trackViewRoot.flagDragType)
-            Row
-            {
-                anchors.centerIn: parent
-                spacing: 7
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: trackViewRoot.markerColor(trackViewRoot.flagDragType) }
-                Text
-                {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "+ " + trackViewRoot.flagDragType.toUpperCase()
-                    color: trackViewRoot.cText
-                    font.bold: true
-                    font.pixelSize: trackViewRoot.fs(13)
-                    font.letterSpacing: (trackViewRoot.fs(13)) * 0.06
-                }
-            }
         }
     }
 
