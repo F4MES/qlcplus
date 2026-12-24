@@ -208,8 +208,51 @@ Rectangle
     property int planCardBeat: -1                    // R484_PL_PAGE: the section the card is for (its flag)
     property bool bltGuideOpen: false                // R452_EMPTY: the (i) guide over the empty track
     property var planCardRows: []
+    // TRACK_APP_PICKBACK_R705 (Tobias 12-24: "det ikke muligt at resette sine valg tilbage til motoren, hvis man allerede
+    // har valgt nogle"): ENGINE PICKS - on the RIG card for the next section (or the one running on his set), on the
+    // PLAN's card for its section and for all of them. nextHis: what is his of the next section: "his" (tapped),
+    // "mem" (as last time), "saved" (a saved look) - "" the engine's
+    readonly property string nextHis: trackEngine && trackEngine.dropMode > 0 && trackEngine.planBy !== "engine" ? (trackEngine.planBy || "") : ""
+    readonly property string nowHis: trackEngine ? (trackEngine.sectionHis || "") : ""
+    function planIsHis(mode) { return mode === "his" || mode === "mem" || mode === "saved" || mode === "onhis" }
+    // TRACK_APP_SHOWTAP_R705: a screen that bounces sends one tap twice (80 - 350 ms apart). What comes within 400 ms of the
+    // tap that last did something on the same button is that tap once more. Counted in tenths of a second the page was awake
+    // for, not on the clock: held up for a moment it takes the second tap late, and by the clock that was a new one (it
+    // stopped the show). A button keeps what tapTaken() gave it and asks bounced() at the next tap
+    property int tapTenths: 0
+    Timer { id: tapTick; property int left: 0; interval: 100; repeat: true; onTriggered: { trackViewRoot.tapTenths++; if (--left <= 0) stop() } }
+    function tapTaken() { tapTick.left = 4; tapTick.restart(); return tapTenths }
+    function bounced(at) { return tapTenths - at < 4 }
+    property int enginePicksAt: -4
+    function enginePicks()
+    {
+        // the first tap gives the next section back and the button then stands for the one that plays: its bounce gave that away too
+        if (!trackEngine || bounced(enginePicksAt)) return
+        if (nextHis !== "") trackEngine.planEngineDecides()
+        else trackEngine.sectionEngineDecides()
+        enginePicksAt = tapTaken()
+    }
+    // how many sections of the track are his, beside the one the card is for
+    readonly property int planHisOthers: { var n = 0; for (var i = 0; i < planModel.length; i++) if (planIsHis(planModel[i].mode) && planModel[i].beat !== planCardBeat) n++; return n }
+    property bool planHeld: false                    // the lane is read once, when all of them are given back
+    function enginePicksAll()
+    {
+        if (!trackEngine) return
+        var l = []
+        for (var i = 0; i < planModel.length; i++) if (planIsHis(planModel[i].mode)) l.push(planModel[i])
+        planHeld = true
+        for (var j = 0; j < l.length; j++)
+        {
+            if (l[j].mode === "onhis") trackEngine.sectionEngineDecides()
+            else if (l[j].ahead === true) trackEngine.planEngineDecidesAt(l[j].beat, l[j].type)
+            else trackEngine.planEngineDecides()
+        }
+        planHeld = false
+        planRefresh()
+    }
     function planRefresh()
     {
+        if (planHeld) return
         if (!planShown || !trackEngine || !trackManager) { planModel = []; planCardOpen = false; return }
         var mk = waveDeck.flags                 // TRACK_APP_LIVEDECK_R702: in the track's order
         var secs = []
@@ -484,6 +527,71 @@ Rectangle
     }
 
     // THE ONE BUTTON. active = lit in its tone; tone = the colour of "on".
+    // TRACK_APP_MIDIMARK_R705 (Tobias 12-24: the MIDI marks "hidden until there actually is a MIDI controller, and then
+    // improve them so they are not so much in the way"): a control his controller has carries a short line in its top left
+    // corner - inside the control, in its own ink, over nothing. No controller, no line. The manager knows (midiHere)
+    component MidiMark: Rectangle
+    {
+        id: mk
+        property string of: parent ? parent.objectName : ""
+        property color ink: "#9DBAD6"
+        property bool chip: false                 // in a small chip: closer to its corner
+        readonly property bool on: !trackViewRoot.midiLearnOn && trackViewRoot.midiOf[of] !== undefined
+        objectName: on ? "midiMark:" + of : ""
+        x: Math.round((chip ? 5 : 10) * trackViewRoot.ks)
+        y: Math.round((chip ? 4 : 7) * trackViewRoot.ks)
+        width: Math.max(chip ? 6 : 8, Math.round((chip ? 9 : 14) * trackViewRoot.ks))
+        height: Math.max(2, Math.round((chip ? 2 : 3) * trackViewRoot.ks))
+        radius: height / 2
+        antialiasing: true
+        color: ink
+        visible: opacity > 0
+        opacity: on ? 0.75 : 0
+        Behavior on opacity { enabled: trackViewRoot.animate; NumberAnimation { duration: 250 } }
+    }
+
+    // ... and where the controller's own fader stands while the screen's is somewhere else: the grip's outline at the
+    // edges only, under the grip - the name and the percent stand clear of it. Pale; clear while that fader is moved
+    component MidiGhost: Item
+    {
+        id: gh
+        property string of: ""
+        property real level: 0                    // what the control stands at (0..1)
+        property real fillTo: 0                   // ... and how far its fill reaches
+        property color inkOnFill: "#0A1622"
+        readonly property var row: trackViewRoot.midiOf[of]
+        readonly property real at: row !== undefined && row.at !== undefined ? row.at : -1
+        readonly property bool shown: !trackViewRoot.midiLearnOn && at >= 0 && row.held !== true && Math.abs(at - level * 100) > 2
+        property bool moving: false
+        readonly property real part: Math.max(6, Math.round(10 * trackViewRoot.ks))
+        objectName: shown ? "midiGhost:" + of : ""
+        x: Math.round(Math.max(1, Math.min(parent.width - width - 1, 3 + (parent.width - 6) * at / 100 - width / 2)))
+        width: Math.max(14, Math.round(18 * trackViewRoot.ks)); height: parent.height
+        visible: opacity > 0
+        opacity: !shown ? 0 : moving ? 1 : 0.6
+        Behavior on opacity { enabled: trackViewRoot.animate; NumberAnimation { duration: 200 } }
+        onAtChanged: if (shown) { moving = true; ghRest.restart() }
+        Timer { id: ghRest; interval: 1200; onTriggered: gh.moving = false }
+        Repeater
+        {
+            model: 2
+            Item
+            {
+                y: index === 0 ? 2 : gh.height - 2 - gh.part
+                width: gh.width; height: gh.part
+                clip: true
+                Rectangle
+                {
+                    y: index === 0 ? 0 : gh.part - height
+                    width: gh.width; height: gh.height - 4; radius: 5
+                    color: "transparent"
+                    border.width: 2
+                    border.color: gh.x + gh.width / 2 < 3 + (gh.parent.width - 6) * gh.fillTo ? gh.inkOnFill : "#9DBAD6"
+                }
+            }
+        }
+    }
+
     component Btn: Rectangle
     {
         id: btn
@@ -578,6 +686,7 @@ Rectangle
                 font.letterSpacing: btn.fontPx * trackViewRoot.air
             }
         }
+        MidiMark { ink: btn.full ? (btn.lightFill ? "#101010" : "#FFFFFF") : "#9DBAD6" }      // TRACK_APP_MIDIMARK_R705
         TouchInput
         {
             id: btnInput
@@ -643,6 +752,8 @@ Rectangle
         property alias inputName: fdInput.objectName
         signal setLevel(real v)
         signal pressed()
+        property real midiLevel: level              // TRACK_APP_MIDIMARK_R705: the value his controller is held against
+        onMidiLevelChanged: trackViewRoot.midiMoved(objectName)
         // R484_HZ_REST_PROP (Tobias 10-20: "haze +70 procent ikke vaere en knap ... faderen bliver 'elastisk' ... ryger tilbage til 70 naar man slipper faderen"):
         // an elastic slider that rests at most here (HAZE: 0.7) - a thin line marks it.
         // -1 = none: every other fader as before
@@ -700,6 +811,17 @@ Rectangle
             font.bold: true
             font.pixelSize: trackViewRoot.fs(12)
             font.letterSpacing: (trackViewRoot.fs(12)) * 0.15
+        }
+        // TRACK_APP_MIDIMARK_R705: under the grip, both. The line in the corner steps to the right of the grip (or of the
+        // ghost) that stands there, as the name does
+        MidiGhost { id: fdGhost; of: fd.objectName; level: fd.midiLevel; fillTo: fd.shown; inkOnFill: fd.valueOnFill }
+        MidiMark
+        {
+            id: fdMark
+            readonly property real gap: Math.round(6 * trackViewRoot.ks)
+            function clear(x0, x1, w1, there) { return there && x0 < x1 + w1 + gap && x0 + width + gap > x1 ? x1 + w1 + gap : x0 }
+            x: clear(clear(clear(Math.round(10 * trackViewRoot.ks), fdGrip.x, fdGrip.width, true), fdGhost.x, fdGhost.width, fdGhost.shown), fdGrip.x, fdGrip.width, true)
+            ink: x + width < 3 + (fd.width - 6) * fd.shown ? fd.valueOnFill : "#9DBAD6"
         }
         SliderGrip
         {
@@ -944,6 +1066,7 @@ Rectangle
                 objectName: "lastTrack"
                 readonly property int stage: trackEngine ? trackEngine.lastTrack : 0
                 property bool sure: false
+                property int tapAt: -4
                 readonly property bool filled: sure || stage > 0
                 visible: !!trackEngine && trackEngine.lastTrackShown === true && !trackViewRoot.testOn
                 anchors.right: testStop.visible ? testStop.left : (oldShowChip.visible ? oldShowChip.left : statusRight.left)
@@ -1022,11 +1145,11 @@ Rectangle
                     id: lastIn
                     onReleasedAt: (x, y, inside) =>
                     {
-                        if (!inside || !trackEngine) return
-                        if (!lastBtn.sure) { lastBtn.sure = true; lastSureOff.restart(); return }
-                        lastBtn.sure = false
-                        lastSureOff.stop()
-                        trackEngine.toggleLastTrack()
+                        // TRACK_APP_SHOWTAP_R705: a double tap is not SURE? answered (it ended the night), nor asks again after the answer
+                        if (!inside || !trackEngine || trackViewRoot.bounced(lastBtn.tapAt)) return
+                        if (!lastBtn.sure) { lastBtn.sure = true; lastSureOff.restart() }
+                        else { lastBtn.sure = false; lastSureOff.stop(); trackEngine.toggleLastTrack() }
+                        lastBtn.tapAt = trackViewRoot.tapTaken()
                     }
                 }
             }
@@ -1436,6 +1559,7 @@ Rectangle
                     property bool checked: trackManager ? trackManager.autoRun : false
                     // runde 296: SHOW OFF asks SURE? and waits 4 s for the second tap
                     property bool armOff: false
+                    property int tapAt: -4
                     // TRACK_APP_FIX_R591 (#67): the show switched from somewhere else (the phone, MIDI) while SURE? was up
                     // left it armed - one tap then stopped a running show
                     onCheckedChanged: armOff = false
@@ -1449,10 +1573,13 @@ Rectangle
                     Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
                     function tap()
                     {
-                        if (!checked) { trackManager.autoRun = true; return }
-                        if (!armOff) { armOff = true; showOffArm.restart(); return }
-                        armOff = false
-                        trackManager.autoRun = false
+                        // TRACK_APP_SHOWTAP_R705: as UPDATE - a double tap is not SURE? answered (it stopped the show). And the answer's
+                        // own bounce is not START SHOW, which takes one tap (the show went off and straight on again)
+                        if (trackViewRoot.bounced(tapAt)) return
+                        if (!checked) trackManager.autoRun = true
+                        else if (!armOff) { armOff = true; showOffArm.restart() }
+                        else { armOff = false; trackManager.autoRun = false }
+                        tapAt = trackViewRoot.tapTaken()
                     }
                     Row
                     {
@@ -1570,6 +1697,13 @@ Rectangle
                 readonly property bool known: !!trackManager && trackManager.bltKnown === true
                 // R468_START_BLT: 0 not asked, 1 starting, 2 it did not come up
                 readonly property int bltStart: trackManager && trackManager.bltStartState !== undefined ? trackManager.bltStartState : 0
+                // TRACK_APP_READERNOW_R705: TRACK's own reader comes up in some ten seconds. Away for half a minute it does not
+                // "start": the page said so all night. The words are SETTINGS > MUSIC & CDJ's
+                readonly property bool readerAway: trackViewRoot.trackApp && !linked
+                property bool readerLate: false
+                onReaderAwayChanged: readerLate = false
+                Timer { interval: 30000; running: emptyBox.readerAway; onTriggered: emptyBox.readerLate = true }
+                readonly property int reader: !readerAway ? 0 : !readerLate ? 1 : trackAppCtl.bltFeeds === true ? 2 : 3     // 1 starting, 2 BLT has the CDJs, 3 not running
                 width: emptyRow.implicitWidth
                 height: emptyRow.implicitHeight
                 // R518_BLT_GONE_PANEL: the box reads over a playing track
@@ -1604,7 +1738,9 @@ Rectangle
                                 objectName: "emptyTitle"
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: trackViewRoot.trackApp ? (trackViewRoot.cdjCount > 0 ? qsTr("Waiting for track data")
-                                                                : emptyBox.linked ? qsTr("Looking for the CDJs") : qsTr("Starting TRACK's CDJ reader"))
+                                                                : emptyBox.linked ? qsTr("Looking for the CDJs")
+                                                                : emptyBox.reader === 2 ? qsTr("Beat Link Trigger has the CDJs")          // TRACK_APP_READERNOW_R705
+                                                                : emptyBox.reader === 3 ? qsTr("TRACK's CDJ reader is not running") : qsTr("Starting TRACK's CDJ reader"))
                                     : emptyBox.gone ? qsTr("Beat Link Trigger stopped")   // R518_BLT_GONE_TITLE
                                     : emptyBox.running ? qsTr("Waiting for track data")
                                     : emptyBox.known ? qsTr("Beat Link Trigger is not running") : qsTr("Beat Link Trigger is not connected")
@@ -1644,7 +1780,8 @@ Rectangle
                         {
                             spacing: Math.round(8 * trackViewRoot.ks)
                             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.round(10 * trackViewRoot.ks); height: width; radius: width / 2
-                                        color: (trackViewRoot.trackApp ? trackViewRoot.cdjCount > 0 : emptyBox.running) ? trackViewRoot.cGreen : trackViewRoot.cGold }
+                                        color: (trackViewRoot.trackApp ? trackViewRoot.cdjCount > 0 : emptyBox.running) ? trackViewRoot.cGreen
+                                             : emptyBox.reader === 3 && trackViewRoot.cdjCount === 0 ? "#F07A7A" : trackViewRoot.cGold }
                             Text
                             {
                                 objectName: "emptySub"
@@ -1653,6 +1790,8 @@ Rectangle
                                         ? (trackViewRoot.cdjCount === 1 ? qsTr("1 player found - play a track on a CDJ")
                                                                         : qsTr("%1 players found - play a track on a CDJ").arg(trackViewRoot.cdjCount))
                                         : emptyBox.linked ? qsTr("TRACK reads the CDJs by itself - is the network cable from the DJ booth in?")
+                                        : emptyBox.reader === 2 ? qsTr("TRACK's own reader waits, and takes over when it is closed")           // TRACK_APP_READERNOW_R705
+                                        : emptyBox.reader === 3 ? qsTr("TRACK starts it again by itself. If it stays like this: SETUP > SYSTEM > SEND TO CLAUDE")
                                                           : qsTr("It takes a few seconds"))
                                     : emptyBox.linked ? qsTr("Beat Link Trigger is connected - play a track on a CDJ")
                                     : emptyBox.running ? qsTr("Beat Link Trigger is running - play a track on a CDJ")
@@ -2111,17 +2250,39 @@ Rectangle
                 Text
                 {
                     objectName: "rigPlanHint"
-                    visible: trackEngine ? trackEngine.dropMode > 0 && rigCard.planName !== "" : false
+                    visible: rigCard.pickBack || (trackEngine ? trackEngine.dropMode > 0 && rigCard.planName !== "" : false)
                     x: rigCard.inX + Math.round(48 * trackViewRoot.ks)
                     y: trackViewRoot.cardPad
-                    width: rigCard.inW - Math.round(48 * trackViewRoot.ks)
+                    width: rigCard.inW - Math.round(48 * trackViewRoot.ks) - (rigCard.pickBack ? pickBackBtn.width + Math.round(12 * trackViewRoot.ks) : 0)
                     elide: Text.ElideRight
-                    // R471_PICK_FAILSAFE: every group tapped out - the engine chooses
-                    text: trackEngine && trackEngine.dropSet.length === 0
-                          ? qsTr("None picked: the engine chooses the next %1.").arg(rigCard.planName)
+                    // TRACK_APP_PICKBACK_R705: whose the choice is, when it is his - beside the button that gives it back
+                    text: rigCard.pickBack
+                          ? (trackViewRoot.nextHis === "" ? qsTr("This %1: your pick").arg(trackViewRoot.nowHis.toUpperCase())
+                             : trackEngine.dropSet.length === 0 ? qsTr("Next %1: none picked").arg(rigCard.planName)     // R471_PICK_FAILSAFE: the engine chooses
+                             : trackViewRoot.nextHis === "mem" ? qsTr("Next %1: as last time").arg(rigCard.planName)
+                             : trackViewRoot.nextHis === "saved" ? qsTr("Next %1: saved look").arg(rigCard.planName)
+                             : qsTr("Next %1: your pick").arg(rigCard.planName))
                           : qsTr("Tap a name: in or out of the next %1.").arg(rigCard.planName)
-                    color: trackViewRoot.trackApp ? trackViewRoot.cMute : "#F05050"   // TRACK_APP_UI_R560: grey
+                    color: rigCard.pickBack ? "#F05050" : trackViewRoot.trackApp ? trackViewRoot.cMute : "#F05050"   // TRACK_APP_UI_R560: grey
+                    font.bold: rigCard.pickBack
                     font.pixelSize: trackViewRoot.fs(13)
+                }
+                // TRACK_APP_PICKBACK_R705: ENGINE PICKS - only while something here is his. In the title's band, so nothing
+                // moves when it comes and goes; the finger's target is pickBackTouch
+                readonly property bool pickBack: trackViewRoot.nextHis !== "" || trackViewRoot.nowHis !== ""
+                Btn
+                {
+                    id: pickBackBtn
+                    objectName: "enginePicks"
+                    visible: rigCard.pickBack
+                    width: Math.round(172 * trackViewRoot.kw)
+                    x: rigCard.inX + rigCard.inW - width
+                    height: deck.rowsY - Math.round(8 * trackViewRoot.ks)
+                    y: Math.round(4 * trackViewRoot.ks)
+                    text: qsTr("ENGINE PICKS"); icon: "revert"; autoKind: true      // an AUTO that is off: it glows (R628)
+                    fontPx: trackViewRoot.fs(12)
+                    touchInputEnabled: false     // pickBackTouch, on the page
+                    Binding { target: pickBackBtn.input; property: "down"; value: pickBackIn.down }
                 }
                 // MASTER DIMMER has the top row; five groups fill the other five,
                 // a bigger rig shares them
@@ -2181,13 +2342,14 @@ Rectangle
                         readonly property color ink: off ? "#4E4E56" : (lit ? "#E6E6EC" : "#8C8C96")
 
                         // R431_RIG_NAMES: the drop's groups carry a red line
+                        // TRACK_APP_PICKBACK_R705: red = his choice; the engine's own plan is grey
                         Rectangle
                         {
                             visible: grp.inDrop
                             x: -Math.round(10 * trackViewRoot.ks)
                             width: Math.round(4 * trackViewRoot.ks); height: parent.height
                             radius: width / 2
-                            color: "#E03030"
+                            color: trackViewRoot.nextHis !== "" ? "#E03030" : "#6A6A76"
                         }
                         // R431_RIG_NAMES (Tobias 10-11: B3): a tap on the name = in or out
                         // of the drop - only while a drop is ahead or on
@@ -2289,7 +2451,7 @@ Rectangle
                                 // plan for the next section
                                 visible: text !== ""                      // R469_RIG_STATUS: the name alone, centred
                                 text: (grp.md.base ? "<font color='#4FA3E3'><b>BASE</b></font>" + (grp.inDrop || grp.off ? " · " : "") : "")
-                                      + (grp.inDrop ? "<font color='#F05050'><b>▶ " + (grp.md.base ? "" : qsTr("NEXT") + " ")
+                                      + (grp.inDrop ? "<font color='" + (trackViewRoot.nextHis !== "" ? "#F05050" : "#A0A0AA") + "'><b>▶ " + (grp.md.base ? "" : qsTr("NEXT") + " ")
                                                       + rigCard.planName + "</b></font>"
                                          : (grp.off ? qsTr("off") : ""))
                             }
@@ -2356,6 +2518,7 @@ Rectangle
                             width: grp.faderW
                             height: Math.max(trackViewRoot.touchH - 8, grp.height)
                             level: grp.off ? 0 : grp.trim
+                            midiLevel: grp.trim       // TRACK_APP_MIDIMARK_R705
                             valueText: Math.round(grp.trim * 100) + "%"
                             fill: grp.lit ? rigCard.stageFill : (input.down ? "#45454E" : "#3A3A42")      // R469_RIG_COLOUR
                             gripInk: grp.lit ? rigCard.stageGrip : "#B0B0B8"
@@ -2615,6 +2778,7 @@ Rectangle
                                 }
                             }
                         }
+                        MidiMark { }                      // TRACK_APP_MIDIMARK_R705
                         TouchInput
                         {
                             id: posPageInput
@@ -3123,6 +3287,7 @@ Rectangle
                             font.letterSpacing: (trackViewRoot.fs(14)) * 0.1
                         }
                     }
+                    MidiMark { ink: blackoutTile.on ? "#101010" : "#9DBAD6" }      // TRACK_APP_MIDIMARK_R705
                     TouchInput
                     {
                         id: boIn
@@ -3204,6 +3369,7 @@ Rectangle
                             font.letterSpacing: (trackViewRoot.fs(14)) * 0.1
                         }
                     }
+                    MidiMark { ink: stutterTile.on ? "#101010" : "#9DBAD6" }       // TRACK_APP_MIDIMARK_R705
                     TouchInput
                     {
                         id: stIn
@@ -3314,6 +3480,7 @@ Rectangle
                             font.letterSpacing: (trackViewRoot.fs(14)) * 0.1
                         }
                     }
+                    MidiMark { ink: hitTile.armed ? hitTile.ink : "#9DBAD6" }      // TRACK_APP_MIDIMARK_R705
                     TouchInput
                     {
                         id: hitIn
@@ -3348,6 +3515,7 @@ Rectangle
                                     minimumPixelSize: 7
                                     color: parent.picked ? "#101010" : (hitTile.armed ? "#3A0E0E" : "#9A9AA4")
                                 }
+                                MidiMark { chip: true; ink: parent.picked ? "#101010" : (hitTile.armed ? "#3A0E0E" : "#9DBAD6") }   // TRACK_APP_MIDIMARK_R705
                                 // TRACK_APP_FIX_R595: as the STUTTER chips - a near miss armed or disarmed the HIT instead
                                 Item
                                 {
@@ -3403,6 +3571,7 @@ Rectangle
                             font.letterSpacing: trackViewRoot.trackApp ? trackViewRoot.fs(14) * trackViewRoot.air : trackViewRoot.fs(16) * 0.12
                         }
                     }
+                    MidiMark { ink: flashTile.on ? "#101010" : "#9DBAD6" }         // TRACK_APP_MIDIMARK_R705
                     TouchInput
                     {
                         id: flashIn
@@ -3449,6 +3618,7 @@ Rectangle
                         width: parent.width * 0.6; height: Math.max(3, Math.round(4 * trackViewRoot.ks)); radius: height / 2
                         color: flashColourTile.hue
                     }
+                    MidiMark { ink: flashColourTile.on ? "#FFFFFF" : "#9DBAD6" }   // TRACK_APP_MIDIMARK_R705
                     TouchInput
                     {
                         id: flashColourIn
@@ -3815,6 +3985,7 @@ Rectangle
         border.color: "#F05050"
         property bool blink: false
         property bool armStop: false
+        property int tapAt: -4
         Timer { interval: 600; repeat: true; running: hazeWarn.visible; onTriggered: hazeWarn.blink = !hazeWarn.blink
                 onRunningChanged: if (!running) { hazeWarn.blink = false; hazeWarn.armStop = false } }
         Timer { id: hazeWarnArm; interval: 4000; onTriggered: hazeWarn.armStop = false }
@@ -3878,11 +4049,11 @@ Rectangle
                     {
                         id: stopIn
                         onReleasedAt: (x, y, inside) => {
-                            if (inside === false || trackManager === null)
+                            if (inside === false || trackManager === null || trackViewRoot.bounced(hazeWarn.tapAt))      // TRACK_APP_SHOWTAP_R705
                                 return
-                            if (hazeWarn.armStop === false) { hazeWarn.armStop = true; hazeWarnArm.restart(); return }
-                            hazeWarn.armStop = false
-                            trackManager.autoRun = false
+                            if (hazeWarn.armStop === false) { hazeWarn.armStop = true; hazeWarnArm.restart() }
+                            else { hazeWarn.armStop = false; trackManager.autoRun = false }
+                            hazeWarn.tapAt = trackViewRoot.tapTaken()
                         }
                     }
                 }
@@ -3890,8 +4061,27 @@ Rectangle
         }
     }
 
+    // TRACK_APP_PICKBACK_R705: ENGINE PICKS' target for a thumb - from the strip's buttons to MASTER DIMMER (44 px at
+    // 1280x720, where the title's band is 31). On the page: the card hands on no finger that lands above it
+    Item
+    {
+        id: pickBackTouch
+        objectName: "enginePicksTouch"
+        z: 40
+        visible: pickBackBtn.visible && deck.visible && !trackViewRoot.setupOpen && !trackViewRoot.helpOpen
+        readonly property real side: Math.round(10 * trackViewRoot.ks)
+        // read again when the page moves
+        readonly property real moved: trackViewRoot.width + trackViewRoot.height + waveCard.x + waveCard.y + waveCard.height + rail.y + rail.height + deck.x + deck.y + deck.height + pickBackBtn.x
+        readonly property real from: { var dep = moved; return rail.mapToItem(trackViewRoot, 0, (rail.height + rail.bh) / 2).y }
+        x: { var dep = moved; return pickBackBtn.mapToItem(trackViewRoot, 0, 0).x - side }
+        y: from
+        width: pickBackBtn.width + 2 * side
+        height: { var dep = moved; return deck.mapToItem(trackViewRoot, 0, deck.rowsY).y - from }
+        TouchInput { id: pickBackIn; onReleasedAt: (x, y, inside) => { if (inside) trackViewRoot.enginePicks() } }
+    }
+
     // R443_PLAN_LANE: the next section's card - tap a name = in / out (the
-    // RIG's plan), ENGINE DECIDES, FORGET FOR THIS TRACK. On the page, not in
+    // RIG's plan), ENGINE PICKS, FORGET FOR THIS TRACK. On the page, not in
     // the track card: on a small screen it reaches down over RIG and LOOK.
     Rectangle
     {
@@ -3901,7 +4091,7 @@ Rectangle
         z: 50
         readonly property var nx: trackViewRoot.planCardSec()   // R484_PL_CARD: the next section or a later one
         readonly property real pad: Math.round(16 * trackViewRoot.ks)
-        width: Math.min(trackViewRoot.width - 2 * pad, Math.round(680 * trackViewRoot.ks))
+        width: Math.min(trackViewRoot.width - 2 * pad, Math.round(772 * trackViewRoot.ks))
         // where the next section starts, under the lane (read again when the page moves)
         readonly property real moved: trackViewRoot.width + trackViewRoot.height + waveCard.x + waveCard.y + waveCard.height + waveDeck.ovK + waveDeck.laneY + waveDeck.laneH
         x:
@@ -3960,7 +4150,8 @@ Rectangle
                     height: Math.max(40, Math.round(40 * trackViewRoot.ks))
                     radius: Math.round(6 * trackViewRoot.ks)
                     color: modelData["in"] ? "#22222A" : "#1A1A1E"
-                    Rectangle { visible: modelData["in"] === true; width: Math.round(6 * trackViewRoot.ks); height: parent.height; color: "#E03030" }
+                    readonly property bool his: planCard.nx !== null && trackViewRoot.planIsHis(planCard.nx.mode)   // TRACK_APP_PICKBACK_R705: red = his, grey = the engine's
+                    Rectangle { visible: modelData["in"] === true; width: Math.round(6 * trackViewRoot.ks); height: parent.height; color: parent.his ? "#E03030" : "#6A6A76" }
                     Text
                     {
                         x: Math.round(18 * trackViewRoot.ks)
@@ -3988,7 +4179,7 @@ Rectangle
                         anchors.rightMargin: Math.round(16 * trackViewRoot.ks)
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData["in"] ? qsTr("IN") : qsTr("OUT")
-                        color: modelData["in"] ? "#F05050" : trackViewRoot.cMute
+                        color: modelData["in"] ? (parent.his ? "#F05050" : "#C8C8D0") : trackViewRoot.cMute
                         font.bold: true
                         font.pixelSize: trackViewRoot.fs(13)
                     }
@@ -4003,19 +4194,38 @@ Rectangle
             Row
             {
                 spacing: Math.round(10 * trackViewRoot.ks)
-                Btn
+                // TRACK_APP_PICKBACK_R705: ENGINE PICKS - this section, and all of them. Each has its place whether it
+                // shows or not: the others do not move
+                Item
                 {
-                    objectName: "planEngine"
-                    width: Math.round(230 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
-                    fontPx: trackViewRoot.fs(12)
-                    text: qsTr("ENGINE DECIDES")
-                    enabled: planCard.nx !== null && (planCard.nx.mode === "his" || planCard.nx.mode === "mem" || planCard.nx.mode === "saved")
-                    onTapped: { trackViewRoot.planTouched(); trackViewRoot.planDecides() }   // R484_PL_ENGINE_BTN: the next section's or the later one's
+                    width: Math.round(170 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
+                    Btn
+                    {
+                        objectName: "planEngine"
+                        anchors.fill: parent
+                        fontPx: trackViewRoot.fs(12)
+                        text: qsTr("ENGINE PICKS"); icon: "revert"; autoKind: true
+                        visible: planCard.nx !== null && trackViewRoot.planIsHis(planCard.nx.mode)
+                        onTapped: { trackViewRoot.planTouched(); trackViewRoot.planDecides() }   // R484_PL_ENGINE_BTN: the next section's or the later one's
+                    }
+                }
+                Item
+                {
+                    width: Math.round(208 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
+                    Btn
+                    {
+                        objectName: "planEngineAll"
+                        anchors.fill: parent
+                        fontPx: trackViewRoot.fs(12)
+                        text: qsTr("ENGINE PICKS ALL"); icon: "revert"; autoKind: true
+                        visible: trackViewRoot.planHisOthers > 0
+                        onTapped: { trackViewRoot.planTouched(); trackViewRoot.enginePicksAll() }
+                    }
                 }
                 Btn
                 {
                     objectName: "planForget"
-                    width: Math.round(270 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
+                    width: Math.round(232 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
                     fontPx: trackViewRoot.fs(12)
                     text: qsTr("FORGET FOR THIS TRACK")
                     onTapped: { trackViewRoot.planTouched(); if (trackEngine) trackEngine.planForgetTrack() }
@@ -4023,7 +4233,7 @@ Rectangle
                 Btn
                 {
                     objectName: "planClose"
-                    width: Math.round(120 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
+                    width: Math.round(100 * trackViewRoot.ks); height: Math.max(44, Math.round(44 * trackViewRoot.ks))
                     fontPx: trackViewRoot.fs(12)
                     text: qsTr("CLOSE")
                     onTapped: trackViewRoot.planShut(500)
@@ -4652,37 +4862,68 @@ Rectangle
     // Tobias 10-20/21 ("midi mapping til faders og knapper", mockups 2-5 approved 10-21):
     // LEARN dims the page, outlines every control a controller can drive (their
     // objectNames are the manager's targets) and covers the top bar with the banner -
-    // a tap picks a control, nothing on the page acts. Outside LEARN a mapped control
-    // carries a small MIDI tag, and a fader the controller has not taken over shows
-    // where the controller is. The manager does the rest (track_runtime/midimap.inc.cpp).
+    // a tap picks a control, nothing on the page acts. The manager does the rest
+    // (track_runtime/midimap.inc.cpp). TRACK_APP_MIDIMARK_R705: outside LEARN the marks are
+    // the controls' own (MidiMark / MidiGhost); the layer here is LEARN's alone.
     readonly property bool midiLearnOn: trackManager ? trackManager.midiLearn === true : false
+    // the learned controls, by name: { t, tag, here, at, held ... } - outside LEARN only those whose controller is here now
+    property var midiOf: ({})
+    property string midiSaid: ""
+    function midiRead()
+    {
+        var o = ({}), said = ""
+        if (trackManager && (midiLearnOn || trackManager.midiHere === true))
+        {
+            var maps = trackManager.midiMappings || []
+            for (var i = 0; i < maps.length; i++)
+            {
+                // a copy: an entry of the manager's list itself goes on changing under the page, without a word
+                var m = { t: maps[i].t, tag: maps[i].tag, fader: maps[i].fader === true, here: maps[i].here === true,
+                          held: maps[i].held === true, at: maps[i].at !== undefined ? maps[i].at : -1 }
+                if (!midiLearnOn && !m.here) continue
+                o[m.t] = m
+                // (where a fader stands matters to a ghost and to LEARN - not while it has its control and moves it)
+                said += m.t + "|" + m.tag + "|" + m.here + "|" + m.held + "|" + (midiLearnOn || (m.fader && !m.held) ? m.at : "") + ";"
+            }
+        }
+        if (said === midiSaid) return
+        midiSaid = said
+        midiOf = o
+    }
+    // the screen's own hand (or AUTO) moved a fader the controller had: it has let go - asked for once it has settled
+    function midiMoved(name) { var m = midiOf[name]; if (m !== undefined && m.held === true) midiReadLater.restart() }
+    Timer { id: midiReadLater; interval: 250; onTriggered: trackViewRoot.midiRead() }
+    onMidiLearnOnChanged: { midiRead(); midiScanLater.restart() }
+    Component.onCompleted: midiRead()
+
+    // LEARN: where the learnable controls are - [ { t, x, y, w, h, fader } ]
     property var midiRects: []
+    property string midiPlaced: ""
     function midiScan()
     {
-        if (!trackManager || !midiLayer.wanted) { midiRects = []; return }
-        var targets = trackManager.midiTargets()
-        var maps = trackManager.midiMappings || []
-        var want = ({})
-        for (var i = 0; i < targets.length; i++) want[targets[i].t] = targets[i]
-        var mapped = ({})
-        for (var j = 0; j < maps.length; j++) mapped[maps[j].t] = maps[j]
-        var out = []
-        var walk = function(it)
+        var out = [], placed = ""
+        if (trackManager && midiLearnOn)
         {
-            if (!it || it === midiLayer || it === setupLoader || !it.visible) return
-            var n = it.objectName
-            if (n !== "" && want[n] !== undefined && it.width > 0 && it.height > 0)
+            var targets = trackManager.midiTargets()
+            var want = ({})
+            for (var i = 0; i < targets.length; i++) want[targets[i].t] = targets[i]
+            var walk = function(it)
             {
-                var p = it.mapToItem(midiLayer, 0, 0)
-                var m = mapped[n]
-                out.push({ t: n, x: p.x, y: p.y, w: it.width, h: it.height, fader: want[n].kind === 0,
-                           tag: m ? m.tag : "", mapped: m !== undefined,
-                           at: m && m.fader && !m.taken ? m.at : -1 })
+                if (!it || it === midiLayer || it === setupLoader || !it.visible) return
+                var n = it.objectName
+                if (n !== "" && want[n] !== undefined && it.width > 0 && it.height > 0)
+                {
+                    var p = it.mapToItem(midiLayer, 0, 0)
+                    out.push({ t: n, x: p.x, y: p.y, w: it.width, h: it.height, r: it.radius || Math.round(6 * trackViewRoot.ks), fader: want[n].kind === 0 })
+                    placed += n + "|" + p.x + "|" + p.y + "|" + it.width + "|" + it.height + ";"
+                }
+                var c = it.children
+                for (var k = 0; k < c.length; k++) walk(c[k])
             }
-            var c = it.children
-            for (var k = 0; k < c.length; k++) walk(c[k])
+            walk(trackViewRoot)
         }
-        walk(trackViewRoot)
+        if (placed === midiPlaced) return
+        midiPlaced = placed
         midiRects = out
     }
     function midiPick(x, y)
@@ -4699,13 +4940,13 @@ Rectangle
         else trackManager.midiCancel()
     }
     Timer { id: midiScanLater; interval: 60; onTriggered: trackViewRoot.midiScan() }
-    // the outlines follow the page: its size, the manager's list, SETUP / HELP, and every 3 s while shown
-    Timer { interval: 3000; repeat: true; running: midiLayer.wanted; onTriggered: trackViewRoot.midiScan() }
+    // the outlines follow the page: its size, the manager's list, and every 3 s while shown
+    Timer { interval: 3000; repeat: true; running: trackViewRoot.midiLearnOn; onTriggered: trackViewRoot.midiScan() }
     Connections
     {
         target: trackManager
         ignoreUnknownSignals: true
-        function onMidiChanged() { midiScanLater.restart() }
+        function onMidiChanged() { trackViewRoot.midiRead() }
         // TRACK_APP_MIDIPAGES_R661: a learned page button - HEADS > BARS > LASER, as a tap on it
         function onMidiPage()
         {
@@ -4720,7 +4961,6 @@ Rectangle
         // R486_MI_LEAVE: SETUP or HELP opening ends LEARN
         function onSetupOpenChanged() { if (trackViewRoot.setupOpen && trackViewRoot.midiLearnOn) trackManager.midiLearnStop(); midiScanLater.restart() }
         function onHelpOpenChanged() { if (trackViewRoot.helpOpen && trackViewRoot.midiLearnOn) trackManager.midiLearnStop(); midiScanLater.restart() }
-        function onMidiLearnOnChanged() { midiScanLater.restart() }
         function onPosPageChanged() { midiScanLater.restart() }        // TRACK_APP_FIX_R701: HEADS' marks stood on BARS' tiles for up to 3 s
         function onWidthChanged() { midiScanLater.restart() }
         function onHeightChanged() { midiScanLater.restart() }
@@ -4732,9 +4972,6 @@ Rectangle
         anchors.fill: parent
         z: 950
         readonly property bool learning: trackViewRoot.midiLearnOn
-        readonly property bool tagsOn: !learning && trackManager && (trackManager.midiMappings || []).length > 0
-                                       && !trackViewRoot.setupOpen && !trackViewRoot.helpOpen && !trackViewRoot.planCardOpen
-        readonly property bool wanted: learning || tagsOn
         readonly property var banner: trackManager && trackManager.midiBanner ? trackManager.midiBanner : ({})
         readonly property string sel: trackManager && trackManager.midiLearnTarget ? trackManager.midiLearnTarget : ""
         readonly property var selRect:
@@ -4745,8 +4982,7 @@ Rectangle
         }
         readonly property real dim: !learning ? 0 : (selRect ? 0.6 : 0.35)
         readonly property real bannerH: Math.round(14 * trackViewRoot.ks) + trackViewRoot.topH
-        visible: wanted
-        onWantedChanged: midiScanLater.restart()
+        visible: learning
 
         // LEARN: nothing under it takes a finger or a mouse - a tap picks a control
         TouchInput
@@ -4770,63 +5006,67 @@ Rectangle
                 height: index === 0 ? Math.max(0, s.y - 3) : index === 3 ? Math.max(0, parent.height - s.y - s.h - 3) : s.h + 6
             }
         }
-        // outlines (LEARN) and tags (both)
+        // the waveform's card learns nothing: darker than the controls under it
+        Rectangle
+        {
+            visible: midiLayer.learning && trackViewRoot.midiRects.length > 0
+            y: midiLayer.bannerH; width: parent.width; height: Math.max(0, midiLayer.deckY - y)
+            color: "#000000"; opacity: 0.45
+        }
+        readonly property real deckY: trackViewRoot.midiRects.length > 0 ? deck.mapToItem(midiLayer, 0, 0).y - trackViewRoot.gapB / 2 : 0
+
+        // TRACK_APP_MIDIMARK_R705: a thin line round what can be learned; learned = a full blue line and its knob or pad
+        // on a tag INSIDE the control, where its mark sits outside LEARN (it stood on the neighbour above). Its controller
+        // not here: the tag is hollow. A knob that moves lights the control it has
         Repeater
         {
-            model: trackViewRoot.midiRects
+            model: midiLayer.learning ? trackViewRoot.midiRects : []
             Item
             {
-                objectName: "midiMark:" + modelData.t
+                id: lm
+                objectName: "midiLearnMark:" + modelData.t
+                readonly property var row: trackViewRoot.midiOf[modelData.t]
+                readonly property bool mapped: row !== undefined
                 readonly property bool picked: modelData.t === midiLayer.sel
                 readonly property bool learned: midiLayer.banner.kind === 2 && midiLayer.banner.t === modelData.t
-                readonly property color c: picked ? "#E3B44F" : learned ? "#6ECD82" : "#4FA3E3"
-                readonly property string tagText: midiLayer.learning ? modelData.tag : (modelData.mapped ? "MIDI" : "")
-                visible: midiLayer.learning || modelData.mapped
-                x: modelData.x - 3; y: modelData.y - 3; width: modelData.w + 6; height: modelData.h + 6
-                opacity: midiLayer.learning && midiLayer.sel !== "" && !picked ? 0.35 : 1
+                readonly property bool back: midiLayer.sel !== "" && !picked          // another one is waiting
+                readonly property bool chip: modelData.t.indexOf("hitKind:") === 0
+                readonly property bool side: modelData.t === "allAuto"
+                readonly property bool brief: chip || modelData.t === "dropHit" || modelData.t === "stutter"     // clear of their icon
+                readonly property int at: row !== undefined && row.at !== undefined ? row.at : -1
+                property bool heard: false
+                property bool made: false
+                Component.onCompleted: made = true
+                onAtChanged: if (made && mapped && at >= 0) { heard = true; lmHeard.restart() }
+                Timer { id: lmHeard; interval: 700; onTriggered: lm.heard = false }
+                readonly property color c: picked ? "#E3B44F" : learned ? "#6ECD82" : back ? "#2B5678" : heard && mapped ? "#FFFFFF" : "#4FA3E3"
+                x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
                 Rectangle
                 {
-                    visible: midiLayer.learning
-                    anchors.fill: parent; radius: Math.round(6 * trackViewRoot.ks); color: "transparent"
-                    border.width: picked || learned ? 3 : 1.5; border.color: parent.c
+                    anchors.fill: parent; anchors.margins: lm.picked ? -3 : 0
+                    radius: modelData.r + (lm.picked ? 3 : 0); color: "transparent"
+                    border.width: lm.picked || lm.learned ? 3 : lm.mapped ? 2 : 1
+                    border.color: lm.mapped || lm.picked || lm.learned || lm.back ? lm.c : "#8CC4F0"
+                    opacity: lm.mapped || lm.picked || lm.learned ? 1 : 0.6
                 }
                 Rectangle
                 {
                     objectName: "midiTag:" + modelData.t
-                    readonly property bool quiet: !midiLayer.learning
-                    readonly property bool side: modelData.t === "allAuto"
-                    readonly property bool below: modelData.t.indexOf("hitKind:") === 0
-                    visible: parent.tagText !== ""
-                    x: side ? parent.width + 4 : parent.width - width + 2
-                    y: side ? (parent.height - height) / 2 : below ? parent.height - 2 : -height / 2 - 1
-                    width: tagT.implicitWidth + trackViewRoot.fs(8); height: tagT.implicitHeight + trackViewRoot.fs(2)
+                    readonly property bool hollow: lm.row !== undefined && lm.row.here !== true
+                    visible: lm.mapped
+                    x: lm.side ? lm.width + 5 : lm.chip ? (lm.width - width) / 2 : Math.round(5 * trackViewRoot.ks)
+                    y: lm.side ? (lm.height - height) / 2 : lm.chip ? 2 - height : Math.round(4 * trackViewRoot.ks)
+                    width: tagT.implicitWidth + (lm.chip ? 4 : trackViewRoot.fs(8)); height: Math.round(tagT.font.pixelSize * 1.35)
                     radius: 3
-                    color: quiet ? "#14324F" : parent.c
-                    border.width: quiet ? 1 : 0; border.color: "#4FA3E3"
+                    color: hollow ? "#0C1620" : lm.c
+                    border.width: hollow ? 1 : 0; border.color: lm.c
                     Text
                     {
                         id: tagT
                         anchors.centerIn: parent
-                        text: parent.parent.tagText
-                        color: parent.quiet ? "#8CC4F0" : "#0A1622"
-                        font.bold: true; font.pixelSize: trackViewRoot.fs(9); font.letterSpacing: 0.5
-                    }
-                }
-                // a fader the controller has not taken over: where the controller is
-                Item
-                {
-                    objectName: "midiGhost:" + modelData.t
-                    visible: !midiLayer.learning && modelData.fader && modelData.at >= 0
-                    readonly property real gx: 3 + 3 + (modelData.w - 6) * modelData.at / 100
-                    x: gx; y: 3; width: 1; height: modelData.h
-                    Rectangle { x: -1; width: 3; height: parent.height; color: "#4FA3E3" }
-                    Rectangle
-                    {
-                        readonly property bool after: parent.gx < width + 12
-                        x: after ? 6 : -width - 6; y: (parent.height - height) / 2
-                        width: gT.implicitWidth + trackViewRoot.fs(10); height: gT.implicitHeight + trackViewRoot.fs(4); radius: 3
-                        color: "#4FA3E3"
-                        Text { id: gT; anchors.centerIn: parent; text: "MIDI " + modelData.at + " %"; color: "#0A1622"; font.bold: true; font.pixelSize: trackViewRoot.fs(10) }
+                        text: !lm.mapped ? "" : lm.brief ? lm.row.tag.replace("NOTE ", "N").replace(" ", "") : lm.row.tag
+                        color: parent.hollow ? Qt.lighter(lm.c, 1.2) : lm.back ? "#9DBAD6" : "#0A1622"
+                        font.bold: true; font.pixelSize: lm.chip ? Math.max(8, Math.round(11 * trackViewRoot.ks)) : trackViewRoot.fs(12)
                     }
                 }
             }
