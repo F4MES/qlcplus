@@ -176,6 +176,8 @@ class TrackManager : public QObject
     Q_PROPERTY(QVariantList midiMappings READ midiMappings NOTIFY midiChanged)
     Q_PROPERTY(QString midiListen READ midiListen NOTIFY midiChanged)
     Q_PROPERTY(bool midiOk READ midiOk NOTIFY midiChanged)   // TRACK_APP_FIX_R590 (#15): a controller is patched and open
+    // TRACK_APP_MIDIMARK_R705: a controller he has learned is here now - the page's MIDI marks show only then
+    Q_PROPERTY(bool midiHere READ midiHere NOTIFY midiChanged)
     Q_PROPERTY(QString midiLast READ midiLast NOTIFY midiChanged)
     Q_PROPERTY(bool midiCanUndo READ midiCanUndo NOTIFY midiChanged)
 
@@ -340,6 +342,7 @@ public:
     QVariantList midiMappings() const;
     QString midiListen() const;
     bool midiOk() const { return m_r590MidiOk; }
+    bool midiHere() const;               // TRACK_APP_MIDIMARK_R705
     QString midiLast() const;
     bool midiCanUndo() const;
     /** the controls a controller can drive: { t (the page's objectName), name, kind 0 fader / 1 button / 2 held } */
@@ -728,9 +731,19 @@ private:
         int boGen = 0;                   // TRACK_APP_PAD_R561: BLACKOUT's let-go count when the pad armed it
         qint64 pressMs = 0;
         QString warn;                    // a VC widget on the same channel
+        bool heard = false;              // TRACK_APP_MIDIMARK_R705: it spoke since its controller came
     };
     QList<MidiMap> m_midiMaps;
     QList<MidiMap> m_midiUndo;
+    // TRACK_APP_MIDIMARK_R705: is the controller a control was learned on here now (by map, as it was last told to the
+    // page), and the QLC+ universes something was heard from (a network input is there once it has spoken)
+    QByteArray m_r705Here;
+    QSet<quint32> m_r705Heard;
+    bool r705MapHere(const MidiMap &m) const;
+    bool r705Look();
+    bool r705NoController() const;
+    void r705WaitBanner(int kind);
+    void r705Banner();
     bool m_midiInit = false;
     QTimer m_midiPatchTimer;             // TRACK_APP_MIDI_R571: no live MIDI input - look for the controller
     void midiAutoPatch();                // TRACK_APP_MIDI_R571

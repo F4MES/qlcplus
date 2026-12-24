@@ -463,6 +463,11 @@ class TrackEngine : public QObject
     /** R432_NEXT_SECTION: the section the plan (dropSet) is for */
     Q_PROPERTY(QString planSection READ planSection NOTIFY dropSetChanged)
     Q_PROPERTY(bool planRemembered READ planRemembered NOTIFY dropSetChanged)   // R439_TRACK_MEMORY
+    /** TRACK_APP_PICKBACK_R705: whose the next section's lamps are - "" no next section, "engine", "his" (tapped),
+     *  "mem" (his from last time), "saved" (a saved look is queued there) */
+    Q_PROPERTY(QString planBy READ planBy NOTIFY dropSetChanged)
+    /** ... and the kind of the section running on his set now ("" = the engine's) */
+    Q_PROPERTY(QString sectionHis READ sectionHis NOTIFY dropSetChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -1032,6 +1037,8 @@ public:
     Q_INVOKABLE QVariantList planRowsAt(int boundary, const QString &section);
     Q_INVOKABLE void togglePlanAt(int boundary, const QString &section, const QString &key);
     Q_INVOKABLE void planEngineDecidesAt(int boundary, const QString &section);
+    /** TRACK_APP_PICKBACK_R705: ENGINE PICKS for the section that runs on his set now */
+    Q_INVOKABLE void sectionEngineDecides();
     /* ---- R440_SEND (track_runtime/sendclaude.inc.cpp) ---- */
     Q_INVOKABLE QVariantList sendItems();
     Q_INVOKABLE bool sendMake(const QStringList &ids);
@@ -3073,6 +3080,21 @@ public:
     int dropMode() const { return m_dropMode; }
     QString planSection() const { return m_planSection; }   // R432_NEXT_SECTION
     bool planRemembered() const { return m_planRemembered; }   // R439_TRACK_MEMORY
+    // TRACK_APP_PICKBACK_R705 (Tobias 12-24: "det ikke muligt at resette sine valg tilbage til motoren")
+    QString planBy() const;
+    QString sectionHis() const { return m_forceOn ? m_forceSection : QString(); }
+    QStringList m_r705Plan;              // the engine's own plan under his first tap: ENGINE PICKS puts that one back
+    int m_r705FormFor = -1;              // the drop its form was decided for ...
+    int m_r705FormFree = 0;              // ... and the form it has when no pick of his is in the way
+    int m_r705LitFor = -1;               // the boundary his running set was remembered under (R439), -1 not lit yet
+    QMap<QString, QPair<qreal, qreal> > m_r705Taste;   // what it taught (R433): "section/group" -> before (-1 none), after
+    bool m_r705Again = false;            // a DJ loop put his lit section back before its flag (R438): the plan is that one again
+    void r705Unlit(const QString &section);    // what his set left behind when it lit goes: R439's memory, R433's learning
+    bool dropFormHis(int at) const;      // his own picks at this drop (or a set of his that runs): dropFormBlocked()'s, r705FormBack()'s
+    void r705Forget(int boundary, const QString &section, qreal fader);    // R439's memory of one section of this track
+    void r705GiveBack(int boundary, const QString &section);               // R484: the engine's, and no memory comes back
+    void r705FormBack();
+    bool r705PickNow(int beat) const;    // TRACK_APP_PICKWAIT_R705: the pick that waits is for the section that begins now
     Q_INVOKABLE void forgetTrackMemory(const QString &title);  // R439_TRACK_MEMORY: empty = all
     Q_INVOKABLE int trackMemoryCount(const QString &title);    // R439_TRACK_MEMORY: picks kept for a title
     QString m_planSection;               // the next section the plan is for

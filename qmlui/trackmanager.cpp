@@ -2751,6 +2751,11 @@ void TrackManager::midiInit()
     connect(&m_midiTimer, &QTimer::timeout, this, &TrackManager::midiTick);
     m_midiPatchTimer.setInterval(5000);  // TRACK_APP_MIDI_R571: the controller, also plugged in later
     connect(&m_midiPatchTimer, &QTimer::timeout, this, &TrackManager::midiAutoPatch);
+    // TRACK_APP_MIDIMARK_R705: ... and whether the learned controllers are here, however the change came
+    connect(&m_midiPatchTimer, &QTimer::timeout, this, [this]() {
+        if (r705Look())
+            emit midiChanged();
+    });
     m_midiPatchTimer.start();
     // R486_MI_QUEUED: the universe's thread and the MIDI plugin's emit this - the work
     // is done here, on the GUI thread, after the event loop has it
@@ -3007,7 +3012,9 @@ static QString r594MidiBase(QString name)
     // TRACK_APP_FIX_R594: Windows names a controller on another USB port (or a second of its kind) "2- MIDI Mix" -
     // the same controller. The number in front, the case and the spaces round it are not part of who it is
     static const QRegularExpression front(QStringLiteral("^\\s*\\d+\\s*-\\s*"));
-    return name.remove(front).trimmed().toLower();
+    // TRACK_APP_MIDIMARK_R705: a controller with more than one port has the number inside: "MIDIIN2 (2- Launchkey)"
+    static const QRegularExpression inner(QStringLiteral("\\(\\s*\\d+\\s*-\\s*"));
+    return name.remove(front).replace(inner, QStringLiteral("(")).trimmed().toLower();
 }
 
 int TrackManager::midiFind(quint32 universe, quint32 channel)
@@ -3100,6 +3107,15 @@ void TrackManager::midiInput(quint32 universe, quint32 channel, uchar value, con
     m_midiLastMs = now;
     const int raw = int(value);
     const int idx = midiFind(universe, channel);
+    // TRACK_APP_MIDIMARK_R705: what speaks is here - and where this control's fader stands is known from now on
+    const bool firstWord = (r623Own(universe) == false && m_r705Heard.contains(universe) == false)
+                        || (idx >= 0 && m_midiMaps.at(idx).heard == false);
+    if (r623Own(universe) == false)
+        m_r705Heard.insert(universe);
+    if (idx >= 0)
+        m_midiMaps[idx].heard = true;
+    if (firstWord && r705Look())
+        m_midiDirty = true;
     m_midiLast = QStringLiteral("Last heard: ") + midiSource(universe, channel, false)
                + QStringLiteral(" = %1 %").arg(qRound(raw * 100.0 / 255.0));
     if (idx >= 0)
@@ -3428,6 +3444,17 @@ void TrackManager::midiSetBanner(int kind, const QString &text, const QString &s
 
 void TrackManager::midiIdleBanner()
 {
+    if (r705NoController())
+    {
+        // TRACK_APP_MIDIMARK_R705: LEARN without a controller asked him to move one - it says what is missing instead,
+        // and turns into the line below by itself when the controller comes (r705Banner)
+        const QString none = QStringLiteral("No MIDI controller") + midiDot();
+        const bool busy = m_midiListen.startsWith(QLatin1String("Could not open"));      // it is there: another program has it
+        midiSetBanner(0, busy ? QStringLiteral("No MIDI controller to learn from")
+                              : QStringLiteral("No MIDI controller to learn from - plug it in, it is found by itself"),
+                      m_midiListen.startsWith(none) ? m_midiListen.mid(none.size()) : m_midiListen, QString());
+        return;
+    }
     midiSetBanner(0, QStringLiteral("Tap a control, then move a fader or press a button on your controller"),
                   m_midiListen.isEmpty()
                   ? QStringLiteral("No MIDI input patched in QLC+ - patch your controller under Inputs/Outputs")
@@ -3480,10 +3507,21 @@ void TrackManager::midiSelect(const QString &target)
         return;
     m_midiTarget = target;
     m_midiLearnMs = QDateTime::currentMSecsSinceEpoch();
-    midiSetBanner(1, midiName(target) + QStringLiteral(" - waiting for MIDI") + QChar(0x2026),
-                  kind == MidiFader ? QStringLiteral("Move a fader or a knob on your controller. A button cannot drive a fader.")
-                                    : QStringLiteral("Press a button or a pad on your controller."), target);
+    r705WaitBanner(kind);
     emit midiChanged();
+}
+
+bool TrackManager::r705NoController() const
+{
+    return trackAppObject() != nullptr && m_r590MidiOk == false && m_midiListen.isEmpty() == false;
+}
+
+void TrackManager::r705WaitBanner(int kind)
+{
+    midiSetBanner(1, midiName(m_midiTarget) + QStringLiteral(" - waiting for MIDI") + QChar(0x2026),
+                  r705NoController() ? m_midiListen     // TRACK_APP_MIDIMARK_R705: there is none to move
+                  : kind == MidiFader ? QStringLiteral("Move a fader or a knob on your controller. A button cannot drive a fader.")
+                                      : QStringLiteral("Press a button or a pad on your controller."), m_midiTarget);
 }
 
 void TrackManager::midiCancel()
@@ -3575,9 +3613,11 @@ void TrackManager::midiLearnHeard(quint32 universe, quint32 channel, int raw)
     m.kind = kind;
     m.lastRaw = raw;
     m.anchorRaw = raw;
+    m.heard = true;                      // TRACK_APP_MIDIMARK_R705
     m_midiMaps.append(m);
     midiSave();
     midiScanVc();
+    r705Look();
     m_midiCanUndo = true;
     m_midiTarget.clear();
     m_midiLearnMs = QDateTime::currentMSecsSinceEpoch();
@@ -4023,6 +4063,8 @@ void TrackManager::midiRefresh()
         m_midiListen = m_r623Started ? m_r623Listen : QStringLiteral("Looking for a MIDI controller ...");
         m_r590MidiOk = m_r623Ok;
         midiScanVc();
+        r705Look();                      // TRACK_APP_MIDIMARK_R705
+        r705Banner();
         emit midiChanged();
         return;
     }
@@ -4079,7 +4121,86 @@ void TrackManager::midiRefresh()
                      : m_midiListen + midiDot() + seen;
     }
     midiScanVc();
+    r705Look();                          // TRACK_APP_MIDIMARK_R705
+    r705Banner();
     emit midiChanged();
+}
+
+/* TRACK_APP_MIDIMARK_R705 (Tobias 12-24: the MIDI marks "maybe hidden until there actually is a MIDI controller"): is
+ * the controller this control was learned on here NOW - not "is it learned", not "is a line of text there". Asked of
+ * what hears it: the port is in Windows' list and TRACK has it open (looked at every 2 s, on its own thread; pulled out
+ * = not in the list, another program has it = not open), and it is the controller he learned by name ("2- MIDI Mix" on
+ * another USB port is the same one). A loopback or a network input is a controller only once it has spoken */
+bool TrackManager::r705MapHere(const MidiMap &m) const
+{
+    if (r623Active() && r623Own(m.universe))
+    {
+        const int k = int(m.universe) - 1000;
+        if (k >= m_r623States.count() || k >= m_r623Heard.count() || m_r623States.at(k) != 1)
+            return false;
+        if (m.device.isEmpty() == false && r594MidiBase(m.device) != m_r623Bases.at(k))
+            return false;                // another controller stands there now
+        return m_r623Heard.at(k) || r623::isVirtual(m_r623Names.at(k).toStdWString()) == false;
+    }
+    if (m_doc == nullptr || m_doc->inputOutputMap() == nullptr)
+        return false;
+    // QLC+'s own inputs: patched on its universe - or on another one since, by the same name (midiFind moves the map
+    // there with the first message)
+    InputOutputMap *io = m_doc->inputOutputMap();
+    for (quint32 u = 0; u < io->universesCount(); u++)
+    {
+        InputPatch *ip = io->inputPatch(u);
+        if (ip == nullptr || ip->plugin() == nullptr || ip->input() >= quint32(ip->plugin()->inputs().count()))
+            continue;                    // nothing patched, or a patch on a device that is not there
+        if (m.device.isEmpty() ? u != m.universe : r594MidiBase(ip->inputName()) != r594MidiBase(m.device))
+            continue;
+        const bool midi = ip->pluginName() == QLatin1String("MIDI");
+        if (midi && trackAppObject() != nullptr && int(u) == m_midiOwnU && m_midiOpenState == 0)
+            continue;                    // there, but another program has it
+        const bool real = midi ? r623::isVirtual(ip->inputName().toStdWString()) == false
+                               : ip->pluginName() == QLatin1String("HID");
+        if (real || m_r705Heard.contains(u))
+            return true;
+    }
+    return false;
+}
+
+bool TrackManager::r705Look()
+{
+    // true = another answer than the page was last given. A controller that left: where its faders stand is not known
+    // any more (they can be moved while it is unplugged) - no ghost until it is heard again
+    QByteArray now;
+    for (MidiMap &m : m_midiMaps)
+    {
+        const bool here = r705MapHere(m);
+        now.append(here ? '1' : '0');
+        if (here == false)
+            m.heard = false;
+    }
+    if (now == m_r705Here)
+        return false;
+    m_r705Here = now;
+    return true;
+}
+
+bool TrackManager::midiHere() const
+{
+    for (const MidiMap &m : m_midiMaps)
+        if (r705MapHere(m))
+            return true;
+    return false;
+}
+
+void TrackManager::r705Banner()
+{
+    // LEARN's line follows the controller: it says when there is none to move, and asks again when it is back
+    if (m_midiLearn == false)
+        return;
+    const int kind = m_midiBanner.value(QStringLiteral("kind")).toInt();
+    if (kind == 0 && m_midiTarget.isEmpty())
+        midiIdleBanner();
+    else if (kind == 1 && m_midiTarget.isEmpty() == false)
+        r705WaitBanner(midiKind(m_midiTarget));
 }
 
 void TrackManager::midiScanVc()
@@ -4167,8 +4288,13 @@ QVariantList TrackManager::midiMappings() const
                                        : m.kind == MidiHold ? QStringLiteral("HOLD") : QStringLiteral("BUTTON"));
         row.insert(QStringLiteral("fader"), m.kind == MidiFader);
         row.insert(QStringLiteral("taken"), m.taken);
-        const int at = m.lastRaw >= 0 ? qRound(m.lastRaw * 100.0 / 255.0) : -1;
+        // TRACK_APP_MIDIMARK_R705: "here" - its controller is connected; "at" - where that stands, known only once it
+        // was heard since it came; "held" - the fader has the control now (not: had it when it last moved)
+        const bool here = r705MapHere(m);
+        row.insert(QStringLiteral("here"), here);
+        const int at = m.lastRaw >= 0 && here && m.heard ? qRound(m.lastRaw * 100.0 / 255.0) : -1;
         row.insert(QStringLiteral("at"), at);
+        row.insert(QStringLiteral("held"), m.kind == MidiFader && m.taken && qAbs(midiCurrent(m.target) - m.lastSet) <= 0.011);
         QString state;
         bool warn = false;
         if (m.kind == MidiFader)
@@ -4559,6 +4685,7 @@ QString TrackManager::remoteState()
         o.insert(QStringLiteral("dropMode"), e->property("dropMode").toInt());
         o.insert(QStringLiteral("dropSet"), QJsonArray::fromStringList(e->property("dropSet").toStringList()));
         o.insert(QStringLiteral("plan"), e->property("planSection").toString());
+        o.insert(QStringLiteral("planBy"), e->property("planBy").toString());   // TRACK_APP_PICKBACK_R705: his or the engine's
         o.insert(QStringLiteral("gflash"), QJsonArray::fromStringList(e->flashGroups()));
         // the groups' list is a walk over the show's functions - every 2 s is plenty
         // (a toggle or a trim from the phone refreshes it at once, below)
@@ -7788,6 +7915,8 @@ void CALLBACK midiProc(HMIDIIN, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PT
     wakeShow();
 }
 
+void publish();
+
 bool look(bool force)
 {
     Api &a = api();
@@ -7824,6 +7953,13 @@ bool look(bool force)
         g_devs[size_t(at)].present = true;
         g_devs[size_t(at)].id = UINT(i);
     }
+    // TRACK_APP_MIDIMARK_R705: a controller that was open and is gone from Windows' list is told BEFORE its handle is
+    // closed - a close on a pulled device can hang, and the show took it for connected (its marks, a pad it held)
+    bool gone = false;
+    for (const Dev &d : g_devs)
+        gone = gone || (d.handle != nullptr && d.present == false);
+    if (gone)
+        publish();
     bool anyReal = false;
     for (const Dev &d : g_devs)
         anyReal = anyReal || (d.present && isVirtual(d.name) == false);

@@ -7482,6 +7482,34 @@ QStringList TrackEngine::recallPick(int boundary, const QString &section, qreal 
     return out;
 }
 
+void TrackEngine::r705Forget(int boundary, const QString &section, qreal fader)
+{
+    // TRACK_APP_PICKBACK_R705: the pick recallPick() would bring back here (fader < 0: the one kept for this place
+    // whatever the slider was) is gone - the rest of the track's memory stays
+    if (m_testTrack || m_trackTitle.isEmpty() || boundary < 0 || section.isEmpty())
+        return;
+    loadTrackMemory();
+    QVariantMap t = m_trackMem.value(m_trackTitle).toMap();
+    bool gone = false;
+    foreach (const QString &k, t.keys())
+    {
+        bool ok = false;
+        const int b = k.toInt(&ok);
+        const QString v = t.value(k).toString();
+        if (ok && qAbs(b - boundary) <= 8 && v.section(QLatin1Char('|'), 0, 0) == section
+            && (fader < 0.0 || qAbs(v.section(QLatin1Char('|'), 1, 1).toDouble() - fader) <= 0.25))
+            gone = t.remove(k) > 0 || gone;
+    }
+    if (gone == false)
+        return;
+    if (t.count() > (t.contains(QStringLiteral("_t")) ? 1 : 0))
+        m_trackMem.insert(m_trackTitle, t);
+    else
+        m_trackMem.remove(m_trackTitle);
+    QSettings().setValue(QStringLiteral("trackengine/track-memory"), m_trackMem);
+    logSignal(QStringLiteral("sig:track-memory-back:") + section + QLatin1Char('@') + QString::number(boundary));
+}
+
 void TrackEngine::forgetTrackMemory(const QString &title)
 {
     colourMemForget(title);              // R470_COLOUR_MEMORY: the colours go with the picks
@@ -10023,6 +10051,8 @@ void TrackEngine::toggleDropGroup(QString key)
     // From the first tap the set is his until the drop is over.
     if (m_dropMode == 0 || m_groups.contains(key) == false || m_groupOff.contains(key))
         return;
+    if (m_dropTouched == false)
+        m_r705Plan = m_dropSet;          // TRACK_APP_PICKBACK_R705: the engine's own (under a saved look too)
     // SAVED_PLAN_HAND: change the set actually shown, before releasing its recipe.
     m_dropSet = dropSet();
     savedCancelAt(m_dropPlanFor);
@@ -16314,7 +16344,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         dropVariety(priority, effects, base, strobeLead);
     // R483_NEXT_CAST: not a cast NEXT threw away twice in this section - not under HOLD or
     // CALM, not in his own set (RIG / PLAN) or a drop he picked
-    if (hold == false && isCalm == false && m_forceOn == false && m_dropTouched == false
+    if (hold == false && isCalm == false && m_forceOn == false && r705PickNow(beat) == false      // TRACK_APP_PICKWAIT_R705
         && nextVariety(priority, effects, base, strobeLead)
         && forceNext && m_nextSkipped.contains(QStringLiteral("cast")) == false)
         m_nextSkipped << QStringLiteral("cast");
@@ -16659,6 +16689,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         const int oldBoundary = m_dropPlanFor; // SAVED_PLAN_NOTIFY: dropSet() also reads the target flag
         const QStringList oldSet = m_dropSet;
         const QString oldSection = m_planSection;
+        // TRACK_APP_PICKBACK_R705: the page says whose this section and the next one are
+        const int r705Was = (m_forceOn ? 1 : 0) + (m_dropTouched ? 2 : 0) + (m_planRemembered ? 4 : 0);
         // a jump back - but not a DJ loop (m_loopPasses, set above this beat):
         // a loop keeps the plan and his section (R434_LOOP_KEEPS); a new
         // track resets them in trackLoaded (R434_TRACK_RESET)
@@ -16675,6 +16707,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_planOriginal.clear();              // R433_SECTION_TASTE
             m_forceFrom = -1;                    // R438_LOOP_ACROSS
             m_planRemembered = false;            // R439_TRACK_MEMORY
+            m_r705Again = false;                 // TRACK_APP_PICKBACK_R705
         }
         // R438_LOOP_ACROSS: a DJ loop back over the start of his section - his set
         // is the plan for that boundary again (and taught nothing a second time);
@@ -16689,6 +16722,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_forceOn = false;
             m_dropSet = m_forceSet;
             m_planOriginal = m_forceSet;
+            m_r705Plan.clear();                  // TRACK_APP_PICKBACK_R705
+            m_r705Again = true;                  // ... what it left behind when it lit is still there to take back
             m_dropTouched = true;
             m_dropMode = 1;
             m_planSection = m_forceSection;
@@ -16733,6 +16768,16 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // beat it lights (below: the crossing itself, unheld); a section held through, never
             m_pickOwedFor = m_forceOn ? m_dropPlanFor : -1;
             m_pickOwedPlan = m_forceOn ? m_planOriginal : QStringList();
+            // TRACK_APP_PICKBACK_R705: a section he gave back to the engine runs on the engine's - what ran is what the
+            // track remembers (R479): last time's pick does not come back the next time either
+            if (m_r705Again == false)            // the same section once more, a DJ's loop: as it was the first time
+            {
+                m_r705LitFor = -1;
+                m_r705Taste.clear();
+            }
+            m_r705Again = false;
+            if (m_dropTouched == false && planAheadAt(m_dropPlanFor, m_planSection, nullptr) == 2)
+                r705Forget(m_dropPlanFor, m_planSection, fader);
             if (m_forceOn && (hold || isCalm))
                 logSignal(QStringLiteral("sig:section-pick-held:") + m_planSection);
             m_planRemembered = false;
@@ -16751,9 +16796,28 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             {
                 rememberPick(m_pickOwedFor, m_forceSection, m_forceSet, fader);   // R439_TRACK_MEMORY
                 planAheadLit(m_pickOwedFor, m_forceSection);   // R484_PL_LIT: ran - a replay is the memory's
+                m_r705LitFor = m_pickOwedFor;    // TRACK_APP_PICKBACK_R705
                 // R433_SECTION_TASTE: the verdicts' switch (SETUP) is the learning's too
                 if (m_ratingOn)
+                {
+                    QMap<QString, qreal> was;    // TRACK_APP_PICKBACK_R705: ENGINE PICKS during the section unlearns it
+                    foreach (const QString &key, m_forceSet + m_pickOwedPlan)
+                    {
+                        const QString k = m_forceSection + QLatin1Char('/') + key;
+                        sectionTaste(m_forceSection, key);   // loaded
+                        was.insert(k, m_sectionTaste.value(k, -1.0));
+                    }
                     learnSection(m_forceSection, m_pickOwedPlan, m_forceSet);
+                    for (auto it = was.constBegin(); it != was.constEnd(); ++it)
+                    {
+                        const qreal now = m_sectionTaste.value(it.key(), -1.0);
+                        if (now == it.value())
+                            continue;            // nothing learned here (now)
+                        // (lit again in a DJ's loop, another set by now: "before" is before the first time)
+                        const bool first = m_r705Taste.contains(it.key()) == false || m_r705Taste.value(it.key()).second != it.value();
+                        m_r705Taste.insert(it.key(), qMakePair(first ? it.value() : m_r705Taste.value(it.key()).first, now));
+                    }
+                }
                 m_pickOwedFor = -1;
                 m_pickOwedPlan.clear();
             }
@@ -16832,6 +16896,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 logSignal(QStringLiteral("sig:section-pick-lost:") + m_planSection);
                 m_dropTouched = false;
                 m_planRemembered = false;
+                m_r705Again = false;             // TRACK_APP_PICKBACK_R705
                 m_planOriginal.clear();
                 m_dropPlanFor = -1;
             }
@@ -16861,6 +16926,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     m_planOriginal = planCast(nextState, fader);   // R433_SECTION_TASTE: the engine's plan
                 }
                 m_dropSet = ahead;
+                m_r705Plan.clear();              // TRACK_APP_PICKBACK_R705
                 m_dropTouched = true;
                 m_planRemembered = false;
                 m_dropPlanFader = fader;
@@ -16872,6 +16938,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             else if (mem.isEmpty() == false)
             {
                 m_dropSet = mem;
+                m_r705Plan.clear();              // TRACK_APP_PICKBACK_R705
                 m_planOriginal = mem;
                 m_dropTouched = true;
                 m_planRemembered = true;
@@ -16896,7 +16963,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_dropPlanBeat = beat;
         m_planFaderNow = fader;              // R443_PLAN_LANE: the guesses are sized at the slider now
         dropFormPlan();                  // R488_DX_PLAN: RIG shows the drop as its form lands it
-        if (m_dropMode != oldMode || m_dropSet != oldSet || m_planSection != oldSection || m_dropPlanFor != oldBoundary)
+        if (m_dropMode != oldMode || m_dropSet != oldSet || m_planSection != oldSection || m_dropPlanFor != oldBoundary
+            || r705Was != (m_forceOn ? 1 : 0) + (m_dropTouched ? 2 : 0) + (m_planRemembered ? 4 : 0))   // TRACK_APP_PICKBACK_R705
             emit dropSetChanged();
     }
 
@@ -17475,7 +17543,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // by draw, never consecutive sections, and only with bars + heads already lit.
     const bool dialogueAllowed = m_fullAuto && !hold && !isCalm && !still && !m_mixing
                               && m_formNow == 0   // R488_DX_NO_DIALOGUE: a drop form is the picture
-                              && !m_forceOn && !m_dropTouched && !forceNext
+                              && !m_forceOn && !r705PickNow(beat) && !forceNext      // TRACK_APP_PICKWAIT_R705
                               && !isBuild && !isBreak && fader >= 0.50 && m_hitAmokFrom < 0;
     if (sectionChanged)
     {
@@ -28656,7 +28724,9 @@ void TrackEngine::trackLoaded(const QString &title, const QString &key)
     {
         decaySectionTaste();             // R435_TASTE_DECAY: the night's first new track
         decayColourTaste();              // TRACK_APP_COLTASTE_R578: and the colour taste
-        const bool had = m_dropMode != 0 || m_dropSet.isEmpty() == false || m_planSection.isEmpty() == false;
+        const bool had = m_dropMode != 0 || m_dropSet.isEmpty() == false || m_planSection.isEmpty() == false
+                      || m_forceOn;      // TRACK_APP_PICKBACK_R705
+        m_r705Again = false;
         m_dropMode = 0;
         m_dropTouched = false;
         m_dropSet.clear();
@@ -33714,6 +33784,26 @@ QVariantList TrackEngine::planRowsOf(const QStringList &set) const
     return out;
 }
 
+QString TrackEngine::planBy() const
+{
+    // TRACK_APP_PICKBACK_R705: whose the next section's lamps are
+    if (m_dropMode == 0)
+        return QString();
+    if (savedPlanKey(m_dropPlanFor, m_planSection) > 0)
+        return QStringLiteral("saved");
+    return m_planRemembered ? QStringLiteral("mem") : (m_dropTouched ? QStringLiteral("his") : QStringLiteral("engine"));
+}
+
+void TrackEngine::r705GiveBack(int boundary, const QString &section)
+{
+    // TRACK_APP_PICKBACK_R705: R484's "the engine's" for this place - last time's pick does not come back for it (a DJ
+    // jump back before the section plans it again), and when the engine has run it, it is out of the memory (tick())
+    if (boundary <= 0 || section.isEmpty())
+        return;
+    const int k = planAheadKey(boundary, section);
+    m_planAhead.insert(k >= 0 ? k : boundary, section + QStringLiteral("|*"));
+}
+
 void TrackEngine::planEngineDecides()
 {
     // ENGINE DECIDES: the next section is the engine's again
@@ -33721,15 +33811,82 @@ void TrackEngine::planEngineDecides()
         && savedPlanKey(m_dropPlanFor, m_planSection) < 0))
         return;
     savedCancelAt(m_dropPlanFor);
+    // TRACK_APP_PICKBACK_R705: as if he had never tapped. The engine's own plan was under his first tap: that very one,
+    // sized at the slider it was drawn at, so the bar line draws it again where it would have. His from last time or
+    // made ahead: the draw this boundary would have had. A queued look alone: the plan is still there, untouched
+    if (m_dropTouched)
+    {
+        bool own = m_r705Plan.isEmpty() == false;
+        foreach (const QString &key, m_r705Plan)
+            own = own && m_groups.contains(key) && m_groupOff.contains(key) == false;
+        if (own)
+            m_dropSet = m_r705Plan;
+        else
+        {
+            m_dropPlanSeed = 432u + 2654435761u * quint32(++m_dropPlanCount);
+            m_dropSet = planCast(m_planSection, m_planFaderNow);
+            m_dropPlanFader = m_planFaderNow;
+        }
+    }
+    m_r705Plan.clear();
     m_dropTouched = false;
     m_planRemembered = false;
     m_planOriginal.clear();
-    m_dropSet = planCast(m_planSection, m_planFaderNow);
-    m_dropPlanFader = m_planFaderNow;
-    planAheadFollow();                   // R484_PL_DECIDES: a pick made ahead is the engine's too
+    if (m_r705Again)                     // it has been lit already, a DJ's loop went back before it
+        r705Unlit(m_planSection);
+    m_r705Again = false;
+    r705GiveBack(m_dropPlanFor, m_planSection);
+    r705FormBack();
     logSignal(QStringLiteral("sig:plan-engine:") + m_planSection + QStringLiteral(":")
               + m_dropSet.join(QLatin1Char('+')));
     emit dropSetChanged();
+}
+
+void TrackEngine::sectionEngineDecides()
+{
+    // TRACK_APP_PICKBACK_R705: ENGINE PICKS while his set runs - from the next beat the section is the engine's (as a
+    // SECTION press ends it, R472_PICK_PRESS), and what the pick left behind when it lit goes with it: the track does
+    // not remember it (R439) and the engine unlearns what it taught (R433)
+    if (m_forceOn == false)
+        return;
+    if (m_r705LitFor > 0 || m_pickOwedFor > 0)
+        r705GiveBack(m_r705LitFor > 0 ? m_r705LitFor : m_pickOwedFor, m_forceSection);
+    r705Unlit(m_forceSection);
+    logSignal(QStringLiteral("sig:section-pick-back:") + m_forceSection);
+    m_pickOwedFor = -1;
+    m_pickOwedPlan.clear();
+    m_forceOn = false;
+    m_forceSet.clear();
+    m_forceFrom = -1;
+    r705FormBack();                      // the drop after it: its form was "classic" while his set ran
+    emit dropSetChanged();
+    emit planLaneChanged();
+}
+
+void TrackEngine::r705Unlit(const QString &section)
+{
+    // TRACK_APP_PICKBACK_R705: his set was lit and is given back - the track does not remember it, the engine unlearns it
+    if (m_r705LitFor > 0)
+        r705Forget(m_r705LitFor, section, -1.0);
+    m_r705LitFor = -1;
+    if (m_r705Taste.isEmpty() == false)
+    {
+        for (auto it = m_r705Taste.constBegin(); it != m_r705Taste.constEnd(); ++it)
+        {
+            if (m_sectionTaste.value(it.key(), -1.0) != it.value().second)
+                continue;                        // changed since (SETUP): his
+            if (it.value().first < 0.0)
+                m_sectionTaste.remove(it.key());
+            else
+                m_sectionTaste.insert(it.key(), it.value().first);
+        }
+        m_r705Taste.clear();
+        QVariantMap out;
+        for (auto it = m_sectionTaste.constBegin(); it != m_sectionTaste.constEnd(); ++it)
+            out.insert(it.key(), QString::number(it.value(), 'f', 3).toDouble());
+        QSettings().setValue(QStringLiteral("trackengine/section-taste"), out);
+        emit tasteChanged();
+    }
 }
 
 void TrackEngine::planForgetTrack()
@@ -33874,6 +34031,7 @@ void TrackEngine::planEngineDecidesAt(int boundary, const QString &section)
         return;
     }
     savedCancelAt(boundary);
+    r705FormBack();                      // TRACK_APP_PICKBACK_R705
     // the engine's - and last time's pick does not come back for it on this play
     const int old = planAheadKey(boundary, section);
     if (old >= 0)
@@ -35278,7 +35436,13 @@ bool TrackEngine::dropFormBlocked(int at) const
     // is his pick then: planned ahead and landed (savedFormAt / savedFormLand in savedlooks.inc.cpp)
     if (savedFormAt(at) > DF_CLASSIC)
         return false;
-    if (m_dropTouched && m_dropPlanFor > 0 && qAbs(m_dropPlanFor - at) <= 8)
+    return dropFormHis(at);
+}
+
+bool TrackEngine::dropFormHis(int at) const
+{
+    // TRACK_APP_PICKBACK_R705: his picks alone, without what only stands in the way for a while (HOLD, a mix, a press)
+    if (m_forceOn || (m_dropTouched && m_dropPlanFor > 0 && qAbs(m_dropPlanFor - at) <= 8))
         return true;
     if (savedActive())
         return true;
@@ -35402,6 +35566,9 @@ int TrackEngine::dropFormDecide(int at, qreal fader, qreal bpm, int beat)
     const unsigned seed = unsigned(qHash(m_trackTitle)) ^ (unsigned(at) * 2654435761u);
     double score = 0.0;
     int form = trackDropFormChoose(f, seed, &score);
+    // TRACK_APP_PICKBACK_R705: what it is without his picks (dropFormBlocked()'s other reasons stand) - ENGINE PICKS
+    m_r705FormFor = at;
+    m_r705FormFree = m_fullAuto == false || m_hold || m_dropForced || m_mixing || m_lastStage != 0 ? int(DF_CLASSIC) : form;
     const bool blocked = dropFormBlocked(at);
     if (blocked)
         form = DF_CLASSIC;
@@ -35423,6 +35590,29 @@ int TrackEngine::dropFormDecide(int at, qreal fader, qreal bpm, int beat)
               + (f.half > 0.0 ? QStringLiteral(":half%1").arg(int(qRound(100.0 * f.half))) : QString())
               + (land != at ? QStringLiteral(":land%1").arg(land) : QString()));   // R505_ENG_LAND_LOG
     return form;
+}
+
+bool TrackEngine::r705PickNow(int beat) const
+{
+    // TRACK_APP_PICKWAIT_R705: a pick that waits (RIG, PLAN, last time's) is his hand on the NEXT section. About ten of the
+    // room's own extras read m_dropTouched as his hand on the one that plays: a tap for the drop stopped them in the build
+    // before it. They ask here - his from the section's first beat, also in what tick() draws before it hands the
+    // section over (m_forceOn). What belongs to the picked drop itself, its lead-in too, asks dropFormBlocked()
+    return m_dropTouched && m_dropSet.isEmpty() == false && m_dropPlanFor > 0 && beat >= m_dropPlanFor;
+}
+
+void TrackEngine::r705FormBack()
+{
+    // TRACK_APP_PICKBACK_R705: a drop whose form was decided "classic" because a pick of his was in the way (or for a
+    // look of his, queued there) lands the one the dice had drawn for it - on the last beat too. Not once a rise has
+    // begun, nor while something else of his still stands. HOLD or a mix at the press is no reason (they are let go
+    // before the drop, and the form is not decided again): the rise's dark aim and the landing ask for them themselves
+    const int at = m_formPlanFor;
+    if (at <= 0 || m_r705FormFor != at || m_formPlanTitle != m_trackTitle || m_formPlan == m_r705FormFree
+        || m_riseStage != 0 || dropFormHis(at) || savedFormAt(at) > DF_CLASSIC)
+        return;
+    m_formPlan = m_r705FormFree;
+    logSignal(QStringLiteral("sig:drop-form-back:%1@%2").arg(QLatin1String(trackDropFormName(m_formPlan))).arg(at));
 }
 
 void TrackEngine::dropFormReset(bool newTrack)
@@ -43068,7 +43258,7 @@ int TrackEngine::r493GenreEffects(int effects, bool isDrop) const
 {
     // R493_A2_GENRE_CAST: minimal house - one effect group fewer outside the drops, never
     // under one; a drop keeps what ENERGY gives it. His set (RIG/PLAN) is not counted here.
-    if (m_r493Genre != R493_MINIMAL || isDrop || effects <= 1 || m_forceOn || m_dropTouched)
+    if (m_r493Genre != R493_MINIMAL || isDrop || effects <= 1 || m_forceOn || r705PickNow(m_curBeat))   // TRACK_APP_PICKWAIT_R705
         return effects;
     return r493GenreWeight() >= 0.5 ? effects - 1 : effects;
 }
@@ -43181,7 +43371,7 @@ void TrackEngine::r493MelodyBeat(int beat, int secStart, int secEnd, bool isBrea
         m_r493MelLogged = false;
         m_r493MelArc = isBreak ? r493MelodyArc(secStart, secEnd) : QVector<qreal>();
     }
-    const bool his = quiet || m_forceOn || m_dropTouched || savedActive() || m_lastStage > 0
+    const bool his = quiet || m_forceOn || r705PickNow(beat) || savedActive() || m_lastStage > 0    // TRACK_APP_PICKWAIT_R705
                   || m_blackout || m_flash || m_startScene
                   || m_r493RoofOn || m_r493DiscoPhase != 0;   // R493_X_MELODY_QUIET (lead): the roof and the ball keep their own wash
     const bool on = isBreak && m_r493MelArc.isEmpty() == false && his == false
@@ -46156,10 +46346,10 @@ qreal TrackEngine::r497TapRate(int bucket, int ebin) const
 
 bool TrackEngine::r497TapHush() const
 {
-    // his picks (RIG/PLAN: m_forceOn, m_dropTouched; tiles; saved looks; positions; DROP HIT; LAST
+    // his picks (RIG/PLAN: m_forceOn, r705PickNow; tiles; saved looks; positions; DROP HIT; LAST
     // TRACK; labs; pads) and the engine's own safeties: no hole (read again at every timer edge)
     return m_fullAuto == false || r493HisPicks() || m_hold || m_override.isEmpty() == false
-        || m_positionMode.isEmpty() == false || m_dropTouched || m_hitKind != 0   // (m_dropMode 1 is the engine's own plan)
+        || m_positionMode.isEmpty() == false || r705PickNow(m_curBeat) || m_hitKind != 0   // TRACK_APP_PICKWAIT_R705
         || m_hitDark || m_stutter || m_testTrack || m_faderReal < R497_TAP_MIN_FADER;
 }
 
@@ -46374,7 +46564,7 @@ void TrackEngine::r497MelodyHeadsBeat(int beat, int secStart, bool isBreak, bool
         s = depth >= 0.02 ? qBound(-1.0, (m_r493MelArc.at(i) - (1.0 - depth / 2.0)) / 0.20, 1.0) : 0.0;
     }
     // his picks and the room's own looks: neutral (walked there, never a jump of ours)
-    const bool his = quiet || m_forceOn || m_dropTouched || savedActive() || m_lastStage != 0
+    const bool his = quiet || m_forceOn || r705PickNow(beat) || savedActive() || m_lastStage != 0   // TRACK_APP_PICKWAIT_R705
                   || m_labActive || m_slabActive || m_clabActive || m_mixing || m_startScene
                   || m_hitAmokFrom >= 0 || m_testTimer.isActive() || m_r493RoofOn
                   || m_positionMode.isEmpty() == false;
@@ -46796,7 +46986,7 @@ void TrackEngine::r497MelodyHeadsY(const QString &group, Function *func, const T
  *  Never in grooves, breaks, intros or outros; never under his picks
  *  (r497BloomFree: RIG/PLAN, saved looks, DROP/DROP HIT, HOLD/CALM/STILL,
  *  positions, FLASH/pads/BLACKOUT, LAST TRACK, the labs, a mix, SHOW OFF),
- *  his drop set (m_dropTouched), the disco ball, the laser roof, the
+ *  his drop set (r705PickNow), the disco ball, the laser roof, the
  *  curtain, a bloom, a hit scene of his show on the wash.
  *
  *  Only the map: the wash and the strobes come from the engine's groups, and
@@ -46905,7 +47095,7 @@ bool TrackEngine::r498RushFree() const
     // a mix, DROP HIT, HOLD, positions, the disco ball, the laser roof, a pad or held flash on
     // the wash) - and his drop set, the curtain, a bloom running, BLACKOUT
     const QString wash = r498RushWash();
-    return wash.isEmpty() == false && r497BloomFree(wash) && m_blackout == false && m_dropTouched == false
+    return wash.isEmpty() == false && r497BloomFree(wash) && m_blackout == false && r705PickNow(m_curBeat) == false   // TRACK_APP_PICKWAIT_R705
         && m_r497CurtainOn == false && m_r497BloomMode == 0;
 }
 
@@ -47849,7 +48039,7 @@ bool TrackEngine::r507WaveHis() const
     // LAST TRACK, the labs, the start scene, a saved look playing that did not save the kick wave
     const bool savedOk = savedActive() == false
         || (m_savedPlayingState == QStringLiteral("drop") && savedFormAt(m_savedPlayingFrom) == DF_KWAVE);
-    return m_fullAuto == false || m_forceOn || m_lastStage != 0 || m_mixing || m_dropTouched || m_startScene
+    return m_fullAuto == false || m_forceOn || m_lastStage != 0 || m_mixing || r705PickNow(m_curBeat) || m_startScene   // TRACK_APP_PICKWAIT_R705
         || m_labActive || m_slabActive || m_clabActive || savedOk == false;
 }
 
@@ -48544,7 +48734,7 @@ bool TrackEngine::r507DuelHis() const
 {
     // his hand took the section: AUTO off, RIG/PLAN, his drop set, a mix, LAST TRACK, the labs, the
     // start scene, a saved look playing (none saves a duel), DROP HIT armed or running, the test
-    return m_fullAuto == false || m_forceOn || m_dropTouched || m_mixing || m_lastStage != 0 || m_startScene
+    return m_fullAuto == false || m_forceOn || r705PickNow(m_curBeat) || m_mixing || m_lastStage != 0 || m_startScene   // TRACK_APP_PICKWAIT_R705
         || m_labActive || m_slabActive || m_clabActive || savedActive() || m_hitKind != 0 || m_hitAmokOwed
         || m_hitAmokFrom >= 0 || m_testTimer.isActive()
         || m_pressHeld.isEmpty() == false;   // R513_LIVE_DUEL_SECTION (r510 LIVE; r513: "the duel ends on his section
@@ -48961,7 +49151,7 @@ bool TrackEngine::r509PauseFree() const
     // playing at all, his drop set, BLACKOUT, a DJ loop (it plays what the curve does not)
     const QString wash = r509PauseWash();
     return wash.isEmpty() == false && r497BloomFree(wash) && savedActive() == false
-        && m_dropTouched == false && m_blackout == false && m_flash == false && djLoopOn() == false;
+        && r705PickNow(m_curBeat) == false && m_blackout == false && m_flash == false && djLoopOn() == false;   // TRACK_APP_PICKWAIT_R705
 }
 
 bool TrackEngine::r509PauseOn() const
