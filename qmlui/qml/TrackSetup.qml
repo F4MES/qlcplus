@@ -41,6 +41,12 @@ Rectangle
     // learned); a button that only does something is grey. What throws something away stands last on its page,
     // under CAREFUL, and still asks SURE?
 
+    // TRACK_APP_SHOWTAP_R705: the second half of a double tap is not SURE? answered (as UPDATE and SHOW ON on the page).
+    // A SURE? here says sureAsk() when it comes up, and takes its answer from 400 ms after
+    property real sureAt: 0
+    function sureAsk() { sureAt = Date.now() }
+    function sureSoon() { var ms = Date.now() - sureAt; return ms >= 0 && ms < 400 }
+
     // a page in the column on the left
     component NavTile: Rectangle
     {
@@ -176,7 +182,8 @@ Rectangle
         activeColor: "#E3B44F"
         onTapped:
         {
-            if (armed === false) { armed = true; sureArm.restart(); return }
+            if (armed === false) { armed = true; setupRoot.sureAsk(); sureArm.restart(); return }
+            if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
             armed = false
             sure.confirmed()
         }
@@ -1266,9 +1273,11 @@ Rectangle
                             if (setupRoot.trackApp && groupTile.armed === false)
                             {
                                 groupTile.armed = true
+                                setupRoot.sureAsk()
                                 groupArm.restart()
                                 return
                             }
+                            if (setupRoot.trackApp && setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                             groupTile.armed = false
                             trackEngine.cycleGroup(groupTile.g.key)
                         }
@@ -1633,7 +1642,8 @@ Rectangle
                             if (trackEngine === null) return
                             // un-banning is harmless, so it needs no arming
                             if (isBanned) { trackEngine.setBanned(funcRow.rowId, false); return }
-                            if (armed === false) { armed = true; banArm.restart(); return }
+                            if (armed === false) { armed = true; setupRoot.sureAsk(); banArm.restart(); return }
+                            if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                             armed = false
                             trackEngine.setBanned(funcRow.rowId, true)
                         }
@@ -1759,7 +1769,8 @@ Rectangle
                             activeColor: "#E3B44F"
                             onTapped:
                             {
-                                if (lookRow.armed === false) { lookRow.armed = true; lookArm.restart(); return }
+                                if (lookRow.armed === false) { lookRow.armed = true; setupRoot.sureAsk(); lookArm.restart(); return }
+                                if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                                 lookRow.armed = false
                                 if (trackEngine) trackEngine.removeSavedLook(modelData.id)
                             }
@@ -1857,7 +1868,8 @@ Rectangle
                             activeColor: "#E3B44F"
                             onTapped:
                             {
-                                if (handRow.armed === false) { handRow.armed = true; handArm.restart(); return }
+                                if (handRow.armed === false) { handRow.armed = true; setupRoot.sureAsk(); handArm.restart(); return }
+                                if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                                 handRow.armed = false
                                 if (trackEngine) trackEngine.handReset(handRow.md.id)
                             }
@@ -2222,7 +2234,8 @@ Rectangle
                 onTapped:
                 {
                     if (showRow.showOn) { trackAppCtl.restartTrack(true); return }
-                    if (showRow.armOpen === false) { showRow.armOpen = true; showRow.armTake = false; showArm.restart(); return }
+                    if (showRow.armOpen === false) { showRow.armOpen = true; showRow.armTake = false; setupRoot.sureAsk(); showArm.restart(); return }
+                    if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                     showRow.armOpen = false
                     trackAppCtl.restartTrack(false)
                 }
@@ -2272,7 +2285,8 @@ Rectangle
                 onTapped:
                 {
                     if (!showRow.sh) return
-                    if (showRow.armTake === false) { showRow.armTake = true; showRow.armOpen = false; showArm.restart(); return }
+                    if (showRow.armTake === false) { showRow.armTake = true; showRow.armOpen = false; setupRoot.sureAsk(); showArm.restart(); return }
+                    if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                     showRow.armTake = false
                     showRow.sh.takeRig()
                 }
@@ -2300,6 +2314,8 @@ Rectangle
                     if (!trackEngine) return
                     // runde 296 (Tobias: "skal også have en bekræftelse inden den
                     // slår fra", B20 U5): ON is one tap, OFF asks SURE?
+                    if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705: nor is the answer's own bounce ON again
+                    setupRoot.sureAsk()
                     if (trackEngine.fullAuto && armed === false) { armed = true; fullAutoArm.restart(); return }
                     armed = false
                     trackEngine.fullAuto = !trackEngine.fullAuto
@@ -2410,6 +2426,33 @@ Rectangle
         // settings"; previews too, "en knap til at rulle tilbage til den sidst installerede"): the Beat Link Trigger
         // jar TRACK's CDJ reader runs on - CHECK NOW, UPDATE (two taps, SHOW OFF), ROLL BACK (two taps, SHOW OFF)
         Sect { title: qsTr("PLAYERS"); visible: readerRow.visible }
+        // TRACK_APP_READERNOW_R705: what the reader is doing right now. CDJ READER below said its version and "up to date" while it was
+        // down or found no players, and nothing in SETTINGS told which of the two it was, or what to do about it
+        SetRow
+        {
+            id: playersRow
+            objectName: "playersRow"
+            visible: readerRow.visible
+            readonly property bool linked: !!trackManager && trackManager.connected === true
+            readonly property int players: setupRoot.trackApp && trackAppCtl && trackAppCtl.cdjCount !== undefined ? trackAppCtl.cdjCount : 0
+            readonly property bool blt: setupRoot.trackApp && !!trackAppCtl && trackAppCtl.bltFeeds === true
+            name: qsTr("RIGHT NOW")
+            helpName: "playersText"
+            help: blt ? qsTr("Beat Link Trigger is open and has the CDJs. TRACK's own reader waits, and takes over when it is closed.")
+                : !linked ? qsTr("TRACK's CDJ reader is not running. TRACK starts it again by itself - give it half a minute. If it stays like this: SYSTEM > SEND TO CLAUDE.")
+                : players <= 0 ? qsTr("The reader runs, but it finds no CDJs. Are the players on, and is the network cable from the DJ booth in the PC?")
+                : (players === 1 ? qsTr("1 player on the network") : qsTr("%1 players on the network").arg(players))
+                  + (trackAppCtl.deckText ? "  ·  " + trackAppCtl.deckText : "")
+            Text
+            {
+                objectName: "playersState"
+                anchors.verticalCenter: parent.verticalCenter
+                rightPadding: 8
+                text: playersRow.blt ? qsTr("BEAT LINK TRIGGER") : !playersRow.linked ? qsTr("NOT RUNNING") : playersRow.players <= 0 ? qsTr("NO CDJs") : qsTr("OK")
+                color: playersRow.blt ? "#E3B44F" : (!playersRow.linked || playersRow.players <= 0) ? "#F07A7A" : "#6ECD82"
+                font.bold: true; font.pixelSize: 13; font.letterSpacing: 0.7
+            }
+        }
         SetRow
         {
             id: readerRow
@@ -2471,7 +2514,8 @@ Rectangle
                 {
                     if (!readerRow.rd) return
                     if (readerRow.showOn) { readerRow.rd.update(true); return }
-                    if (readerRow.armUpdate === false) { readerRow.armUpdate = true; readerRow.armBack = false; readerArm.restart(); return }
+                    if (readerRow.armUpdate === false) { readerRow.armUpdate = true; readerRow.armBack = false; setupRoot.sureAsk(); readerArm.restart(); return }
+                    if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                     readerRow.armUpdate = false
                     readerRow.rd.update(false)
                 }
@@ -2498,7 +2542,8 @@ Rectangle
                 {
                     if (!readerRow.rd) return
                     if (readerRow.showOn) { readerRow.rd.rollback(true); return }
-                    if (readerRow.armBack === false) { readerRow.armBack = true; readerRow.armUpdate = false; readerArm.restart(); return }
+                    if (readerRow.armBack === false) { readerRow.armBack = true; readerRow.armUpdate = false; setupRoot.sureAsk(); readerArm.restart(); return }
+                    if (setupRoot.sureSoon()) return      // TRACK_APP_SHOWTAP_R705
                     readerRow.armBack = false
                     readerRow.rd.rollback(false)
                 }
@@ -3537,7 +3582,9 @@ Rectangle
                         readonly property int side: roomMap.labelSide(lamp, implicitWidth, implicitHeight)   // TRACK_APP_ROOM_R566
                         x: side === 1 ? -implicitWidth - 5 : (side === 0 ? parent.width + 5 : roomMap.belowX(lamp, implicitWidth) - parent.x)
                         y: side === 2 ? parent.height + 2 : (parent.height - implicitHeight) / 2
-                        text: parent.dmx + (lamp.t !== undefined && lamp.t !== "" ? " · " + lamp.t : "")
+                        // TRACK_APP_ROOMNAMES_R705: on a small screen (1280x720: the room is 310 px wide) "376 · BAR 5" lay over the
+                        // strobe beside it and "357 · BAR 4" over the wine shelf - the address alone there; the list has the name
+                        text: parent.dmx + (lamp.t !== undefined && lamp.t !== "" && (roomMap.roomW > 400 || parent.picked) ? " · " + lamp.t : "")
                         color: parent.picked ? "#FFFFFF" : (parent.l > 0.02 ? "#C8C8D0" : "#7A7A84")
                         font.bold: parent.picked || parent.l > 0.02; font.pixelSize: 12
                     }

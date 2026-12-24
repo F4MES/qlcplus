@@ -4,7 +4,7 @@
      Every tap is one line "TRACK|<command>|<args>" on QLC's web socket; the answer
      and the 4-a-second "state" are the page's state. No login - a closed network
      (Tobias: "Der skal ingen sikkerhed bygges paa"). Flat: no gradients, glow or shadows. -->
-<html lang="en">
+<html lang="en" class="lost">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -17,6 +17,8 @@
 <style>
 :root{--bg:#0A0A0D;--card:#141418;--btn:#202027;--edge:#2E2E36;--text:#E9E9EE;--mute:#8C8C96;--dim:#5E5E68;
 --green:#6ECD82;--gold:#E3B44F;--blue:#4FA3E3;--red:#E23B3B;--drop:#E23B3B;--build:#E0921A;--break:#2F7FD0;--intro:#5FB37A;--outro:#8C6BB1;--normal:#9AA0A6;--drive:#C2566E}
+/* TRACK_APP_PHONE_R705: a thumb in the dark - a press lights up when it was sent, a swipe that begins on a tile scrolls, PLAY fits
+   the screen, a locked BLACKOUT shows on every tab, no connection dims the page, an update brings its own new page */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI",Roboto,"DejaVu Sans",sans-serif;height:100%;overflow:hidden;touch-action:manipulation}
 button{font-family:inherit;cursor:pointer}
@@ -29,7 +31,7 @@ button{font-family:inherit;cursor:pointer}
 .pill.pinned{box-shadow:inset 0 0 0 3px #fff}
 .title{flex:1;min-width:0}
 .title .t{font-size:16px;font-weight:700;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word}
-.title .n{font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
+.title .n{font-size:14px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mute)}
 .dots{display:flex;gap:5px;flex:none}
 .dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.14);display:block}
 .dots i.on{background:var(--green)} .dots i.one{background:#fff}
@@ -39,7 +41,7 @@ button{font-family:inherit;cursor:pointer}
 .strip .pos{position:absolute;top:0;bottom:0;width:2px;background:#fff}
 .row2{margin-top:8px;display:flex;gap:8px}
 .chip{height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;letter-spacing:.08em;padding:0 12px;border:0;color:var(--text);background:var(--btn)}
-.show{flex:1;background:#4A1E1E;color:#FFC8C8}
+.show{flex:1;background:#4A1E1E;color:#FFC8C8;white-space:nowrap}
 .show.ready{background:#122814;color:#8CE696;box-shadow:inset 0 0 0 2px #59C36A}   /* as the desk's START SHOW */
 .show.on{background:#3FBF3F;color:#0A2A0A;box-shadow:none}
 .show.sure,.last.sure{background:var(--gold);color:#1A1408;border:0;box-shadow:none}
@@ -52,9 +54,16 @@ button{font-family:inherit;cursor:pointer}
 /* TRACK_APP_FIX_R701: its lines end inside the frame; a CDJ warning gets the line under it (it was hidden while LAST TRACK showed) */
 .last>span:last-child{flex:1;min-width:0}
 .row2.both{flex-wrap:wrap}.row2.both .link{order:3;flex:1 0 100%;height:36px}
+/* TRACK_APP_PHONE_R705: BLACKOUT is on and its tile is not in sight - in the tempo's place, a tap lets it go (the desk's own words, R703) */
+.darkon{display:none;background:#E03030;color:#fff;flex:1.4;min-width:0;flex-direction:column;letter-spacing:.06em;white-space:nowrap}.darkon.on{display:flex}
+.darkon small{font-size:12px;font-weight:600;letter-spacing:0;margin-top:1px}
+.row2.both .darkon{order:2;flex:1 0 100%}
 .moon{width:14px;height:14px;border-radius:50%;box-shadow:inset -4px 2px 0 0 currentColor;flex:none}
 .offline{position:absolute;left:0;right:0;top:0;bottom:0;background:#2A1416;color:#FFB4B4;display:none;align-items:center;justify-content:center;font-weight:800;letter-spacing:.1em;font-size:13px;text-align:center;padding:0 16px}
 .offline.on{display:flex}
+.offline small{display:block;font-weight:500;font-size:13px;letter-spacing:0;line-height:1.35;margin-top:6px;color:#E0B0B0}
+.lost .pages{opacity:.35}   /* TRACK_APP_PHONE_R705: what is under NO CONNECTION is old, and a tap there goes nowhere */
+.dn{filter:brightness(1.75)}   /* TRACK_APP_PHONE_R705: lit under the finger = it was sent */
 /* R467_HAZE_NAG */
 .nag{display:none;align-items:center;gap:8px;margin-top:8px;padding:8px 8px 8px 12px;border-radius:10px;background:#3C2E12;color:var(--gold)}
 .nag.on{display:flex}
@@ -96,10 +105,20 @@ button{font-family:inherit;cursor:pointer}
 .grid{display:grid;gap:8px}
 .g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}.g4{grid-template-columns:repeat(4,1fr)}
 .b{height:58px;border-radius:10px;background:var(--btn);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:13px;letter-spacing:.08em;color:var(--text);position:relative;border:0;padding:0 4px;touch-action:none}
-.b.tall{height:118px}
+.b.tall{height:118px;overflow:hidden}
+/* TRACK_APP_PHONE_R705: only what is held keeps the finger - a swipe that began on any other tile did nothing, and LOOK is mostly tiles */
+.b[data-c],.b.thumb,#hit,.aniname{touch-action:pan-y}
+/* TRACK_APP_PHONE_R705: PLAY gives a little of its heights on a phone that is short of them, so FLASH and DROP HIT are not under the foot */
+#p-live.on{display:flex;flex-direction:column;height:100%}
+#p-live>*{flex:none}
+#p-live>.lbl{margin:12px 2px 6px}#p-live>.ratenote{margin-top:8px}#p-live>.ratenote+.lbl{margin-top:-15px}
+#p-live>.energy{flex:0 1 84px;height:auto;min-height:56px}
+#p-live>.two{flex:0 1 58px;min-height:48px}#p-live>.two .b{height:auto}
+#p-live>.four{flex:0 1 244px;min-height:192px;grid-auto-rows:1fr}#p-live>.four .b,#p-live>.four .fpair{height:auto;min-height:0}
+#stutter,#hit{justify-content:flex-start;padding:11px 4px 9px}#stutter .chips,#hit .chips{margin-top:auto}   /* the tile's middle is the tile's, the chips keep to its foot */
 /* TRACK_APP_FLASHCOLOUR_R610 */
 .fpair{display:grid;grid-template-rows:1fr 1fr;gap:6px;height:118px}.fpair .b{height:auto}
-.fcol{position:relative;background:#24242A}.fcol .fbar{position:absolute;left:30%;right:30%;bottom:6px;height:3px;border-radius:2px}
+.fcol{position:relative;background:#24242A;padding-bottom:6px}.fpair .sub{margin-top:1px;line-height:1.15}.fcol .fbar{position:absolute;left:30%;right:30%;bottom:4px;height:3px;border-radius:2px}
 .b.sm{height:46px;font-size:13px}
 .b.red{background:#B03030;color:#fff}
 .w2{grid-column:span 2}.w3{grid-column:span 3}.w4{grid-column:span 4}
@@ -139,6 +158,8 @@ button{font-family:inherit;cursor:pointer}
 /* R472_PHONE_INK: dark text only where the room's colour is under it */
 .grp .fader.light.lnm .name{color:var(--text)}
 .grp.next:before{content:"";position:absolute;left:-8px;top:6px;bottom:6px;width:3px;border-radius:2px;background:var(--red)}
+/* TRACK_APP_PICKBACK_R705: the engine's own plan in grey - his pick stays red */
+.grp.next.eng:before{background:#6A6A76}.grp.eng .sub b{color:#A0A0AA}
 .grp .name{flex-direction:column;align-items:flex-start;justify-content:center;gap:3px}
 .grp .nm{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grp .sub{display:flex;gap:6px;font-size:11px;letter-spacing:.04em}.grp .sub:empty{display:none}
@@ -152,6 +173,8 @@ button{font-family:inherit;cursor:pointer}
 .grp.off .fill{background:#26262C} .grp.off .grip{background:#4A4A54} .grp.off .name,.grp.off .val{color:var(--mute)}
 /* TRACK_APP_FIX_R701: whole names on the small phones */
 .switchonly .name{right:58px}
+@media (max-width:380px){.grp .name{left:12px;right:70px;font-size:12px;letter-spacing:0}.grp .val{right:10px}.switchonly .name{right:52px}}   /* TRACK_APP_PHONE_R705: SHARK ZOOM ... at 360 */
+@media (max-width:340px){.b.thumb .sub{display:none!important}.chips{gap:4px}.chips span{padding:7px 6px}}
 @media (max-width:340px){.grp{grid-template-columns:42px 1fr 48px;gap:6px}.grp .name{left:10px;right:62px;font-size:11px;letter-spacing:0}.switchonly .name{right:44px}.grp .val{right:8px;padding:4px 6px;font-size:13px}.tog{padding:0}}
 @media (max-width:340px),(orientation:landscape) and (max-width:700px){.last{padding:0 8px;gap:6px}.last small{font-size:11px}}
 .switchonly .fill{display:none}.switchonly .grip{display:none}
@@ -198,13 +221,14 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 .cday{font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--mute);margin:16px 2px 8px}
 .crow{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-radius:10px;background:var(--btn);margin-bottom:6px}
 .crow.now{box-shadow:inset 3px 0 0 var(--green)}
-.crow .tx{flex:1;min-width:0}.crow .nm{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crow .tx{flex:1;min-width:0}.crow .nm{font-size:14px;font-weight:700;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;word-break:break-word}   /* TRACK_APP_PHONE_R705: two lines - which remix is FORGET about */
 .crow .meta{font-size:12px;color:var(--mute);margin-top:2px}
 .ctag{font-size:11px;font-weight:800;letter-spacing:.04em;padding:4px 8px;border-radius:11px;background:#2C2C34;color:#AAAAAA;flex:none}
 .ctag.man{background:var(--blue);color:#101010}
 .cf{width:76px;height:44px;border-radius:8px;border:0;background:#33333C;color:var(--text);font-weight:800;font-size:12px;letter-spacing:.04em;flex:none}
 .cempty{margin:40px 10px;text-align:center;color:var(--mute);font-size:13px;line-height:1.5}.cempty b{display:block;color:#F07A7A;letter-spacing:.1em;font-size:13px;margin-bottom:6px}
 .care{padding:12px;border-radius:10px;background:var(--card);font-size:13px;color:var(--mute);line-height:1.4}.care .b{width:100%;margin-top:10px;background:#33333C}.care .b.sure{background:var(--gold)}
+.tabs button .dot.red{background:#F05050}
 .tabs button .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-left:6px;vertical-align:2px}
 /* TRACK_APP_UI_R700: the phone on its side - the track and the buttons side by side, the page gets the height */
 @media (orientation:landscape) and (max-height:500px){
@@ -228,10 +252,11 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
       <button class="chip show" id="show">START SHOW</button>
       <button class="chip last" id="last"><span class="moon"></span><span><span id="lasttitle">LAST TRACK</span><small id="lastsub"></small></span></button>
       <div class="chip link" id="link"><b>●</b>&nbsp; <span>—</span></div>
+      <button class="chip darkon" id="dark">BLACKOUT IS ON<small>tap to let go</small></button><!-- TRACK_APP_PHONE_R705 -->
     </div>
     <div class="nag" id="hazenag"><div><b id="hazenagt">HAZE 0</b><small>Lasers and beams need haze.</small></div><button class="go" id="hazego">HAZE</button><button class="later" id="hazelater">LATER</button></div>
     <div class="hclose" id="hclose"><b>HAZER&nbsp;OFF · CLOSING&nbsp;TIME</b><small id="hcloset"></small><div class="go"><button id="hcloseGo">CONTINUE</button><button class="stop" id="hcloseStop">STOP SHOW</button></div></div><!-- TRACK_APP_CLOSEWARN_R703 -->
-    <div class="offline on" id="offline">NO CONNECTION TO QLC+ - TRYING AGAIN ...</div>
+    <div class="offline on" id="offline"><div><span id="offT">NO CONNECTION - TRYING AGAIN ...</span><small id="offS"></small></div></div>
   </div>
 
   <div class="pages">
@@ -242,19 +267,19 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
         <button class="b sm" data-c="calm" id="calm">CALM</button>
       </div>
       <div class="lbl">LOOK</div>
-      <div class="grid g2">
+      <div class="grid g2 two">
         <button class="b" data-c="next">NEXT LOOK</button>
         <button class="b" data-c="hold" id="holdb">HOLD</button>
       </div>
       <!-- R468_RATE: the look right now - a tap rates it all, a hold picks one group -->
-      <div class="grid g2" style="margin-top:8px" id="rateRow">
+      <div class="grid g2 two" style="margin-top:8px" id="rateRow">
         <button class="b thumb up" id="rateUp"><svg viewBox="0 0 26 26"><path fill="currentColor" d="M3 12h8v12H3zM12 24V13l4-10c3-2 3 2 3 2l-2 6h6c2 0 2 3 1 3l-2 8c-1 2-3 2-3 2z"/></svg><span>GOOD<span class="sub" style="display:block">hold for one group</span></span></button>
         <button class="b thumb down" id="rateDown"><span style="display:flex;transform:rotate(180deg)"><svg viewBox="0 0 26 26"><path fill="currentColor" d="M3 12h8v12H3zM12 24V13l4-10c3-2 3 2 3 2l-2 6h6c2 0 2 3 1 3l-2 8c-1 2-3 2-3 2z"/></svg></span><span>BAD<span class="sub" style="display:block">hold for one group</span></span></button>
       </div>
       <div class="aim" id="aim"><div class="t" id="aimT">WHICH GROUP?</div><div class="grid g2" id="aimGrid"></div></div>
       <div class="ratenote" id="rateNote"></div>
       <div class="lbl">LIVE</div>
-      <div class="grid g2">
+      <div class="grid g2 four">
         <button class="b tall" id="stutter">STUTTER<span class="sub">hold, or tap to lock</span>
           <div class="chips" id="rates"><span data-r="1">1/4</span><span data-r="2">1/8</span><span data-r="3">1/16</span></div></button>
         <button class="b tall" id="blackout">BLACKOUT<span class="sub">hold, or slide off to lock</span></button>
@@ -324,7 +349,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
   </div>
 
   <div class="tabs">
-    <button data-p="live" class="on">PLAY</button>
+    <button data-p="live" class="on">PLAY<span class="dot" id="playDot" style="display:none"></span></button>
     <button data-p="look">LOOK</button>
     <button data-p="rig">RIG<span class="dot" style="display:none"></span></button>
     <button data-p="room" id="roomTab" style="display:none">ROOM</button>
@@ -335,6 +360,8 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 "use strict";
 const $ = id => document.getElementById(id);
 const SECTION_COL = {drop:'#E23B3B',build:'#E0921A',break:'#2F7FD0',intro:'#5FB37A',outro:'#8C6BB1',drive:'#C2566E',normal:'#9AA0A6'};
+// TRACK_APP_PHONE_R705: the same, light enough to be read as small words on the dark card (blue and violet were 4 : 1)
+const SECTION_INK = {drop:'#F57878',build:'#F0A93C',break:'#6DB0F0',intro:'#7FCB98',outro:'#B99BDD',drive:'#E88FA3',normal:'#C4C8CE'};
 const COLOUR = {red:['#E23B3B','#F07A7A'],orange:['#E8822A','#F09A50'],yellow:['#E8D23A','#F0E070'],green:['#2EC04A','#4FD66A'],cyan:['#23C4D8','#45D6E8'],
   blue:['#3355EE','#7FB2FF'],purple:['#8A4BE0','#B58AF0'],magenta:['#D040D0','#E56FE5'],pink:['#E0609A','#F08CB8'],white:['#E9E9EE','#E9E9EE'],uv:['#6A3AD0','#9D7AF0']};
 let S = null, ws = null, mockOn = false;
@@ -365,8 +392,35 @@ function onLine(data) {
   }
   if (typeof data !== 'string' || data.indexOf('TRACKSTATE|') !== 0) return;
   lastState = Date.now();
-  $('offline').classList.remove('on');
+  offline(false);
   try { S = JSON.parse(data.slice(11)); render(); } catch (e) {}
+  newPage();
+}
+// TRACK_APP_PHONE_R705: no connection - the page under it is old: dimmed, and it says what to look at. An update asked for
+// (here or on the desk) is no fault: TRACK is away for some ten seconds
+let lostAt = Date.now();
+function offline(on) {
+  if (on && !$('offline').classList.contains('on')) lostAt = Date.now();
+  $('offline').classList.toggle('on', on); document.documentElement.classList.toggle('lost', on);
+  if (on) offlineText();
+}
+function offlineText() {
+  const U = S && S.upd ? S.upd : {}, s = (Date.now() - lostAt) / 1000, nm = S ? (isTrack() ? 'TRACK' : 'QLC+') : '';
+  const upd = nm === 'TRACK' && U.st === 1 && s < 90;
+  $('offT').textContent = upd ? 'TRACK UPDATES AND STARTS AGAIN ...' : 'NO CONNECTION' + (nm ? ' TO ' + nm : '') + ' - TRYING AGAIN ...';
+  $('offS').textContent = upd ? 'This page comes back by itself.' : s > 6 ? 'Is the phone on the same Wi-Fi as the light PC?' : '';
+}
+// TRACK_APP_PHONE_R705: another build answers now - the page is still the old build's (on the home screen it can live for days):
+// loaded again, once no finger holds anything
+let pageBuild = '';
+function newPage() {
+  const b = S && S.upd && S.upd.app === 'TRACK' ? String(S.upd.installed || '') : '';
+  if (!b) return;
+  if (!pageBuild) { pageBuild = b; return; }
+  // (a slider under a finger: Infinity in busy from the touch to the lift; the haze held over its limit)
+  if (b === pageBuild || document.querySelector('.dn') || Object.keys(holding).some(k => holding[k]) || Object.keys(pads).length
+      || Object.keys(busy).some(k => busy[k] === Infinity) || Object.keys(restHeld).length) return;
+  pageBuild = b; location.reload();
 }
 // R473_PHONE_APP: iOS' own flag for a home-screen app; and back from the background the
 // state at once (a socket that died meanwhile: the heartbeat replaces it within 250 ms)
@@ -383,16 +437,17 @@ let wsAt = 0;
 function connect() {
   if (mockOn) return;
   try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/qlcplusWS'); wsAt = Date.now(); }
-  catch (e) { $('offline').classList.add('on'); setTimeout(connect, 1500); return; }
+  catch (e) { offline(true); setTimeout(connect, 1500); return; }
   ws.onopen = () => { lastState = Date.now(); send('state'); };
   ws.onmessage = e => onLine(e.data);
-  ws.onclose = () => { $('offline').classList.add('on'); setTimeout(connect, 1000); };
+  ws.onclose = () => { offline(true); setTimeout(connect, 1000); };
 }
 setInterval(() => {
   if (mockOn) return;
   // the state - and the heartbeat: it names what a finger still holds here
   const held = Object.keys(holding).filter(k => holding[k]).concat(Object.keys(restHeld));   // R484_HZ_PHONE_BEAT: and the haze over 70
   send('state' + (held.length ? '|' + held.join(',') : ''));
+  if ($('offline').classList.contains('on')) offlineText();
   // R511_REMOTE_STUCK: one still connecting after 5 s is as dead - dropped, and a new one at once
   if (ws && ws.readyState === 0 && Date.now() - wsAt > 5000) {
     const stuck = ws; ws = null;
@@ -402,7 +457,7 @@ setInterval(() => {
   }
   // R463_PAGE: a socket open but silent for 1.5 s (Wi-Fi gone without a close) is dead
   if (ws && ws.readyState === 1 && lastState && Date.now() - lastState > 1500) {
-    $('offline').classList.add('on');
+    offline(true);
     // R464_PAGE_RETRY: dropped, and a new one at once - the browser waited up to a
     // minute for the old one's close before it tried again
     const old = ws; ws = null;
@@ -427,14 +482,33 @@ function tab(p) {
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.p));
 
 /* ---------------- plain taps ---------------- */
+// TRACK_APP_PHONE_R705: the tile lights up under the finger, a tenth of a second at least - NEXT LOOK gave no sign that it was taken,
+// and a second tap to be sure skipped a look. Without a connection nothing lights: nothing is sent
+let dnEl = null, dnAt = 0;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.b,.chip.show,.chip.last,.chip.darkon,.gpad,.tog,.aniname,.nag button,.hclose button,.aim button,.upd button,.cf');
+  if (!b || e.target.closest('.chips') || !(mockOn || live())) return;
+  dnOff(true); dnEl = b; dnAt = Date.now(); b.classList.add('dn');
+}, true);
+function dnOff(now) {
+  const b = dnEl; if (!b) return; dnEl = null;
+  const left = now ? 0 : 130 - (Date.now() - dnAt);
+  if (left > 0) setTimeout(() => b.classList.remove('dn'), left); else b.classList.remove('dn');
+}
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => dnOff(false), true));
+$('dark').onclick = () => send('blackout|0');
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-c]');
   if (b) send(b.dataset.c);
 });
 
 /* ---------------- SURE? - as the desk: SHOW OFF and LAST TRACK ---------------- */
-const sure = {};
+const sure = {}, sureAt = {};
 function sureTap(key, el, cmd) {
+  // TRACK_APP_PHONE_R705: as UPDATE - a double tap is not SURE? answered (it stopped the show), nor does the answer's own bounce ask again
+  const ms = Date.now() - (sureAt[key] || 0);
+  if (ms >= 0 && ms < 400) return;
+  sureAt[key] = Date.now();
   if (!sure[key]) { sure[key] = setTimeout(() => { sure[key] = 0; render(); }, 4000); render(); return; }
   clearTimeout(sure[key]); sure[key] = 0; send(cmd); render();
 }
@@ -557,8 +631,9 @@ holdButton($('blackout'), 'blackout', {});
 holdButton($('stutter'), 'stutter', {tapMs: 250});
 holdButton($('flash'), 'flash', {momentary: true});
 holdButton($('flashc'), 'flashc', {momentary: true});   // TRACK_APP_FLASHCOLOUR_R610
-$('rates').addEventListener('pointerdown', e => { const c = e.target.closest('[data-r]'); if (c) { e.stopPropagation(); send('stutterRate|' + c.dataset.r); } });
-$('kinds').addEventListener('pointerdown', e => { const c = e.target.closest('[data-k]'); if (c) { e.stopPropagation(); send('hit|' + c.dataset.k); } });
+// TRACK_APP_PHONE_R705: on the tap, not on the landing - a swipe that began on a chip armed the HIT
+$('rates').addEventListener('click', e => { const c = e.target.closest('[data-r]'); if (c) { send('stutterRate|' + c.dataset.r); } });
+$('kinds').addEventListener('click', e => { const c = e.target.closest('[data-k]'); if (c) { send('hit|' + c.dataset.k); } });
 $('hit').addEventListener('click', e => {
   if (e.target.closest('[data-k],#kinds') || !S) return;   // R463_PAGE: nor between the chips
   send('hit|' + (S.hitKind > 0 ? 0 : (S.hitLast || 1)));
@@ -828,6 +903,13 @@ function roomList(room, roomColour) {
 let groupKeys = '', sectionsBuilt = false, colourKeys = '', lastStageSeen;
 
 const isTrack = () => !!(S && S.upd && S.upd.app === 'TRACK');
+let readerAway = 0;   // TRACK_APP_PHONE_R705: since when the CDJ reader does not answer
+// TRACK_APP_PHONE_R705: is BLACKOUT's own tile in sight (PLAY, and not scrolled away)?
+function darkSeen() {
+  if (tabNow !== 'live') return false;
+  const p = document.querySelector('.pages').getBoundingClientRect(), r = $('blackout').getBoundingClientRect();
+  return r.top + 30 < p.bottom && r.bottom - 30 > p.top;
+}
 function render() {
   if (!S) return;
   const mk = sorted(S.markers), beat = S.beat, n = S.beats;
@@ -835,12 +917,14 @@ function render() {
   const state = S.override || S.state || 'normal';
   const pill = $('pill');
   pill.textContent = n > 0 ? state.toUpperCase() : '—';
-  pill.style.background = n > 0 ? (SECTION_COL[state] || SECTION_COL.normal) : '#2A2A30';
+  pill.style.background = n > 0 ? (SECTION_COL[state] || SECTION_COL.normal) : '#2A2A30'; pill.style.color = n > 0 ? '' : '#8C8C96';
   cls(pill, 'pinned', S.override);
-  $('title').textContent = n > 0 ? (S.title || '—') : (S.connected ? 'Waiting for a track' : isTrack() ? 'TRACK\'s CDJ reader is not running' : 'Beat Link Trigger is not connected');
+  // TRACK_APP_PHONE_R705: the reader takes some ten seconds to come up (TRACK's start, an update): starting, as the desk says - after that it is not running
+  if (S.connected) readerAway = 0; else if (!readerAway) readerAway = Date.now();
+  $('title').textContent = n > 0 ? (S.title || '—') : (S.connected ? 'Waiting for a track' : isTrack() ? (Date.now() - readerAway < 20000 ? 'TRACK\'s CDJ reader starts ...' : 'TRACK\'s CDJ reader is not running') : 'Beat Link Trigger is not connected');
   const nx = mk.find(m => m.b > beat);
   const nEl = $('next');
-  if (n > 0 && nx) { const bars = Math.ceil((nx.b - beat) / 4); nEl.textContent = nx.t.toUpperCase() + ' in ' + bars + (bars === 1 ? ' bar' : ' bars'); nEl.style.color = SECTION_COL[nx.t] || SECTION_COL.normal; }
+  if (n > 0 && nx) { const bars = Math.ceil((nx.b - beat) / 4); nEl.textContent = nx.t.toUpperCase() + ' in ' + bars + (bars === 1 ? ' bar' : ' bars'); nEl.style.color = SECTION_INK[nx.t] || SECTION_INK.normal; }
   else { nEl.textContent = n > 0 ? 'No further points' : ''; nEl.style.color = ''; }
   {   // TRACK_APP_UI_R561: NEXT TRACK - its deck and whether the lights have it yet
     const N = S.nexttrack, el = $('nxt');
@@ -920,7 +1004,7 @@ function render() {
   $('lastsub').textContent = sub;
   const link = $('link');
   link.querySelector('b').className = S.connected ? 'ok' : '';
-  link.querySelector('span').textContent = Math.round(S.bpm || 0) + ' BPM' + (S.tempo ? ' · ' + S.tempo : '')
+  link.querySelector('span').textContent = (S.bpm > 0 ? Math.round(S.bpm) : '—') + ' BPM' + (S.tempo ? ' · ' + S.tempo : '')
     + (S.decks && S.decks.f > 0 ? ' · D' + S.decks.f : '');   // TRACK_APP_UI_R560: the deck the lights follow
   {   // TRACK_APP_UI_R560: amber - another deck plays while the followed one stands still (held 8 s by TRACK)
     const dw = S.show && S.decks && S.decks.warn ? S.decks.warn : '';
@@ -947,9 +1031,17 @@ function render() {
     link.classList.toggle('warn', !!shown);
     if (shown) link.querySelector('span').textContent = shown;
     // TRACK_APP_FIX_R701: LAST TRACK takes the tempo's place, never a warning's
-    const both = lastShown && (link.classList.contains('warn') || link.classList.contains('dwarn'));
+    let both = lastShown && (link.classList.contains('warn') || link.classList.contains('dwarn'));
     if (both) link.style.display = 'flex';
+    // TRACK_APP_PHONE_R705: a locked BLACKOUT - the desk says it over SETTINGS and HELP (R703), the phone only had its tile on PLAY.
+    // Never while a finger here holds it: nothing moves under it
+    const dk = !!S.blackout && !holding.blackout && !darkSeen(), warned = link.classList.contains('warn') || link.classList.contains('dwarn');
+    cls($('dark'), 'on', dk);
+    if (dk && !warned) link.style.display = 'none';
+    if (dk && (lastShown || warned)) both = true;
     link.parentNode.classList.toggle('both', both);
+    const pd = $('playDot'), held = S.blackout || S.hold || S.stutter;   // held by hand on PLAY: seen from the other tabs
+    pd.style.display = held && tabNow !== 'live' ? '' : 'none'; cls(pd, 'red', S.blackout);
   }
 
   // --- LIVE
@@ -1069,7 +1161,6 @@ function render() {
     // TRACK_APP_PHONE_R549: the TRACK app updates itself (no update-qlc.cmd, about 10 s without light)
     const isApp = U.app === 'TRACK', nm = isApp ? 'TRACK' : 'QLC+';
     $('updL').textContent = nm;
-    $('offline').textContent = 'NO CONNECTION TO ' + nm + ' - TRYING AGAIN ...';
     if (isApp) {
       // TRACK_APP_SHOW_R558: U.what - a build, the rig's new show, or both
       $('updT').textContent = U.st === 1 ? 'UPDATE STARTED' : nb ? (U.latest === 'PSMAIN' ? 'NEW SHOW READY' : 'NEW BUILD ' + U.latest + (U.what && U.what.indexOf('+') >= 0 ? ' + SHOW' : '') + ' READY') : 'TRACK' + (U.installed ? ' · build ' + U.installed : '');
@@ -1126,6 +1217,7 @@ function render() {
     const onStage = g.enabled && (S.cast || []).indexOf(g.key) >= 0;
     const inNext = g.enabled && S.dropMode > 0 && (S.dropSet || []).indexOf(g.key) >= 0;
     cls(row, 'stage', onStage); cls(row, 'next', inNext);
+    cls(row, 'eng', S.planBy === 'engine');              // TRACK_APP_PICKBACK_R705: red = his pick, grey = the engine's plan
     // the line under the name: BASE and the next section, as on the desk (dark chips: readable on any colour)
     const sub = (g.base ? '<i>BASE</i>' : '') + (inNext ? '<b>▶ ' + (g.base ? '' : 'NEXT ') + esc(String(S.plan || '').toUpperCase()) + '</b>' : '');
     const se = row.querySelector('.sub'); if (se.innerHTML !== sub) se.innerHTML = sub;
@@ -1191,6 +1283,7 @@ document.addEventListener('pointerup', padUp);
 document.addEventListener('pointercancel', padUp);
 document.addEventListener('lostpointercapture', padUp);
 const letGoAll = () => {
+  dnOff(true);
   Object.keys(padPtr).forEach(p => delete padPtr[p]);
   Object.keys(pads).forEach(padRelease);
   Object.keys(holdReset).forEach(w => holdReset[w]());   // R475_ALL_LETGO_PHONE: and the buttons' own state
@@ -1244,7 +1337,10 @@ function drawCache() {
   $('clist').innerHTML = h || '<div class="cempty">The cache is empty.</div>';
 }
 // two taps, 4 s apart at most - as the desk's tiles
+const cArmedAt = {};
 function cArm(key) {
+  if (cArmed[key] && Date.now() - cArmedAt[key] < 400) return false;   // TRACK_APP_PHONE_R705: a double tap is not SURE? answered
+  cArmedAt[key] = Date.now();
   if (cArmed[key]) { clearTimeout(cArmed[key]); delete cArmed[key]; return true; }
   cArmed[key] = setTimeout(() => { delete cArmed[key]; drawCache(); }, 4000);
   return false;
@@ -1290,7 +1386,7 @@ function mockApply(cmd) {
 const q = new URLSearchParams(location.search);
 if (q.get('mock')) {
   mockOn = true;
-  $('offline').classList.remove('on');
+  offline(false);
   S = {upd: {latest: '473', installed: '472', avail: true, found: true, st: 0}, show: true, title: 'Calvin Who - Midnight Session (Extended)', state: 'build', override: '', beat: 129, beats: 392, playing: true,
     bpm: 126, tempo: 'LINK', connected: true, test: false, energy: 72,
     markers: [{b: 1, t: 'intro'}, {b: 33, t: 'normal'}, {b: 81, t: 'break'}, {b: 97, t: 'build'}, {b: 165, t: 'drop'}, {b: 229, t: 'break'}, {b: 261, t: 'build'}, {b: 293, t: 'drop'}, {b: 357, t: 'outro'}],
@@ -1301,7 +1397,7 @@ if (q.get('mock')) {
              {key: 'Animation Laser', enabled: false, switchOnly: true}, {key: 'Mini 4 Eyes', enabled: true}],
     trims: {'Laserbars': 1, 'Strobes All': 0.5, 'Shark Zoom Wash': 1, 'Animation Laser': 1, 'Mini 4 Eyes': 0.5},
     stage: ['Laserbars', 'Shark Zoom Wash', 'Mini 4 Eyes'],
-    cast: ['Shark Zoom Wash', 'Mini 4 Eyes'], dropMode: 1, dropSet: ['Laserbars', 'Shark Zoom Wash'], plan: 'break', gflash: [],   // R469_PHONE_RIG
+    cast: ['Shark Zoom Wash', 'Mini 4 Eyes'], dropMode: 1, dropSet: ['Laserbars', 'Shark Zoom Wash'], plan: 'break', planBy: q.get('planby') || 'engine', gflash: [],   // R469_PHONE_RIG, TRACK_APP_PICKBACK_R705
     last: {stage: +(q.get('last') || 0), shown: q.get('last') !== null, left: 198, closeMin: 9, closeAt: '03:00'}};
   {   // TRACK_APP_CACHE_PHONE_R572 (mock): today, yesterday, an old night, one from before play times
     const H = 3600000, t0 = new Date(); t0.setHours(0, 31, 0, 0);
