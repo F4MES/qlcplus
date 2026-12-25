@@ -248,6 +248,7 @@ TrackManager::TrackManager(QQuickView *view, Doc *doc, QObject *parent)
     }, Qt::QueuedConnection);
     // ROOM (by clock, or a tap) is the ENERGY trim: one dial, not two
     connect(m_engine, &TrackEngine::roomChanged, this, &TrackManager::setEnergyTrim);
+    connect(m_engine, &TrackEngine::controlEnergyShown, this, &TrackManager::energyChanged);     // TRACK_APP_CONTROL_R711
     // R184_START_SCENE_INIT: tonight's state, and the clock's ENERGY at once -
     // it used to arrive on the first beat, so SHOW ON before the music
     // started saw last night's slider
@@ -1585,10 +1586,14 @@ QString TrackManager::tempoSource() const    // R308_TEMPO_SOURCE_FN: as engineB
         return QStringLiteral("TRACK");
     return QStringLiteral("CLOCK");
 }
-int TrackManager::energyTrim() const { return m_energyTrim; }
+int TrackManager::energyTrim() const { return m_engine != nullptr ? m_engine->controlEnergy(m_energyTrim) : m_energyTrim; }  // TRACK_APP_CONTROL_R711
 
 void TrackManager::setEnergyTrim(int percent)
 {
+    // TRACK_APP_CONTROL_R711: while WAIT FOR is open a hand on ENERGY waits for the next section (the clock is no hand)
+    if (percent >= 0 && percent <= 200 && m_engine != nullptr && sender() != m_engine
+        && m_engine->controlCaughtEnergy(percent, m_energyTrim))
+        return;
     if (percent == m_energyTrim || percent < 0 || percent > 200)
         return;
     // R482_LOG_ENERGY_HAND: a hand (the desk's slider or the phone), not the clock - announceRoom()
@@ -2907,6 +2912,9 @@ QVariantList TrackManager::midiTargets() const
     if (m_engine != nullptr)                     // TRACK_APP_SOLO_R707: SOLO's tiles, the lamp types this rig has
         for (const QString &type : m_engine->soloTypes())
             add(QStringLiteral("solo:") + type, QStringLiteral("SOLO ") + type.toUpper(), MidiButton);
+    if (m_engine != nullptr)                     // TRACK_APP_CONTROL_R711: they work whatever the page shows
+        for (const QStringList &c : m_engine->controlMidiTargets())
+            add(c.at(0), c.at(1), c.at(2).toInt());
     add(QStringLiteral("energyAuto"), QStringLiteral("ENERGY AUTO"), MidiButton);
     add(QStringLiteral("followMusic"), QStringLiteral("SECTION AUTO"), MidiButton);
     add(QStringLiteral("positionAuto"), QStringLiteral("POSITION AUTO"), MidiButton);
@@ -3204,6 +3212,14 @@ void TrackManager::midiFader(int idx, int raw, qint64 now)
     MidiMap &m = m_midiMaps[idx];
     const QString target = m.target;
     const qreal v = raw / 255.0;
+    if (target.startsWith(QLatin1String("control:touch-")))      // TRACK_APP_CONTROL_R711: a knob is his finger, there is nothing to pick up
+    {
+        const bool moved = m.lastRaw >= 0 && raw != m.lastRaw;
+        m.lastRaw = raw;
+        if (moved)
+            m_engine->controlKnob(target.endsWith(QLatin1Char('y')), v);
+        return;
+    }
     const qreal cur = midiCurrent(target);
     if (cur < 0)
     {
@@ -3382,6 +3398,13 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                     m.pressMs = now;
                 }
             }
+            else if (target.startsWith(QLatin1String("control:")))   // TRACK_APP_CONTROL_R711
+            {
+                m.armed = (pc >= 384 && pc <= 511) == false;         // (a Program Change has no release: a tap)
+                m_engine->controlMidi(target.mid(8), true);
+                if (m.armed == false)
+                    m_engine->controlMidi(target.mid(8), false);
+            }
             m_engine->noteMidi(target + QStringLiteral(":1"));
         }
         else if (release && m.armed)
@@ -3395,6 +3418,8 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                 m_engine->setBlackout(false);
             else if (target == QLatin1String("stutter") && now - m.pressMs >= TRACK_MIDI_TAP_MS)
                 m_engine->setStutter(false);     // a quick press latches it (R427)
+            else if (target.startsWith(QLatin1String("control:")))
+                m_engine->controlMidi(target.mid(8), false);         // TRACK_APP_CONTROL_R711
             m_engine->noteMidi(target + QStringLiteral(":0"));
         }
         m_midiDirty = true;
@@ -3424,6 +3449,8 @@ void TrackManager::midiTap(const QString &target)
         allAuto();
     else if (target.startsWith(QLatin1String("solo:")))      // TRACK_APP_SOLO_R707
         e->soloTap(target.mid(5));
+    else if (target.startsWith(QLatin1String("control:")))   // TRACK_APP_CONTROL_R711
+        e->controlMidi(target.mid(8), true);
     else if (target == QLatin1String("energyAuto"))
         e->setRoomAuto(true);
     else if (target == QLatin1String("followMusic"))
@@ -3467,6 +3494,8 @@ void TrackManager::midiTap(const QString &target)
 void TrackManager::allAuto()
 {
     // R486_MI_ALL_AUTO: the page's allAuto() (runde 396 + HAZE AUTO, Tobias 20-10), for a pad
+    if (m_engine != nullptr)
+        m_engine->controlGiveBack();             // TRACK_APP_CONTROL_R711: AGAIN and BALL end; nothing waits any more, and nothing below is kept
     if (m_engine == nullptr)
         return;
     m_engine->setRoomAuto(true);
@@ -3741,6 +3770,8 @@ void TrackManager::midiRelease(MidiMap &m)
         }
         else if (m.target == QLatin1String("stutter"))
             m_engine->setStutter(false);
+        else if (m.target.startsWith(QLatin1String("control:")))
+            m_engine->controlMidi(m.target.mid(8), false);           // TRACK_APP_CONTROL_R711
     }
     // R487_B1_BURST_CLEAR: a haze burst ends with its mapping - back to his limit first.
     // The same applies to reassignment, UNDO and import, preserving midiTick's ownership check.
@@ -6147,6 +6178,15 @@ void TrackManager::runEngine(bool sectionChanged)
     // Energy = BPM dial x how loud this section is. The section's LEVEL slider
     // goes in separately as a brightness trim, so it cannot change how many
     // effects join.
+    // TRACK_APP_CONTROL_R711: what waited falls on this beat - ENERGY here, the rest in the engine's own beat
+    int r711Percent = -1;
+    bool r711Auto = false;
+    if (m_engine->controlDue(state, beat, secStart, &r711Percent, &r711Auto))
+    {
+        m_engine->setRoomAuto(r711Auto);
+        if (r711Percent >= 0)
+            setEnergyTrim(r711Percent);
+    }
     qreal se = sectionEnergy(stateBeat);
     qreal en = energy();
     if (se >= 0.0)

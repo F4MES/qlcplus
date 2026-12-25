@@ -67,6 +67,15 @@ class Function;
 class Fixture;
 class Scene;
 class Doc;
+class TrackControl;                // TRACK_APP_CONTROL_R711 (trackcontrol.h)
+struct R711Beat                    // ... inside a beat the engine's own calls are not his hand
+{
+    explicit R711Beat(TrackControl *c);
+    ~R711Beat();
+    R711Beat(const R711Beat &) = delete;
+    R711Beat &operator=(const R711Beat &) = delete;
+    TrackControl *control;
+};
 struct MicTap;                     // R467_MIC_CHECK (track_runtime/miccheck.inc.cpp)
 class QSettings;
 class QRandomGenerator;
@@ -475,6 +484,30 @@ class TrackEngine : public QObject
     Q_PROPERTY(QStringList soloReady READ soloReady NOTIFY soloChanged)
     Q_PROPERTY(QString solo READ solo NOTIFY soloChanged)
     Q_PROPERTY(QString soloUntil READ soloUntil NOTIFY soloChanged)
+    /** TRACK_APP_CONTROL_R711: the light played by hand on top of the show (trackcontrol.h). What each says: CONTROL.md; what
+     *  moves by itself has a NOTIFY of its own, 20 a second at most */
+    Q_PROPERTY(bool controlReady READ controlReady NOTIFY controlChanged)
+    Q_PROPERTY(QStringList controlTypes READ controlTypes NOTIFY controlChanged)
+    Q_PROPERTY(QStringList controlOn READ controlOn NOTIFY controlChanged)
+    Q_PROPERTY(QStringList controlHeld READ controlHeld NOTIFY controlChanged)
+    Q_PROPERTY(bool controlShown READ controlShown WRITE setControlShown NOTIFY controlChanged)
+    Q_PROPERTY(bool controlRuns READ controlRuns NOTIFY controlChanged)
+    Q_PROPERTY(int controlDarkBeats READ controlDarkBeats NOTIFY controlChanged)
+    Q_PROPERTY(int controlAgainBars READ controlAgainBars NOTIFY controlChanged)
+    Q_PROPERTY(bool controlAgainOn READ controlAgainOn NOTIFY controlChanged)
+    Q_PROPERTY(QVariantList controlAgainMarks READ controlAgainMarks NOTIFY controlChanged)
+    Q_PROPERTY(qreal controlAgainPos READ controlAgainPos NOTIFY controlMoved)
+    Q_PROPERTY(QVariantMap controlSpot READ controlSpot NOTIFY controlMoved)
+    Q_PROPERTY(bool controlWindOn READ controlWindOn NOTIFY controlChanged)
+    Q_PROPERTY(int controlWindBeats READ controlWindBeats NOTIFY controlChanged)
+    Q_PROPERTY(QString controlWindTo READ controlWindTo NOTIFY controlChanged)
+    Q_PROPERTY(qreal controlWindPos READ controlWindPos NOTIFY controlMoved)
+    Q_PROPERTY(int controlBallState READ controlBallState NOTIFY controlChanged)
+    Q_PROPERTY(bool controlWaiting READ controlWaiting NOTIFY controlChanged)
+    Q_PROPERTY(QString controlWaitFor READ controlWaitFor NOTIFY controlChanged)
+    Q_PROPERTY(int controlWaitCount READ controlWaitCount NOTIFY controlChanged)
+    Q_PROPERTY(QStringList controlWaitKeys READ controlWaitKeys NOTIFY controlChanged)
+    Q_PROPERTY(bool controlWaitOnOne READ controlWaitOnOne NOTIFY controlChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -1422,7 +1455,7 @@ public:
      *  in the colour leading now and its partner; AUTO (0) keeps the tiles and
      *  hands fade/chase back to the engine (the AUTO tile clears them). */
     Q_INVOKABLE void setColourMode(int mode);
-    int colourMode() const { return m_colourMode; }
+    int colourMode() const;                  // TRACK_APP_CONTROL_R711 (trackcontrol.cpp)
     int colourStyle() const { return m_layerStyle; }
     qreal colourFadeT() const;
     QString colourFadeFrom() const;
@@ -1472,7 +1505,7 @@ public:
     void setStartScene(bool on);
     /** R379_ZERO_START: keepTiles - the DJ's own tiles stay (red only without) */
     void setStartScene(bool on, bool keepTiles);
-    QString positionMode() const { return m_positionMode; }
+    QString positionMode() const;            // TRACK_APP_CONTROL_R711 (trackcontrol.cpp)
     void setPositionMode(const QString &mode);
     /** Draw the opening picture: the IDLE functions for the aim, every group
      *  lit in one colour, no motion. Follows the colour tiles, MASTER and the
@@ -1767,6 +1800,13 @@ signals:
     void micRecChanged();
     void dropSetChanged();               // R431_DROP_PICK
     void soloChanged();                  // TRACK_APP_SOLO_R707
+    // TRACK_APP_CONTROL_R711
+    void controlChanged();
+    void controlMoved();                 // what runs by itself: AGAIN's line, the light under his finger, the wall of WIND UP
+    void controlHit(const QString &type, bool loop, int ms);     // a hit went out now; its light falls to a tenth in ms
+    void controlWave(qreal x, qreal y, qreal x2, qreal y2, int ms, bool loop);     // a throw runs from here to there
+    void controlLanded(int count);       // what waited has fallen
+    void controlEnergyShown();           // TrackManager: the ENERGY his tile shows is another (it waits, or waits no more)
     void liveChanged();
     void labChanged();                   // R410_LAB
     void tasteChanged();                 // R436_LEARNED
@@ -2616,6 +2656,7 @@ private:
         const TrackGroup &g = m_groups[group];
         if (g.lasers == false || g.patternDevice)
             return;                          // the bars only: the animation laser has no aim to move
+        r711Mirrors(group, aim);             // TRACK_APP_CONTROL_R711: what his hand has lit there: dark first, if they are too low
         m_r503AimMs.insert(group, m_clock.elapsed());
         m_r503AimFid.insert(group, aim);
     }
@@ -3128,6 +3169,57 @@ public:
     QString solo() const { return m_r707Type; }
     QString soloUntil() const { return m_r707Type.isEmpty() ? QString() : m_r707Coming ? m_r707After : m_r707Next; }
     Q_INVOKABLE void soloTap(const QString &type);
+    // TRACK_APP_CONTROL_R711: his hand (all of it in trackcontrol.cpp)
+    bool controlReady() const;
+    QStringList controlTypes() const;
+    QStringList controlOn() const;
+    QStringList controlHeld() const;
+    bool controlShown() const;
+    void setControlShown(bool on);
+    bool controlRuns() const;
+    int controlDarkBeats() const;
+    int controlAgainBars() const;
+    bool controlAgainOn() const;
+    QVariantList controlAgainMarks() const;
+    qreal controlAgainPos() const;
+    QVariantMap controlSpot() const;
+    bool controlWindOn() const;
+    int controlWindBeats() const;
+    QString controlWindTo() const;
+    qreal controlWindPos() const;
+    int controlBallState() const;
+    bool controlWaiting() const;
+    QString controlWaitFor() const;
+    int controlWaitCount() const;
+    QStringList controlWaitKeys() const;
+    bool controlWaitOnOne() const;
+    Q_INVOKABLE void controlPad(const QString &type, bool down);
+    Q_INVOKABLE void controlDark(bool down);
+    Q_INVOKABLE void controlAgain();
+    Q_INVOKABLE void controlTouch(int phase, qreal x, qreal y);
+    Q_INVOKABLE void controlThrow(qreal x, qreal y, qreal dx, qreal dy, bool fast);
+    Q_INVOKABLE void controlWind(bool down);
+    Q_INVOKABLE void controlBall();
+    Q_INVOKABLE void controlWait();
+    Q_INVOKABLE void controlWaitNow();
+    Q_INVOKABLE void controlWaitClear();
+    // TrackManager's ENERGY waits too: a hand on it is kept, the slider shows what waits, and it falls before the beat is asked for
+    bool controlCaughtEnergy(int percent, int live);
+    int controlEnergy(int live) const;
+    bool controlDue(const QString &state, int beat, int secStart, int *percent, bool *automatic);
+    void controlGiveBack();                                  // ALL AUTO: what of CONTROL goes on by itself ends (on the 1), what waits is forgotten
+    void controlMidi(const QString &what, bool down);        // a controller: "bars", "dark", "again", "throw-away" ... (no "still held" there)
+    void controlKnob(bool vertical, qreal v);                // ... two knobs that are his finger on the surface
+    QList<QStringList> controlMidiTargets();                 // for MIDI LEARN: { target, name, kind }
+    friend class TrackControl;
+    TrackControl *m_control = nullptr;
+    bool r711Over() const;                       // CONTROL has the room: the engine's own flashed pictures step aside
+    bool r711Holds(const QString &group) const;  // ... these lamps: no dark mask, no eye picture on top of his light
+    qreal r711Rest(const QString &group) const;  // ... and how far down the engine's light on them is
+    void r711Mirrors(const QString &group, quint32 aim);
+    static bool r711Banned(const QString &colour);
+    static QStringList r711Pairs(const QString &colour);
+    bool r711Caught(const char *call, const QString &text = QString(), int number = 0);      // WAIT FOR: his tap is kept, not done
     QString r707TypeOf(const QString &key) const;                  // a lamp group's tile ("" the Minis: never a solo)
     QSet<QString> r707GroupsOf(const QString &type) const;         // ... and a tile's groups that are on tonight
     QStringList r707Types(bool tonight) const;

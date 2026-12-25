@@ -68,6 +68,7 @@ set(SRC_FILES
     tardis/simplecrypt.cpp tardis/simplecrypt.h
     tardis/tardis.cpp tardis/tardis.h
     trackmanager.cpp trackmanager.h
+    trackcontrol.cpp trackcontrol.h
     trackengine.cpp trackengine.h trackstagepolicy.h barcoverage.h showphrases.h programlottery.h
     treemodel.cpp treemodel.h
     treemodelitem.cpp treemodelitem.h

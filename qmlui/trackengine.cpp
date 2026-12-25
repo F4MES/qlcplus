@@ -36,6 +36,7 @@
 #include <cmath>
 
 #include "trackengine.h"
+#include "trackcontrol.h"          // TRACK_APP_CONTROL_R711
 #include "trackaim.h"              // TRACK_APP_AIM_R710: where a moving head's light lands
 #include "trackmanager.h"          // the trackmanager/* settings keys
 #include "inputoutputmap.h"
@@ -193,6 +194,10 @@ static bool engineColoursPair(const QString &a, const QString &b)
 {
     return engineMixesWith().value(a).contains(b) || engineMixesWith().value(b).contains(a);
 }
+
+// TRACK_APP_CONTROL_R711: trackcontrol.cpp asks these two
+bool TrackEngine::r711Banned(const QString &colour) { return engineBannedColour(colour); }
+QStringList TrackEngine::r711Pairs(const QString &colour) { return engineMixesWith().value(colour); }
 #define ENGINE_HAZE_SCENE     QStringLiteral("TRACK Haze")
 #define ENGINE_FAN_SCENE      QStringLiteral("TRACK Fan")
 
@@ -283,6 +288,7 @@ TrackEngine::TrackEngine(Doc *doc, QObject *parent)
     m_docTimer.setInterval(0);         // the next turn of the event loop
     connect(&m_docTimer, SIGNAL(timeout()), this, SLOT(slotDocSettled()));
     connect(this, &TrackEngine::liveChanged, this, &TrackEngine::r707Tell);      // TRACK_APP_SOLO_R707
+    m_control = new TrackControl(this);  // TRACK_APP_CONTROL_R711
 
     m_fadeTimer.setInterval(20);       // 50 a second: a fade, not a staircase
     connect(&m_fadeTimer, SIGNAL(timeout()), this, SLOT(slotFadeTimer()));
@@ -387,6 +393,8 @@ TrackEngine::~TrackEngine()
     r497TapSave(true);                   // R544_TAPS_FLUSH_END: the last taps of the night (2-minute writes)
     qualityFinish(QStringLiteral("shutdown"));
     stopAll();
+    delete m_control;                    // TRACK_APP_CONTROL_R711
+    m_control = nullptr;
     micShutdown();                       // R467_MIC_CHECK
     crumbsEnd();                         // R435_CRUMBS
 }
@@ -7926,7 +7934,8 @@ void TrackEngine::setAutoDark(bool on)
             continue;
         // R513_LIVE_PAD_AUTODARK: not the dark mask of a group his pad holds (lightsOutFor)
         if (on && m_blackout == false && m_padFlash.contains(m_darkScenes.key(dfid)) == false
-            && r571StabThrough(m_darkScenes.key(dfid)) == false)   // TRACK_APP_STAB_R571
+            && r571StabThrough(m_darkScenes.key(dfid)) == false   // TRACK_APP_STAB_R571
+            && r711Holds(m_darkScenes.key(dfid)) == false)        // TRACK_APP_CONTROL_R711
             df->flash(m_doc->masterTimer(), true, true);
         else
             df->unFlash(m_doc->masterTimer());
@@ -10555,10 +10564,17 @@ void TrackEngine::setHoldAuto(bool on)
  * Live controls
  *********************************************************************/
 
-QString TrackEngine::colourOverride() const { return m_override; }
+QString TrackEngine::colourOverride() const
+{
+    if (m_control != nullptr && m_control->waiting())        // TRACK_APP_CONTROL_R711
+        return m_control->colours(m_overrideSet).value(0);
+    return m_override;
+}
 
 void TrackEngine::setColourOverride(QString colour)
 {
+    if (r711Caught("colour", colour))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     // R503_SAVED_TILE_KEEPS (runde 503; r501, Tobias 10-25: a saved look is "programmet, men med den farve
     // motoren (eller jeg selv) har valgt"): his colour hand stopped the saved look playing, so one tile tap
     // threw its figure and form away. A saved look carries no colour now - only UNDO's restore (its own
@@ -10599,10 +10615,12 @@ void TrackEngine::setColourOverride(QString colour)
         emit liveChanged();
 }
 
-QStringList TrackEngine::colourOverrides() const { return m_overrideSet; }
+QStringList TrackEngine::colourOverrides() const { return m_control != nullptr ? m_control->colours(m_overrideSet) : m_overrideSet; }   // TRACK_APP_CONTROL_R711
 
 void TrackEngine::toggleColourOverride(const QString &colour)
 {
+    if (r711Caught("tile", colour))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     // R503_SAVED_TILE_TOGGLE: a tile keeps the saved look playing (R503_SAVED_TILE_KEEPS) - UNDO's restore goes
     if (engineBannedColour(colour) == false && m_palette.contains(colour))      // (one that is refused changes nothing)
         r709SavedTiles();                // SAVED_LOOKS_HAND: his newer colour choice wins; TRACK_APP_HANDBACK_R709
@@ -10742,6 +10760,8 @@ QString TrackEngine::setPartnerOf(int leadIdx) const
 
 void TrackEngine::setColourMode(int mode)
 {
+    if (r711Caught("mode", QString(), mode))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     // R503_SAVED_TILE_MODE: FADE/CHASE keep the saved look playing (R503_SAVED_TILE_KEEPS) - UNDO's restore goes
     r709SavedTiles();                    // SAVED_LOOKS_HAND: his newer colour choice wins; TRACK_APP_HANDBACK_R709
     // R370_COLOUR_MODE (Tobias 10-06: "fade og chase ... naar man trykker paa
@@ -11760,10 +11780,12 @@ QString TrackEngine::importSettings()
     return tr("loaded %1 settings - restart QLC+ for the Track page's own values").arg(n);
 }
 
-int TrackEngine::speed() const { return m_speed; }
+int TrackEngine::speed() const { return m_control != nullptr ? m_control->speed(m_speed) : m_speed; }   // TRACK_APP_CONTROL_R711
 
 void TrackEngine::setSpeed(int speed)
 {
+    if (r711Caught("speed", QString(), speed))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     speed = qBound(-2, speed, 1);         // TRACK_APP_SPEED_R563: -2 = 1/4
     if (speed == m_speed)
         return;
@@ -14021,6 +14043,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
 {
     if (m_doc == nullptr)
         return;
+    const R711Beat r711Beat(m_control);  // TRACK_APP_CONTROL_R711: what the beat calls is the engine's, not his hand
     // B23: a Doc edit (or a project load) has not settled yet - this
     // beat was already queued behind it, and slotDocSettled() runs on the next
     // turn of the event loop. Not on the old ids, as the pulse, fade and
@@ -14121,6 +14144,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         return;
     }
     r707Top(state, beat, secStart, nextState, sectionChanged);   // TRACK_APP_SOLO_R707: is it still on - and the engine's own back
+    m_control->top(state, beat, secStart, nextState, beatsToNext);   // TRACK_APP_CONTROL_R711: a new section
     m_hardStart = m_autoDark;    // runde 356: the light is dark as this beat begins
     // TRACK_APP_KICKSTART_R673: a programme started without its fade-in on an earlier beat (below) has its own
     // fades back - the override is lifted, its later steps fade as they were drawn
@@ -22369,6 +22393,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_pulseTimer.start();
     r497BloomStart();                    // R497_A1_BLOOM_START: the rings' first frame, the beat drawn
     r498RushStart();                     // R498_R_START: the room rush's first frame, the beat drawn
+    m_control->drawn(beatInBar);         // TRACK_APP_CONTROL_R711: what of his lands on this beat
     r509BarsStart();                     // R509_BARS_START (runde 509, BARS): the arpeggio's first frame, the timer
     r621EyesStart();                     // TRACK_APP_BARSFORMS_R621: the helix's eyes - the colour checked, the timer
     r507SuckStart();                     // R507_SUCK_START_CALL: the build's suck - this beat's wall, the beat drawn
@@ -24456,6 +24481,7 @@ void TrackEngine::reapplyLevels()
     r498RushFrame(m_clock.elapsed());    // R498_R_REAPPLY: a lit lamp of the rush follows a stab's dark, MASTER, a trim
     r507SuckFrame(m_clock.elapsed());    // R507_SUCK_REAPPLY: the build's suck, as the timer
     r509PauseFrame(m_clock.elapsed());   // R509_PAUSE_REAPPLY: the comeback hit follows the dark's end, BLACKOUT, MASTER
+    m_control->refresh();                // TRACK_APP_CONTROL_R711: his own light follows BLACKOUT, MASTER, a fader at once
 }
 
 /* =====================================================================
@@ -26702,10 +26728,12 @@ void TrackEngine::saveNight() const
     settings.setValue(SETTINGS_ENGINE_GROUPTRIM, trims.join(';'));
 }
 
-bool TrackEngine::roomAuto() const { return m_roomAuto; }
+bool TrackEngine::roomAuto() const { return m_control != nullptr ? m_control->energyAuto(m_roomAuto) : m_roomAuto; }   // TRACK_APP_CONTROL_R711
 
 void TrackEngine::setRoomAuto(bool on)
 {
+    if (r711Caught("energyAuto", QString(), on ? 1 : 0))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (on == m_roomAuto)
         return;
     m_roomAuto = on;
@@ -27503,6 +27531,8 @@ void TrackEngine::applyHeadHold(bool restart)
 
 void TrackEngine::setPositionMode(const QString &mode)
 {
+    if (r711Caught("heads", mode))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     // R378_POSITIONS (Tobias 10-06: "Positions med en AUTO knap ... START
     // POSITION, Soejle midt, lige ned"): held until AUTO
     if (mode.isEmpty() == false && mode != QStringLiteral("start")
@@ -36359,6 +36389,8 @@ void TrackEngine::r707End(const QString &why)
 
 void TrackEngine::r707Stop(const QString &why)
 {
+    if (m_control != nullptr)
+        m_control->stop(why);            // TRACK_APP_CONTROL_R711
     r707Give();
     r707End(why);
     m_r707Live = m_r707On = m_r707Turn = m_r707Fresh = false;
@@ -40138,7 +40170,8 @@ void TrackEngine::padDarkMask(const QString &key)
     if (df == nullptr)
         return;
     const bool want = m_autoDark && m_blackout == false && m_padFlash.contains(key) == false
-                   && r571StabThrough(key) == false;   // TRACK_APP_STAB_R571
+                   && r571StabThrough(key) == false   // TRACK_APP_STAB_R571
+                   && r711Holds(key) == false;        // TRACK_APP_CONTROL_R711: his light plays through it
     if (want && df->flashing() == false)
         df->flash(m_doc->masterTimer(), true, true);
     else if (want == false && df->flashing())
@@ -45849,7 +45882,8 @@ void TrackEngine::r493DiscoLevel()
         return;
     qreal out = 0.0;
     if (m_r493DiscoPhase == 2 && lightsOut() == false && m_groupOff.contains(m_r493DiscoGroup) == false)
-        out = qBound(0.0, m_r493DiscoTarget * qBound(0.0, m_r493DiscoRamp, 1.0) * masterOut() * trimOf(m_r493DiscoGroup), 1.0);
+        out = qBound(0.0, m_r493DiscoTarget * qBound(0.0, m_r493DiscoRamp, 1.0) * masterOut() * trimOf(m_r493DiscoGroup)
+                          * r711Rest(m_r493DiscoGroup), 1.0);      // TRACK_APP_CONTROL_R711
     m_r493DiscoAttr = look->requestAttributeOverride(ENGINE_INTENSITY_ATTR, out);
 }
 
@@ -45934,6 +45968,7 @@ void TrackEngine::r493DiscoBeat(const QSet<QString> &castSet, const QString &sta
                 foreach (quint32 fid, e->m_r493DiscoFx)
                     held.insert(fid);
             }
+            e->m_control->turning(&held);    // TRACK_APP_CONTROL_R711: and the heads his finger turns
             if (held != e->m_r493Yield)
                 e->r493YieldHeads(held);
         }
@@ -46804,6 +46839,15 @@ bool TrackEngine::r497BloomFrame(qint64 now)
         const int want = on ? 2 : 1;
         Function *litF = r < m_r497BloomLit.count() ? m_doc->function(m_r497BloomLit.at(r)) : nullptr;
         Function *darkF = r < m_r497BloomDark.count() ? m_doc->function(m_r497BloomDark.at(r)) : nullptr;
+        if (r711Over())                  // TRACK_APP_CONTROL_R711: it runs on, unseen, for as long as his hand has the room
+        {
+            if (m_r497BloomShown.at(r) != 0 && litF != nullptr)
+                litF->unFlash(m_doc->masterTimer());
+            if (m_r497BloomShown.at(r) != 0 && darkF != nullptr)
+                darkF->unFlash(m_doc->masterTimer());
+            m_r497BloomShown[r] = 0;
+            continue;
+        }
         if (darkF == nullptr || (on && litF == nullptr))
         {
             r497BloomStop();
@@ -48967,6 +49011,8 @@ bool TrackEngine::r498RushFrame(qint64 now)
             const bool on = pos >= at && pos < at + (isStrobe ? strobeSlice : washSlice);
             want = on ? 2 : (isStrobe ? 1 : 0);
         }
+        if (r711Over())
+            want = 0;                    // TRACK_APP_CONTROL_R711
         Function *litF = i < m_r498RushLit.count() ? m_doc->function(m_r498RushLit.at(i)) : nullptr;
         Function *dimF = i < m_r498RushDim.count() ? m_doc->function(m_r498RushDim.at(i)) : nullptr;
         Function *darkF = i < m_r498RushDark.count() ? m_doc->function(m_r498RushDark.at(i)) : nullptr;
@@ -49927,7 +49973,8 @@ void TrackEngine::r507SuckApply()
     {
         const int from = i < m_r507SuckDarkAt.count() ? m_r507SuckDarkAt.at(i) : -1;
         Function *darkF = i < m_r507SuckDark.count() ? m_doc->function(m_r507SuckDark.at(i)) : nullptr;
-        const bool want = m_r507SuckPaused == false && from >= 0 && m_r507SuckBeatNow >= from && darkF != nullptr;
+        const bool want = m_r507SuckPaused == false && from >= 0 && m_r507SuckBeatNow >= from && darkF != nullptr
+                       && r711Over() == false;   // TRACK_APP_CONTROL_R711
         if (m_r507SuckShown.at(i) == want)
             continue;
         if (want)
@@ -51007,6 +51054,8 @@ bool TrackEngine::r509PauseFrame(qint64 now)
             want = pos < R509_PAUSE_WASH_SLICE ? 2 : 0;
         else if (m_r509PauseWithStrobes)
             want = pos < R509_PAUSE_STROBE_SLICE ? 2 : 1;   // then dark until the next beat
+        if (r711Over())
+            want = 0;                    // TRACK_APP_CONTROL_R711
         Function *litF = i < m_r509PauseLit.count() ? m_doc->function(m_r509PauseLit.at(i)) : nullptr;
         Function *dimF = i < m_r509PauseDim.count() ? m_doc->function(m_r509PauseDim.at(i)) : nullptr;
         Function *darkF = i < m_r509PauseDark.count() ? m_doc->function(m_r509PauseDark.at(i)) : nullptr;
@@ -51503,6 +51552,8 @@ bool TrackEngine::r509BarsArpScenes()
 void TrackEngine::r509BarsArpEyes(int pos)
 {
     // the pair on show: the new one flashed, the old one let go (-1: none)
+    if (r711Holds(m_r509BarsKey))
+        pos = -1;                        // TRACK_APP_CONTROL_R711: his light is on the whole bar
     if (pos == m_r509BarsEyeShown || m_doc == nullptr)
         return;
     if (m_r509BarsEyeShown >= 0 && m_r509BarsEyeShown < m_r509BarsEyeIds.count())
@@ -51841,6 +51892,8 @@ bool TrackEngine::r621EyeScenes()
 
 void TrackEngine::r621ShowEyes(int pos)
 {
+    if (pos >= 0 && r711Holds(dropFormBars()))
+        pos = -1;                        // TRACK_APP_CONTROL_R711
     if (pos == m_r621EyeShown || m_doc == nullptr)
         return;
     if (m_r621EyeShown >= 0 && m_r621EyeShown < m_r621EyeIds.count())
@@ -56283,9 +56336,9 @@ bool TrackEngine::r552Engaged() const
     return m_r552On || m_r552Aim.isEmpty() == false;
 }
 
-QString TrackEngine::barsAim() const { return m_r552Aim; }
-bool TrackEngine::barsOn() const { return m_r552On; }
-bool TrackEngine::barsChase() const { return m_r552On && m_r552Chase; }
+QString TrackEngine::barsAim() const { return m_control != nullptr ? m_control->barsAim(m_r552Aim) : m_r552Aim; }   // TRACK_APP_CONTROL_R711
+bool TrackEngine::barsOn() const { return m_control != nullptr ? m_control->barsOn(m_r552On) : m_r552On; }   // TRACK_APP_CONTROL_R711
+bool TrackEngine::barsChase() const { return m_control != nullptr ? m_control->barsChase(m_r552On && m_r552Chase) : m_r552On && m_r552Chase; }   // TRACK_APP_CONTROL_R711
 
 bool TrackEngine::barsAvailable() const
 {
@@ -56518,6 +56571,8 @@ void TrackEngine::r552Changed(const QString &why)
 
 void TrackEngine::setBarsAim(const QString &aim)
 {
+    if (r711Caught("barsAim", aim))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (aim.isEmpty() == false && aim != QStringLiteral("home") && aim != QStringLiteral("under")
         && aim != QStringLiteral("down"))
         return;
@@ -56547,6 +56602,8 @@ void TrackEngine::r552StillMove(const QString &key, TrackMove &mv) const
 
 void TrackEngine::setBarsOn(bool on)
 {
+    if (r711Caught("barsOn", QString(), on ? 1 : 0))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (on == m_r552On)
         return;
     ensureTable();
@@ -56559,6 +56616,8 @@ void TrackEngine::setBarsOn(bool on)
 
 void TrackEngine::setBarsChase(bool chase)
 {
+    if (r711Caught("barsChase", QString(), chase ? 1 : 0))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (chase == (m_r552On && m_r552Chase))
         return;
     ensureTable();
@@ -56572,6 +56631,8 @@ void TrackEngine::setBarsChase(bool chase)
 
 void TrackEngine::barsAuto()
 {
+    if (r711Caught("barsAuto"))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (r552Engaged() == false && m_r552Chase == false)
         return;
     m_r552On = false;
@@ -57438,9 +57499,14 @@ void TrackEngine::r561Changed(const QString &why)
     emit liveChanged();
 }
 
-bool TrackEngine::aniHand() const { return m_r561On || r561Picked(); }
-bool TrackEngine::aniOn() const { return m_r561On; }
-bool TrackEngine::aniPicked() const { return r561Picked(); }
+bool TrackEngine::aniHand() const
+{
+    if (m_control != nullptr && m_control->waiting())        // TRACK_APP_CONTROL_R711
+        return aniOn() || aniPicked();
+    return m_r561On || r561Picked();
+}
+bool TrackEngine::aniOn() const { return m_control != nullptr ? m_control->laserOn(m_r561On) : m_r561On; }   // TRACK_APP_CONTROL_R711
+bool TrackEngine::aniPicked() const { return m_control != nullptr ? m_control->laserPicked(r561Picked()) : r561Picked(); }   // TRACK_APP_CONTROL_R711
 bool TrackEngine::aniQueued() const { return r561Picked() && m_r561Queued; }
 QString TrackEngine::aniSection() const { return m_r561PickState.isEmpty() ? m_r561State : m_r561PickState; }
 QString TrackEngine::aniNote() const { return m_r561Note; }
@@ -57448,6 +57514,8 @@ QString TrackEngine::aniNote() const { return m_r561Note; }
 QString TrackEngine::aniProgram() const
 {
     // his pick, else the programme on the lasers now ("" none)
+    if (m_control != nullptr && m_control->waiting() && m_control->laserPicked(false))
+        return m_control->laserName(QString());              // TRACK_APP_CONTROL_R711
     if (r561Picked())
         return r561Show(m_r561Fig.section(QLatin1Char('|'), 1));
     const QString key = r561AniKey();
@@ -57481,7 +57549,7 @@ int TrackEngine::r561IndexNow(const QList<QPair<QString, quint32> > &menu) const
 int TrackEngine::aniIndex() const
 {
     const int i = r561IndexNow(r561Figures());
-    return i < 0 ? 0 : i + 1;
+    return m_control->laserIndex(i < 0 ? 0 : i + 1);         // TRACK_APP_CONTROL_R711
 }
 
 int TrackEngine::aniCount() const
@@ -57491,6 +57559,8 @@ int TrackEngine::aniCount() const
 
 void TrackEngine::setAniOn(bool on)
 {
+    if (r711Caught("laserOn", QString(), on ? 1 : 0))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (on == m_r561On)
         return;
     ensureTable();
@@ -57513,7 +57583,7 @@ QVariantList TrackEngine::aniMenu() const
     // the list the page opens: name, his lab look or the show's, and which one is his pick / on now
     QVariantList out;
     const QList<QPair<QString, quint32> > menu = r561Figures();
-    const int now = r561IndexNow(menu);
+    const int now = m_control->laserIndex(r561IndexNow(menu) + 1) - 1;      // TRACK_APP_CONTROL_R711
     for (int i = 0; i < menu.count(); i++)
     {
         QVariantMap m;
@@ -57527,6 +57597,8 @@ QVariantList TrackEngine::aniMenu() const
 
 void TrackEngine::aniPick(int index)
 {
+    if (r711Caught("laser", QString(), index))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     // a programme from the list (-1: ENGINE'S). With ON it plays now, for this section; without ON it
     // waits for the next section and lights the lasers for it
     ensureTable();
@@ -57574,6 +57646,8 @@ void TrackEngine::aniPick(int index)
 
 void TrackEngine::aniStep(int dir)
 {
+    if (r711Caught("laserStep", QString(), dir))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     // the next / the one before in the list (MIDI or a phone of before; 0 = ENGINE'S)
     if (dir == 0)
     {
@@ -57590,6 +57664,8 @@ void TrackEngine::aniStep(int dir)
 
 void TrackEngine::aniAuto()
 {
+    if (r711Caught("laserAuto"))      // TRACK_APP_CONTROL_R711: it waits for the next section
+        return;
     if (aniHand() == false)
         return;
     m_r561On = false;

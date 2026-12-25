@@ -2015,3 +2015,816 @@ void TrackControl::mirrors(const QString &group, quint32 aim)
             lampOff(lamp);
 }
 
+/* =====================================================================
+ *  The frame
+ * ===================================================================== */
+
+bool TrackControl::playing() const
+{
+    return resting() || m_hits.isEmpty() == false || m_waves.isEmpty() == false || m_dark.on || m_land.on || m_wind.on
+        || m_touch.on || m_ghost.on || m_ball.on || m_ball.homing || m_loopL > 0 || m_restKinds.isEmpty() == false || m_pictureMs >= 0
+        || std::any_of(m_turns.constBegin(), m_turns.constEnd(), [this](const Turn &t) {
+               return t.on || t.homeMs >= 0 || e->m_clock.elapsed() < t.homeTill; });
+}
+
+bool TrackControl::runs() const
+{
+    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on;
+}
+
+void TrackControl::wake()
+{
+    if (m_awake && lamps())
+        return;
+    if (e->m_doc == nullptr || lamps() == false)
+        return;
+    m_awake = true;
+    m_hueMs = -1000;
+    m_ran = grid(e->m_clock.elapsed());
+    prepare();
+    for (Lamp &lamp : m_lamps)
+    {
+        Function *rest = e->m_doc->function(lamp.rest);
+        if (rest == nullptr)
+            continue;
+        rest->requestAttributeOverride(CONTROL_INTENSITY, 1.0);
+        if (rest->isRunning() && rest->stopped())
+            rest->stop(FunctionParent::master(), true);
+        rest->start(e->m_doc->masterTimer(), FunctionParent::track());
+        rest->requestAttributeOverride(CONTROL_INTENSITY, 1.0);
+        lamp.restNow = 1.0;
+        lamp.levelNow = -1.0;
+        lamp.levelOn = false;
+        lamp.lit = Function::invalidId();
+    }
+    m_timer.start();
+}
+
+void TrackControl::letGo()
+{
+    // everything of CONTROL off the DMX: the room is exactly what the engine draws
+    m_timer.stop();
+    turnsOff(true);
+    if (e->m_doc != nullptr && m_awake)
+        for (Lamp &lamp : m_lamps)
+        {
+            lampOff(lamp);
+            Function *rest = e->m_doc->function(lamp.rest);
+            if (rest != nullptr)
+            {
+                rest->requestAttributeOverride(CONTROL_INTENSITY, 1.0);
+                if (rest->isRunning() && rest->stopped() == false)
+                    rest->stop(FunctionParent::master());
+            }
+            lamp.restNow = 1.0;
+        }
+    pictureOff();
+    m_awake = false;
+    const QSet<QString> held = m_holds;
+    m_holds.clear();
+    m_rest.clear();
+    m_over = false;
+    for (const QString &group : held)
+        e->padDarkMask(group);
+}
+
+void TrackControl::lampOff(Lamp &lamp)
+{
+    if (lamp.levelOn)
+    {
+        Function *level = e->m_doc->function(lamp.level);
+        if (level != nullptr)
+        {
+            level->requestAttributeOverride(CONTROL_INTENSITY, 0.0);
+            level->unFlash(e->m_doc->masterTimer());
+        }
+        lamp.levelOn = false;
+        lamp.levelNow = -1.0;
+    }
+    if (lamp.lit != Function::invalidId() && lamp.kind != Laser)
+    {
+        Function *lit = e->m_doc->function(lamp.lit);
+        if (lit != nullptr)
+            lit->unFlash(e->m_doc->masterTimer());
+        lamp.lit = Function::invalidId();
+    }
+}
+
+void TrackControl::pictureKeep(Lamp &lamp)
+{
+    // what stood on the animation laser, in the dark, before CONTROL's picture: a channel keeps the last value it was given
+    // (LTP), and not every programme of his sets every channel
+    Function *old = e->m_doc->function(lamp.before);
+    if (old != nullptr && old->flashing())
+        old->unFlash(e->m_doc->masterTimer());
+    lamp.stood.clear();
+    Fixture *fxi = e->m_doc->fixture(lamp.fixture);
+    if (fxi == nullptr)
+        return;
+    const QList<Universe *> ua = e->m_doc->inputOutputMap()->claimUniverses();
+    if (fxi->universe() < quint32(ua.count()) && ua.at(int(fxi->universe())) != nullptr)
+        for (quint32 ch = 0; ch < fxi->channels(); ch++)
+            lamp.stood.append(ua.at(int(fxi->universe()))->preGMValue(int(fxi->address() + ch)));
+    e->m_doc->inputOutputMap()->releaseUniverses(false);
+}
+
+void TrackControl::pictureOff()
+{
+    // CONTROL's picture goes, and what stood there before it stands there again - but for what the engine's own programme,
+    // when that is why it goes, sets itself
+    if (m_pictureMs >= 0 && e->m_doc != nullptr)
+        for (Lamp &lamp : m_lamps)
+        {
+            if (lamp.kind != Laser || lamp.lit == Function::invalidId())
+                continue;
+            Function *lit = e->m_doc->function(lamp.lit);
+            if (lit != nullptr)
+                lit->unFlash(e->m_doc->masterTimer());
+            lamp.lit = Function::invalidId();
+            Fixture *fxi = e->m_doc->fixture(lamp.fixture);
+            Function *old = e->m_doc->function(lamp.before);
+            if (fxi == nullptr || lamp.stood.count() != int(fxi->channels()) || (old != nullptr && old->flashing()))
+                continue;
+            QSet<quint32> theirs;
+            theirs.insert(e->dimmerChannel(fxi));
+            bool all = false;
+            for (const char *what : { "mot:", "col:" })
+            {
+                const quint32 id = e->m_active.value(QLatin1String(what) + lamp.group, Function::invalidId());
+                Function *f = id != Function::invalidId() ? e->m_doc->function(id) : nullptr;
+                const Scene *scene = qobject_cast<const Scene *>(f);
+                all = all || (f != nullptr && scene == nullptr);
+                const QList<SceneValue> values = scene != nullptr ? scene->values() : QList<SceneValue>();
+                for (const SceneValue &sv : values)
+                    if (sv.fxi == lamp.fixture)
+                        theirs.insert(sv.channel);
+            }
+            if (all)
+                continue;                    // (a chaser: its steps set what they need)
+            Scene *was = e->r497BloomScene(lamp.before, QStringLiteral("TRACK R711: control before %1").arg(lamp.dmx));
+            if (was == nullptr)
+                continue;
+            for (quint32 ch = 0; ch < fxi->channels(); ch++)
+                if (theirs.contains(ch) == false)
+                    was->setValue(SceneValue(lamp.fixture, ch, lamp.stood.at(int(ch))));
+            lamp.before = was->id();
+            lamp.stood.clear();
+            if (was->values().isEmpty())
+                continue;
+            was->setBlendMode(Universe::ReplaceBlend);
+            was->flash(e->m_doc->masterTimer(), true, true);
+            const quint32 id = was->id();
+            Doc *doc = e->m_doc;
+            QTimer::singleShot(100, e, [this, id, doc]() {
+                Function *f = doc != nullptr && e->m_doc == doc ? doc->function(id) : nullptr;
+                if (f != nullptr && f->name().startsWith(QLatin1String("TRACK R711: control before")))
+                    f->unFlash(doc->masterTimer());
+            });
+        }
+    m_pictureMs = -1;
+    m_picture = Function::invalidId();
+}
+
+void TrackControl::frame()
+{
+    if (m_awake == false || e->m_docTimer.isActive())
+        return;
+    if (ready() == false)
+    {
+        stop(QStringLiteral("show"));
+        return;
+    }
+    const qint64 now = e->m_clock.elapsed();
+    // a finger or a phone that is gone lets go by itself
+    const QList<int> kinds = m_held.keys();
+    for (int kind : kinds)
+        if (holding(kind) == false)
+            pad(QLatin1String(kindNames[kind]), false);
+    if (m_dark.on && m_dark.held && holding(FingerDark) == false)
+        dark(false);
+    if (m_wind.on && m_wind.held && holding(FingerWind) == false)
+        wind(false);
+    if (m_touch.on && m_touch.down && now - m_touch.heardMs > (m_touch.knob ? 1000 : CONTROL_HAND_MS))
+        touch(2, m_touch.x, m_touch.y);
+    if (stalled(now))
+    {
+        // the deck stands still: no 1 will come. The light is back now; what goes round waits for the music
+        const bool was = m_dark.on || m_wind.on || resting() || (m_ball.on && (m_ball.lit == false || m_ball.leaving));
+        if (m_ball.on && (m_ball.lit == false || m_ball.leaving))
+            ballOff(true);                   // ... its heads would wait in the dark for a 1 that does not come
+        m_buttons.clear();                   // (a button says nothing more until it is pressed again)
+        m_hits.clear();
+        m_held.clear();
+        m_waves.clear();
+        m_restKinds.clear();
+        m_dark.on = m_dark.held = m_land.on = m_wind.on = m_wind.held = m_touch.on = m_touch.down = m_ghost.on = false;
+        m_backBeat = m_backOne = m_backAt = -1.0;
+        if (was)
+            tell(false);
+    }
+    else
+    {
+        const qreal at = played(now), here = grid(now);
+        if (here > m_ran)
+        {
+            loopRun(m_ran, here);
+            m_ran = here;
+        }
+        if (m_ghost.on && at > m_ghost.till)
+            m_ghost.on = false;
+        if (m_touch.on && m_touch.down && (m_touch.wrote < 0.0 || at - m_touch.wrote > 0.12))
+        {
+            Played p;                        // AGAIN hears where the finger goes
+            p.at = here;
+            p.what = 1;
+            p.x = m_touch.x;
+            p.y = m_touch.y;
+            heard(p);
+            m_touch.wrote = at;
+        }
+        barsWait(now, at);
+        for (int i = int(m_hits.count()) - 1; i >= 0; i--)
+            if (at - m_hits.at(i).at > (m_hits.at(i).longOne ? 5.0 : 1.3))
+                m_hits.removeAt(i);
+        for (int i = int(m_waves.count()) - 1; i >= 0; i--)
+            if (at - m_waves.at(i).at > m_waves.at(i).beats + 1.5)
+                m_waves.removeAt(i);
+    }
+    if (m_ball.homing && qreal(now) - m_ball.home > qMax(1600.0, 3.0 * e->m_beatMs))
+    {
+        Function *gone = e->m_doc->function(m_ball.darkId);
+        if (gone != nullptr)
+            gone->unFlash(e->m_doc->masterTimer());
+        m_ball.homing = false;
+    }
+    turns(now);
+    compose(now);
+    show(now);
+    if (playing() == false)
+        letGo();
+    if ((m_shown || runs()) && now - m_movedMs >= 50)
+        tell(true);
+}
+
+void TrackControl::barsWait(qint64 now, qreal at)
+{
+    // a hit on the bars that fell while their mirrors were too low comes the moment they are inside - within a beat: later it
+    // is a flash nobody asked for
+    int last = -1;
+    for (int i = 0; i < m_hits.count(); i++)
+        if (m_hits.at(i).kind == Bars && (last < 0 || m_hits.at(i).at >= m_hits.at(last).at))
+            last = i;
+    bool shut = false;
+    QSet<QString> asked;
+    for (const Lamp &lamp : std::as_const(m_lamps))
+        if (last >= 0 && lamp.kind == Bars && lampOn(lamp) && asked.contains(lamp.group) == false)
+        {
+            asked.insert(lamp.group);
+            shut = shut || safe(lamp.group, now) == false;
+        }
+    if (shut)
+    {
+        m_shutAt = m_shutAt < 0.0 ? at : m_shutAt;
+        return;
+    }
+    if (last >= 0 && m_shutAt >= 0.0 && m_hits.at(last).at >= m_shutAt - 0.02 && at - m_hits.at(last).at <= 1.0)
+        m_hits[last].at = at;
+    m_shutAt = -1.0;
+}
+
+qreal TrackControl::glow() const
+{
+    // the heads while he plays: steady, and never brighter than they are by themselves in this kind of section. Nothing glows
+    // where the dark is the point: DARK TO THE 1, the lit ball, a throw on its way, WIND UP, the music's own dark (and STUTTER's)
+    if (m_dark.on || m_wind.on || (m_ball.on && m_ball.lit) || e->m_autoDark)
+        return 0.0;
+    if (isDrop(m_state) || m_state == QLatin1String("build"))
+        return CONTROL_REST_HEADS;
+    return CONTROL_REST_LEAST + (CONTROL_REST_HEADS - CONTROL_REST_LEAST) * qBound(0.0, (e->m_faderReal - 0.35) / 0.50, 1.0);
+}
+
+void TrackControl::compose(qint64 now)
+{
+    // the room now: every lamp's share of the engine's own light (m), CONTROL's light on it (l) and its colour. The mockup's
+    // light(), in its order
+    const bool still = stalled(now);
+    const qreal at = played(now), in = within(now);
+    const bool laserOn = onStage(Laser);
+    if (now - m_hueMs >= 50 || now < m_hueMs)
+    {
+        // the room's two colours, asked for twenty times a second
+        m_hueMs = now;
+        m_hues.clear();
+        m_others.clear();
+        for (const Lamp &p : std::as_const(m_lamps))
+            if (m_hues.contains(p.group) == false)
+            {
+                m_hues.insert(p.group, hue(p.group));
+                m_others.insert(p.group, partner(p.group));
+            }
+    }
+    const QHash<QString, QString> &hues = m_hues, &others = m_others;
+    for (Lamp &p : m_lamps)
+    {
+        p.m = 1.0;
+        p.l = 0.0;
+        p.eyes = 0xFF;
+        p.colour = hues.value(p.group);
+    }
+    auto raise = [](Lamp &p, qreal v, const QString &colour) {
+        if (v > p.l)
+        {
+            p.l = v;
+            p.colour = colour;
+            p.eyes = 0xFF;
+        }
+    };
+    auto all = [this](qreal f) {
+        for (Lamp &p : m_lamps)
+        {
+            p.m *= f;
+            p.l *= f;
+        }
+    };
+    // the engine's own light rests - on these lamp types, or on all: out, and the heads glow (not those SOLO has taken out, nor
+    // those the engine's own ball has turned to it)
+    const qreal soft = glow();
+    auto glows = [&](Lamp &p, qreal v) {
+        if (p.kind == Heads && soloed(p) == false && e->r493DiscoHolds(p.fixture) == false)
+            raise(p, v, hues.value(p.group));
+    };
+    auto aside = [&](qreal heads, qreal own) {
+        for (Lamp &p : m_lamps)
+        {
+            p.m = 0.0;
+            p.l *= own;
+            glows(p, heads);
+        }
+    };
+    // the first beat of a landing (DARK's 1, WIND UP) and of every drop is the whole room's, also when he still holds a pad or
+    // plays on: his hits come on top, and the rest is out again from the next beat
+    const bool landing = (m_land.on && at - m_land.at < 0.9995) || (isDrop(m_state) && m_beat == m_section);
+    // a throw on its way: a wave is only seen in the dark. One that goes round in AGAIN for minutes: as under the pads
+    bool thrown = false, comesRound = false;
+    for (const Wave &w : std::as_const(m_waves))
+        if (at >= w.at && at - w.at < w.beats - 0.01)
+            (w.loop ? comesRound : thrown) = true;
+    // a lamp type that goes round in AGAIN is his: the engine's own light on it rests (till the 1 after he has tapped it off),
+    // the others play on
+    const QSet<int> &his = m_loopL > 0 ? m_loopKinds : m_restKinds;
+    if (still == false)
+        for (Lamp &p : m_lamps)
+            if (his.contains(p.kind))
+            {
+                p.m = 0.0;
+                glows(p, soft);
+            }
+    // the landing. (STUTTER is his hand too: it chops the landing and WIND UP as it chops the room)
+    const bool chopped = e->m_stutter && e->m_autoDark;
+    if (m_land.on && chopped == false)
+        for (Lamp &p : m_lamps)
+        {
+            if (p.kind == Laser || (p.kind == Bars && laserOn) || soloed(p))
+                continue;
+            const qreal y = p.kind == Minis ? 0.04 : p.y;
+            const qreal x = at - m_land.at - (m_land.out ? y * 0.95 : 0.0);
+            if (x < 0.0)
+                p.m = p.l = 0.0;             // the burst has not reached it yet
+            else
+            {
+                // the engine's own programmes light a strobe lamp or two at a time, and the bars two and two: on the landing's
+                // first beat every lamp of them is CONTROL's (never bars that may not be lit now), from the next the programme's
+                if (x < 0.9995 && (p.kind == Strobes || p.kind == Minis || (p.kind == Bars && safe(p.group, now))))
+                    p.m = 0.0;
+                raise(p, std::exp(-1.25 * x), p.kind == Strobes ? others.value(p.group) : hues.value(p.group));
+            }
+        }
+    // WIND UP: the wall comes from the back; what is left hits closer and closer in a build
+    if (m_wind.on)
+    {
+        const qreal p0 = qBound(0.0, (at - m_wind.at) / m_wind.beats, 1.0), wall = 1.0 - 0.82 * p0;
+        const int n = m_wind.build ? (p0 < 0.3 ? 1 : p0 < 0.62 ? 2 : 4) : 1;
+        const qreal f = in * n - std::floor(in * n), v = chopped ? 0.0 : (0.55 + 0.45 * p0) * std::exp(-(1.6 + 0.4 * n) * f);
+        for (Lamp &p : m_lamps)
+        {
+            p.m = 0.0;
+            p.l = p.kind == Laser || soloed(p) ? 0.0 : p.kind == Minis || p.y <= wall ? v : 0.0;
+            p.colour = p.kind == Strobes ? others.value(p.group) : hues.value(p.group);
+            p.eyes = 0xFF;
+            if (p.kind == Bars)
+            {
+                p.eyes = 0;
+                for (int eye = 0; eye < 8; eye += 2)
+                    if ((eyeY(p.y, eye) + eyeY(p.y, eye + 1)) / 2.0 <= wall)
+                        p.eyes |= 3 << eye;
+                p.l = p.eyes != 0 && soloed(p) == false ? v : 0.0;
+            }
+        }
+    }
+    // the lit ball, the dark, a throw: nothing but what he plays
+    if ((m_ball.on && m_ball.lit) || m_dark.on || (thrown && landing == false))
+        all(0.0);
+    // his fingers: the rest is out, the heads glow
+    else if ((resting() || comesRound) && landing == false)
+        aside(soft, m_wind.on ? CONTROL_REST_WIND : 0.0);
+    // the light where the finger is
+    const bool finger = m_touch.on && m_touch.lit;
+    if ((finger || m_ghost.on) && landing == false)
+    {
+        const qreal fx = finger ? m_touch.x : m_ghost.x, fy = finger ? m_touch.y : m_ghost.y;
+        const qreal pump = quiet() ? 1.0 : 0.5 + 0.5 * std::exp(-2.6 * in);
+        qreal head = 9.0, strobe = 9.0;
+        for (const Lamp &p : std::as_const(m_lamps))
+        {
+            if (lampOn(p) == false)
+                continue;
+            const qreal d = reach(p.x, p.y, fx, fy);
+            if (p.kind == Heads)
+                head = qMin(head, d);
+            else if (p.kind == Strobes)
+                strobe = qMin(strobe, d);
+        }
+        aside(0.0, 0.0);
+        for (Lamp &p : m_lamps)
+        {
+            const qreal d = reach(p.x, p.y, fx, fy);
+            const QString own = hues.value(p.group);
+            if (p.kind == Heads)
+            {
+                // the ones that turn to him are full where their light meets his finger; the others glow. Without aims (another
+                // rig): by how near each hangs
+                const qreal w = qMax(0.0, d - head * 0.8);
+                const Turn *t = turnOf(p.fixture);
+                raise(p, m_turns.isEmpty() ? std::exp(-(w * w) / (2.0 * 0.15 * 0.15)) * pump
+                                           : t != nullptr && t->on ? t->there * pump : 0.0, own);
+                glows(p, qMin(CONTROL_REST_TOUCH, soft));
+            }
+            else if (p.kind == Strobes)
+            {
+                p.l = d <= strobe + 1e-9 && strobe < 0.2 ? 0.6 * pump : 0.0;
+                p.colour = own;
+            }
+            else if (p.kind == Bars)
+            {
+                int eyes = 0;
+                qreal best = 0.0;
+                for (int eye = 0; eye < 8 && (p.shelf == false || fx > 0.4); eye += 2)
+                {
+                    const qreal dy = qAbs((eyeY(p.y, eye) + eyeY(p.y, eye + 1)) / 2.0 - fy);
+                    if (dy >= 0.075)
+                        continue;
+                    eyes |= 3 << eye;
+                    best = qMax(best, (1.0 - dy / 0.09) * pump);
+                }
+                p.l = best;
+                p.colour = own;
+                p.eyes = eyes;
+            }
+            else if (p.kind == Minis)
+            {
+                p.l = d < 0.16 ? pump : 0.0;
+                p.colour = own;
+            }
+        }
+    }
+    // the waves
+    for (const Wave &w : std::as_const(m_waves))
+    {
+        const qreal x = at - w.at;
+        if (x < 0.0)
+            continue;
+        for (Lamp &p : m_lamps)
+        {
+            if (p.kind == Laser || (p.kind == Bars && laserOn))
+                continue;
+            const qreal along = ((p.kind == Bars ? 0.7 : p.x) - w.x) * roomShape * w.dx + (p.y - w.y) * w.dy;
+            if (along < -0.07)
+                continue;                    // behind his hand
+            const qreal since = x - qBound(0.0, along / w.len, 1.0) * w.beats;
+            const qreal g = since < -0.05 * w.beats ? 0.0 : since < 0.0 ? 1.0 : std::exp(-since / (0.2 * w.beats));
+            raise(p, g > 0.02 ? g : 0.0, p.kind == Minis ? hues.value(p.group) : others.value(p.group));
+        }
+    }
+    // the hits
+    for (const Hit &h : std::as_const(m_hits))
+    {
+        const qreal v = fallOf(h.longOne, at - h.at);
+        if (v <= 0.0)
+            continue;
+        for (Lamp &p : m_lamps)
+            if (p.kind == h.kind && (h.place < 0 || h.place == p.place))
+                raise(p, h.kind == Laser ? (v > 0.18 ? 1.0 : 0.0) : v, h.colour);
+    }
+    if (m_held.contains(Laser) && in < 0.8)
+        for (Lamp &p : m_lamps)
+            if (p.kind == Laser)
+                p.l = 1.0;
+    // a head on its way back to the engine's aim: the less light the longer it still has to swing
+    for (const Turn &t : std::as_const(m_turns))
+        if (t.on == false && (t.homeMs >= 0 || now < t.homeTill))
+        {
+            const qreal v = t.homeMs >= 0 ? 0.12 : swingLight(t.homeOff * qreal(t.homeTill - now) / qreal(qMax(qint64(1), t.homeTill - t.homeFrom)));
+            for (Lamp &p : m_lamps)
+                if (p.fixture == t.fixture)
+                {
+                    p.m *= v;
+                    p.l *= v;
+                }
+        }
+    // the ball's heads belong to the ball, from the first dark to the last
+    if (m_ball.on || m_ball.homing)
+        for (Lamp &p : m_lamps)
+            if (p.kind == Heads && m_ball.heads.contains(p.fixture))
+            {
+                p.l = 0.0;
+                if (m_ball.on)
+                    p.m = 0.0;
+            }
+}
+
+void TrackControl::show(qint64 now)
+{
+    MasterTimer *timer = e->m_doc->masterTimer();
+    const bool black = e->m_blackout || e->m_closingDim <= 0.0;
+    QHash<QString, bool> open;               // the lasers' own safety, once a frame
+    QSet<QString> holds;
+    QHash<QString, qreal> rest;
+    bool over = false;
+    // first what may be lit at all
+    for (Lamp &p : m_lamps)
+    {
+        const bool his = e->heldFull(p.group);           // FLASH, or his pad: full, nothing of ours on it
+        if (black || his || lampOn(p) == false)
+            p.l = 0.0;
+        if (his)
+            p.m = 1.0;
+        if (p.kind == Laser)
+        {
+            p.m = p.m >= 0.5 ? 1.0 : 0.0;                // a switch: a fraction is whatever the lamp makes of it
+            p.l = p.l > 0.0 && e->aniMasterOn() && e->m_groupTrim.value(p.group, 1.0) > 0.01 ? 1.0 : 0.0;
+        }
+        if (p.l > 0.0 && (p.kind == Bars || p.kind == Laser))
+        {
+            if (open.contains(p.group) == false)
+                open.insert(p.group, safe(p.group, now));
+            if (open.value(p.group) == false)
+                p.l = 0.0;
+        }
+        if (p.l > 0.004)
+            holds.insert(p.group);
+        over = over || p.m < 0.999 || p.l > 0.004;
+    }
+    // the animation laser's picture: its own programme when it is on stage, else one of ours, two frames in the dark first
+    bool laserStage = false, laserWanted = false;
+    for (const Lamp &p : std::as_const(m_lamps))
+        if (p.kind == Laser)
+        {
+            laserStage = laserStage || (e->m_cast.contains(p.group)
+                                        && (e->m_active.contains(QStringLiteral("mot:") + p.group)
+                                            || e->m_active.contains(QStringLiteral("col:") + p.group)));
+            laserWanted = laserWanted || p.l > 0.0;
+        }
+    if (laserStage || (m_pictureMs >= 0 && laserWanted == false && played(now) - m_pictureUsed > CONTROL_KEEP) || (m_pictureMs >= 0 && black))
+    {
+        pictureOff();
+    }
+    else if (laserWanted && m_pictureMs < 0)
+    {
+        for (Lamp &p : m_lamps)
+            if (p.kind == Laser)
+            {
+                if (m_pictureMs < 0)
+                    m_picture = laserPicture(p.group);
+                p.lit = litScene(p, p.colour, 0xFF);
+                pictureKeep(p);
+                Function *lit = e->m_doc->function(p.lit);
+                if (lit != nullptr)
+                    lit->flash(timer, true, true);
+                m_pictureMs = now;
+            }
+    }
+    // the groups that are his now: the music's own dark mask steps off them (the filter keeps the engine's light down)
+    const QSet<QString> was = m_holds;
+    m_holds = holds;
+    if (was != holds)
+    {
+        QSet<QString> turned = was;
+        turned.unite(holds);
+        for (const QString &group : std::as_const(turned))
+            if (was.contains(group) != holds.contains(group))
+                e->padDarkMask(group);
+    }
+    for (Lamp &p : m_lamps)
+    {
+        if (e->m_autoDark && holds.contains(p.group) && e->heldFull(p.group) == false)
+            p.m = 0.0;
+        rest.insert(p.group, qMin(p.m, rest.value(p.group, 1.0)));
+        if (qAbs(p.m - p.restNow) > 0.002 || (p.m != p.restNow && (p.m == 0.0 || p.m == 1.0)))
+        {
+            Function *f = e->m_doc->function(p.rest);
+            if (f != nullptr)
+            {
+                if (f->isRunning() == false || f->stopped())
+                {
+                    if (f->isRunning())
+                        f->stop(FunctionParent::master(), true);
+                    f->start(timer, FunctionParent::track());
+                }
+                f->requestAttributeOverride(CONTROL_INTENSITY, p.m);
+            }
+            p.restNow = p.m;
+        }
+        qreal out = p.l * e->masterOut() * e->m_groupTrim.value(p.group, 1.0) * e->colourLevel(p.group);
+        if (p.kind == Laser)
+            out = p.l > 0.0 && (laserStage || (m_pictureMs >= 0 && now - m_pictureMs >= 2 * qint64(MasterTimer::tick()))) ? 1.0 : 0.0;
+        if (out <= 0.004)
+        {
+            lampOff(p);
+            continue;
+        }
+        if (p.kind != Laser)
+        {
+            // its colour: over an engine's light that is down, or on a lamp the engine has dark. On a lamp of the engine's own
+            // picture at full the engine's colour stays, and CONTROL only lifts the level
+            const bool lifts = p.m >= 0.999 && e->m_cast.contains(p.group) && e->m_autoDark == false
+                            && (e->m_active.contains(QStringLiteral("col:") + p.group) || e->m_active.contains(QStringLiteral("mot:") + p.group));
+            const quint32 want = lifts ? Function::invalidId() : litScene(p, p.colour, p.eyes);
+            if (want == Function::invalidId() && lifts == false)
+            {
+                lampOff(p);
+                continue;
+            }
+            if (want != p.lit)
+            {
+                Function *next = e->m_doc->function(want), *old = e->m_doc->function(p.lit);
+                if (next != nullptr)
+                    next->flash(timer, true, true);
+                if (old != nullptr)
+                    old->unFlash(timer);
+                p.lit = want;
+            }
+        }
+        Function *level = e->m_doc->function(p.level);
+        if (level == nullptr)
+            continue;
+        if (qAbs(out - p.levelNow) > 0.002 || p.levelOn == false)
+        {
+            level->requestAttributeOverride(CONTROL_INTENSITY, qBound(0.0, out, 1.0));
+            p.levelNow = out;
+        }
+        if (p.levelOn == false)
+        {
+            level->flash(timer, true, false);            // the brighter of the two: never a step where one takes over from the other
+            p.levelOn = true;
+        }
+    }
+    m_rest = rest;
+    if (m_ball.on)
+    {
+        Function *look = e->m_doc->function(m_ball.look);
+        const bool dark = m_ball.lit == false || black || m_dark.on || e->m_groupOff.contains(m_ball.group) || e->heldFull(m_ball.group);
+        if (look != nullptr)
+            look->requestAttributeOverride(CONTROL_INTENSITY, dark ? 0.0 : qBound(0.0, e->masterOut() * e->m_groupTrim.value(m_ball.group, 1.0), 1.0));
+    }
+    if (over != m_over)
+    {
+        m_over = over;                       // the engine's own flashed pictures step aside, or are back
+        e->r497BloomFrame(now);
+        e->r498RushFrame(now);
+        e->r507SuckApply();
+        e->r509PauseFrame(now);
+        e->r493DiscoLevel();
+    }
+}
+
+/* =====================================================================
+ *  The page and the log
+ * ===================================================================== */
+
+QStringList TrackControl::held() const
+{
+    QStringList out;
+    for (int kind = 0; kind < Minis; kind++)
+        if (m_held.contains(kind))
+            out << QLatin1String(kindNames[kind]);
+    return out;
+}
+
+void TrackControl::setShown(bool on)
+{
+    if (on == m_shown)
+        return;
+    m_shown = on;
+    if (on && e->m_doc != nullptr && ready() && m_awake == false && lamps())
+        prepare();                           // the scenes are there before his first touch
+    tell(true);
+    tell(false);
+}
+
+void TrackControl::tell(bool moved)
+{
+    if (moved)
+    {
+        m_movedMs = e->m_clock.elapsed();
+        emit e->controlMoved();
+        return;
+    }
+    QString now;
+    now = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9").arg(ready()).arg(types(true).join(QLatin1Char('+')))
+          .arg(held().join(QLatin1Char('+'))).arg(darkBeats()).arg(againBars()).arg(againOn()).arg(windBeats())
+          .arg(windTo()).arg(ballState())
+        + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7").arg(runs()).arg(m_shown).arg(m_next).arg(m_candAt).arg(m_wait.on)
+          .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
+    if (now == m_told)
+        return;
+    m_told = now;
+    emit e->controlChanged();
+}
+
+void TrackControl::log(const QString &what)
+{
+    if (e->m_testTrack == false)
+        e->logSignal(QStringLiteral("sig:control:") + what);
+}
+
+/* =====================================================================
+ *  TrackEngine's side of it: what the page, the phone and a controller call
+ * ===================================================================== */
+
+bool TrackEngine::controlReady() const { return m_control->ready(); }
+QStringList TrackEngine::controlTypes() const { return m_control->types(false); }
+QStringList TrackEngine::controlOn() const { return m_control->types(true); }
+QStringList TrackEngine::controlHeld() const { return m_control->held(); }
+bool TrackEngine::controlShown() const { return m_control->shown(); }
+void TrackEngine::setControlShown(bool on) { m_control->setShown(on); }
+bool TrackEngine::controlRuns() const { return m_control->runs(); }
+int TrackEngine::controlDarkBeats() const { return m_control->darkBeats(); }
+int TrackEngine::controlAgainBars() const { return m_control->againBars(); }
+bool TrackEngine::controlAgainOn() const { return m_control->againOn(); }
+QVariantList TrackEngine::controlAgainMarks() const { return m_control->againMarks(); }
+qreal TrackEngine::controlAgainPos() const { return m_control->againPos(); }
+QVariantMap TrackEngine::controlSpot() const { return m_control->spot(); }
+bool TrackEngine::controlWindOn() const { return m_control->windOn(); }
+int TrackEngine::controlWindBeats() const { return m_control->windBeats(); }
+QString TrackEngine::controlWindTo() const { return m_control->windTo(); }
+qreal TrackEngine::controlWindPos() const { return m_control->windPos(); }
+int TrackEngine::controlBallState() const { return m_control->ballState(); }
+void TrackEngine::controlPad(const QString &type, bool down) { m_control->pad(type, down); }
+void TrackEngine::controlDark(bool down) { m_control->dark(down); }
+void TrackEngine::controlAgain() { m_control->again(); }
+void TrackEngine::controlTouch(int phase, qreal x, qreal y) { m_control->touch(phase, x, y); }
+void TrackEngine::controlThrow(qreal x, qreal y, qreal dx, qreal dy, bool fast) { m_control->throwLight(x, y, dx, dy, fast); }
+void TrackEngine::controlWind(bool down) { m_control->wind(down); }
+void TrackEngine::controlBall() { m_control->ball(); }
+void TrackEngine::controlMidi(const QString &what, bool down) { m_control->midi(what, down); }
+void TrackEngine::controlKnob(bool vertical, qreal v) { m_control->knob(vertical, v); }
+
+QList<QStringList> TrackEngine::controlMidiTargets()
+{
+    // the names are the page's own words; 0 a fader, 1 a button, 2 held (TrackManager's MidiFader, MidiButton, MidiHold)
+    QList<QStringList> out;
+    auto add = [&out](const QString &what, const QString &name, int kind) {
+        out << (QStringList() << QStringLiteral("control:") + what << QStringLiteral("CONTROL ") + name << QString::number(kind));
+    };
+    const QStringList types = soloTypes();
+    for (const QString &type : types)
+        add(type, type.toUpper(), 2);
+    add(QStringLiteral("dark"), QStringLiteral("DARK TO THE 1"), 2);
+    add(QStringLiteral("again"), QStringLiteral("AGAIN"), 1);
+    add(QStringLiteral("wind"), QStringLiteral("WIND UP"), 2);
+    add(QStringLiteral("ball"), QStringLiteral("BALL"), 1);
+    add(QStringLiteral("wait"), QStringLiteral("WAIT FOR"), 1);
+    add(QStringLiteral("the1"), QStringLiteral("ON THE 1"), 1);
+    add(QStringLiteral("clear"), QStringLiteral("CLEAR"), 1);
+    add(QStringLiteral("throw-away"), QStringLiteral("THROW TO BACK WALL"), 1);
+    add(QStringLiteral("throw-back"), QStringLiteral("THROW TO DJ"), 1);
+    add(QStringLiteral("throw-left"), QStringLiteral("THROW LEFT"), 1);
+    add(QStringLiteral("throw-right"), QStringLiteral("THROW RIGHT"), 1);
+    add(QStringLiteral("touch-x"), QStringLiteral("TOUCH LEFT - RIGHT"), 0);
+    add(QStringLiteral("touch-y"), QStringLiteral("TOUCH DJ - BACK WALL"), 0);
+    return out;
+}
+
+bool TrackEngine::r711Over() const { return m_control != nullptr && m_control->over(); }
+bool TrackEngine::r711Holds(const QString &group) const { return m_control != nullptr && m_control->holds(group); }
+qreal TrackEngine::r711Rest(const QString &group) const { return m_control != nullptr ? m_control->rest(group) : 1.0; }
+void TrackEngine::r711Mirrors(const QString &group, quint32 aim) { if (m_control != nullptr) m_control->mirrors(group, aim); }
+int TrackEngine::colourMode() const { return m_control != nullptr ? m_control->mode(m_colourMode) : m_colourMode; }
+QString TrackEngine::positionMode() const { return m_control != nullptr ? m_control->heads(m_positionMode) : m_positionMode; }
+bool TrackEngine::controlWaiting() const { return m_control->waiting(); }
+QString TrackEngine::controlWaitFor() const { return m_control->waitFor(); }
+QStringList TrackEngine::controlWaitKeys() const { return m_control->waitKeys(); }
+int TrackEngine::controlWaitCount() const { return int(m_control->waitKeys().count()); }
+bool TrackEngine::controlWaitOnOne() const { return m_control->waitOnOne(); }
+void TrackEngine::controlWait() { m_control->wait(); }
+void TrackEngine::controlWaitNow() { m_control->waitNow(); }
+void TrackEngine::controlWaitClear() { m_control->waitClear(); }
+void TrackEngine::controlGiveBack() { m_control->giveBack(); }
+bool TrackEngine::controlCaughtEnergy(int percent, int live) { return m_control != nullptr && m_control->caughtEnergy(percent, live); }
+int TrackEngine::controlEnergy(int live) const { return m_control != nullptr ? m_control->energy(live) : live; }
+bool TrackEngine::controlDue(const QString &state, int beat, int secStart, int *percent, bool *automatic)
+{ return m_control->due(state, beat, secStart, percent, automatic); }
+bool TrackEngine::r711Caught(const char *call, const QString &text, int number)
+{ return m_control != nullptr && m_control->caught(QLatin1String(call), text, number); }
+R711Beat::R711Beat(TrackControl *c) : control(c) { if (control != nullptr) control->beatBegins(); }
+R711Beat::~R711Beat() { if (control != nullptr) control->beatEnds(); }
