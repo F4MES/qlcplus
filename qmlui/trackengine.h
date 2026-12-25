@@ -1095,8 +1095,7 @@ public:
      *  are effects added on top as the evening's energy rises. */
     Q_INVOKABLE void cycleGroup(QString key);
     Q_INVOKABLE void toggleDropGroup(QString key);   // R431_DROP_PICK: a name in RIG
-    QStringList planDropCast(qreal fader) const;     // R431_DROP_PICK: the engine's plan
-    QStringList planCast(const QString &section, qreal fader) const;   // R432_NEXT_SECTION
+    QStringList planCast(const QString &section, qreal fader);   // R432_NEXT_SECTION, TRACK_APP_PLANHOLDS_R706
     Q_INVOKABLE void toggleBase(QString key);
     QVariantMap trims() const;
     Q_INVOKABLE qreal groupTrim(QString key) const;
@@ -3134,7 +3133,6 @@ public:
     void rememberPick(int boundary, const QString &section, const QStringList &set, qreal fader);
     QStringList recallPick(int boundary, const QString &section, qreal fader);
     quint32 m_dropPlanSeed = 431u;       // the plan's own dice
-    quint32 m_dropPlanCount = 0;
     // TRACK_APP_PLANHOLDS_R706: a section's own draw of lamps, made while the section before it plays - the page shows it
     // and the section takes it
     struct R706Draw
@@ -3724,7 +3722,7 @@ public:
     bool dropFormHalfTime() const;
     bool dropFormHoldsColour(bool isDrop, int secStart) const;
     void dropFormCast(QStringList &priority) const;
-    void dropFormPlan();
+    bool dropFormRises() const;
     QString dropFormEvent() const;
     int dropFormSide(const QString &group, int part) const;
     QVector<qreal> dropFormMask(const QString &group, const TrackMove &move, int step) const;

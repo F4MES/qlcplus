@@ -10056,6 +10056,10 @@ void TrackEngine::setGroupEnabled(QString key, bool enable)
     {
         if (m_dropTouched == false)
             m_dropPlanFader = -1.0;
+        // TRACK_APP_PLANHOLDS_R706: back on in the middle of a section that was drawn without it - in by the drawn order, at
+        // once, as before; behind the lamps the page had shown it stood dark until the next section
+        if (enable)
+            m_r706Free = true;
         if (enable == false && m_dropSet.removeAll(key) > 0)
             emit dropSetChanged();
     }
@@ -10378,234 +10382,16 @@ static qreal r706Curve(const QVector<quint8> &raw, int from, int beats)
     return sum / qreal(beats);
 }
 
-QStringList TrackEngine::planCast(const QString &section, qreal fader) const
+QStringList TrackEngine::planCast(const QString &section, qreal fader)
 {
-    // R432_NEXT_SECTION: the engine's plan for a section of this kind, by the
-    // rules it casts that kind with. Its own dice (m_dropPlanSeed).
-    if (section == QStringLiteral("drop"))
-        return planDropCast(fader);
-    const QString base = baseGroup();
-    QSet<QString> set;
-    if (base.isEmpty() == false)
-        set.insert(base);
-    auto inRoomOrder = [this](const QSet<QString> &s) {
-        QStringList out;
-        foreach (const QString &key, m_groupOrder)
-            if (s.contains(key)) out << key;
-        return out;
-    };
-    if (section == QStringLiteral("intro") || section == QStringLiteral("outro"))
-        return inRoomOrder(set);
-    QRandomGenerator dice(m_dropPlanSeed);
-    const QString tasteKind = section;          // R433_SECTION_TASTE
-    // the pool, drawn by rest (runde 401)
-    QList<QPair<QString, int> > bag;
-    foreach (const QString &key, m_groupOrder)
-    {
-        if (key == base || m_groupOff.contains(key) || m_groups.contains(key) == false)
-            continue;
-        const TrackGroup &g = m_groups.value(key);
-        if (g.fixtures.isEmpty())
-            continue;
-        if (g.strobes && !r675Strobes(m_trackTitle, r533PlanAt(), fader, false))
-            continue;
-        if ((g.lasers && !g.patternDevice && fader < 0.20)
-            || (fader <= 0.10 + 1e-6 && smallWash(key) && section != QStringLiteral("break")))
-            continue;
-        if (g.patternDevice && fader < ENGINE_ANI_ON)
-            continue;
-        const int rest = m_cast.contains(key) ? 0 : qMin(6, m_castRest.value(key, 3) + 1);
-        bag.append(qMakePair(key, tasteWeight(tasteKind, key, 1 + rest)));   // R433_SECTION_TASTE
-    }
-    QStringList order;
-    while (bag.isEmpty() == false)
-    {
-        int total = 0;
-        for (int i = 0; i < bag.count(); i++)
-            total += bag.at(i).second;
-        int roll = int(dice.bounded(qMax(1, total)));
-        int pick = 0;
-        while (pick < bag.count() - 1 && roll >= bag.at(pick).second)
-            roll -= bag.at(pick++).second;
-        order.append(bag.takeAt(pick).first);
-    }
-    tasteLast(section, order);                  // R433_SECTION_TASTE
-    if (section == QStringLiteral("break"))
-    {
-        // the washes beside the base in every break (runde 235) - but not one
-        // he keeps taking out of breaks (R433_SECTION_TASTE) ...
-        foreach (const QString &key, order)
-        {
-            const TrackGroup &g = m_groups.value(key);
-            if (g.strobes == false && g.lasers == false && g.patternDevice == false
-                && tasteOut(section, key) == false)
-                set.insert(key);
-        }
-        // ... and one special now and then: one break in five at the bottom of
-        // the slider, one in two at the top (runde 291)
-        if (dice.bounded(1000) < int((0.20 + 0.30 * qBound(0.0, fader, 1.0)) * 1000.0))
-        {
-            foreach (const QString &key, order)
-            {
-                const TrackGroup &g = m_groups.value(key);
-                if (g.strobes || g.lasers || g.patternDevice)
-                {
-                    set.insert(key);
-                    break;
-                }
-            }
-        }
-        // R533_PLAN_BREAK: the base out of this break, when it draws it and the Minis are in
-        if (base.isEmpty() == false && r533BreakBaseOut(r533PlanAt(), -1, fader))
-        {
-            bool minis = false;
-            foreach (const QString &key, set)
-                if (smallWash(key))
-                    minis = true;
-            if (minis)
-                set.remove(base);
-        }
-        return inRoomOrder(set);
-    }
-    const bool build = section == QStringLiteral("build");
-    if (build)                                  // the build's top: the strobes in front
-    {
-        for (int i = 0; i < order.count(); i++)
-            if (m_groups.value(order.at(i)).strobes && tasteOut(section, order.at(i)) == false)
-            { order.move(i, 0); break; }
-    }
-    const qreal pLead = 0.10 + 0.50 * qBound(0.0, (fader - 0.25) / 0.70, 1.0);
-    if (dice.bounded(1000) < int(pLead * 1000.0))
-    {
-        const int front = (build && order.isEmpty() == false && m_groups.value(order.first()).strobes) ? 1 : 0;
-        for (int i = front; i < order.count(); i++)
-        {
-            const TrackGroup &g = m_groups.value(order.at(i));
-            if (g.lasers && g.patternDevice == false) { order.move(i, front); break; }
-        }
-    }
-    qreal want = 2.0 * qBound(0.0, (fader - 0.10) / 0.75, 1.0) + qBound(0.0, (fader - 0.90) / 0.10, 1.0);
-    want = r675Support(want, fader, false);
-    if (build)
-        want += 1.0;                            // the extra group past the build's middle
-    const int whole = int(want);
-    const int budget = qMin(2, qBound(0, whole + (dice.bounded(1000) < int((want - whole) * 1000.0) ? 1 : 0), 3));   // R532_CAP_PLAN
-    bool bars = false, ani = false;
-    int used = 0;
-    foreach (const QString &key, order)
-    {
-        if (used >= budget)
-            break;
-        const TrackGroup &g = m_groups.value(key);
-        const bool isBars = g.lasers && g.patternDevice == false;
-        if ((isBars && ani) || (g.patternDevice && bars))
-            continue;                           // one laser type - the engine's own rule
-        set.insert(key);
-        bars = bars || isBars;
-        ani = ani || g.patternDevice;
-        if (r531MiniFree(key, fader) == false)   // R531_MINI_PLAN
-            used++;
-    }
-    return inRoomOrder(set);
-}
-
-QStringList TrackEngine::planDropCast(qreal fader) const
-{
-    // R431_DROP_PICK: the engine's plan for the coming drop, by the drop rules
-    // it lands with - the base, the pool at the slider, the rested groups
-    // first (runde 401), the strobes in front, the bars' lead, the budget of a
-    // drop at this slider, one laser type, the Minis free (runde 430). Its own
-    // dice (m_dropPlanSeed), so the night's draw is not moved by a plan.
-    QRandomGenerator dice(m_dropPlanSeed);
-    const QString base = baseGroup();
-    const QString tasteKind = QStringLiteral("drop");   // R433_SECTION_TASTE
-    QList<QPair<QString, int> > bag;
-    foreach (const QString &key, m_groupOrder)
-    {
-        if (key == base || m_groupOff.contains(key) || m_groups.contains(key) == false)
-            continue;
-        const TrackGroup &g = m_groups.value(key);
-        if (g.fixtures.isEmpty())
-            continue;
-        if (g.strobes && !r675Strobes(m_trackTitle, r533PlanAt(), fader, true))
-            continue;
-        if ((g.lasers && !g.patternDevice && fader < 0.20)
-            || (fader <= 0.10 + 1e-6 && smallWash(key)))
-            continue;
-        if (g.patternDevice && fader < ENGINE_ANI_ON)
-            continue;
-        const int rest = m_cast.contains(key) ? 0 : qMin(6, m_castRest.value(key, 3) + 1);
-        bag.append(qMakePair(key, tasteWeight(tasteKind, key, 1 + rest)));   // R433_SECTION_TASTE
-    }
-    QStringList order;
-    while (bag.isEmpty() == false)
-    {
-        int total = 0;
-        for (int i = 0; i < bag.count(); i++)
-            total += bag.at(i).second;
-        int roll = int(dice.bounded(qMax(1, total)));
-        int pick = 0;
-        while (pick < bag.count() - 1 && roll >= bag.at(pick).second)
-            roll -= bag.at(pick++).second;
-        order.append(bag.takeAt(pick).first);
-    }
-    tasteLast(tasteKind, order);                // R433_SECTION_TASTE
-    int front = 0;
-    for (int i = 0; i < order.count(); i++)
-        if (m_groups.value(order.at(i)).strobes && tasteOut(tasteKind, order.at(i)) == false)
-        { order.move(i, 0); front = 1; break; }
-    const qreal pLead = 0.15 + 0.80 * qBound(0.0, (fader - 0.25) / 0.70, 1.0);
-    if (dice.bounded(1000) < int(pLead * 1000.0))
-    {
-        for (int i = front; i < order.count(); i++)
-        {
-            const TrackGroup &g = m_groups.value(order.at(i));
-            if (g.lasers && g.patternDevice == false) { order.move(i, front); break; }
-        }
-    }
-    const qreal want = r675Support(3.0 * qBound(0.0, (fader - 0.05) / 0.80, 1.0)
-                                   + qBound(0.0, (fader - 0.90) / 0.10, 1.0), fader, true);
-    const int whole = int(want);
-    const bool r540Armed = (m_hitKind > 0 || m_hitAmokOwed)   // R540_HIT_PLAN: PLAN shows what his armed hit lands on the next drop
-                         && m_nextDropBeat > 0 && qAbs(r533PlanAt() - m_nextDropBeat) <= 8;
-    const int budget = qMin((r540Armed || fader >= R613_DROPCAP_OFF - 1e-9) ? 4 : r532DropCap(r533PlanAt(), fader),   // R533_PLAN_DROPCAP + R613
-                            qBound(0, whole + (dice.bounded(1000) < int((want - whole) * 1000.0) ? 1 : 0), 4));   // R532_CAP_DROPPLAN
-    QSet<QString> set;
-    if (base.isEmpty() == false)
-        set.insert(base);
-    bool bars = false, ani = false;
-    int used = 0;
-    foreach (const QString &key, order)
-    {
-        if (used >= budget)
-            break;
-        const TrackGroup &g = m_groups.value(key);
-        const bool isBars = g.lasers && g.patternDevice == false;
-        if ((isBars && ani) || (g.patternDevice && bars))
-            continue;                           // one laser type - the engine's own rule
-        set.insert(key);
-        bars = bars || isBars;
-        ani = ani || g.patternDevice;
-        if (r531MiniFree(key, fader) == false)   // R531_MINI_DROPPLAN
-            used++;
-    }
-    // R533_PLAN_NOBASE: the base out of this drop, when it draws it and the bars / laser / strobes are in
-    if (base.isEmpty() == false && r540Armed == false && r533DropBaseOut(r533PlanAt(), fader))   // R540_PLAN_NOBASE
-    {
-        bool light = false;
-        foreach (const QString &key, set)
-        {
-            const TrackGroup &lg = m_groups.value(key);
-            if (lg.lasers || lg.patternDevice || lg.strobes)
-                light = true;
-        }
-        if (light)
-            set.remove(base);
-    }
-    QStringList out;
-    foreach (const QString &key, m_groupOrder)
-        if (set.contains(key)) out << key;
-    return out;
+    // R432_NEXT_SECTION: the engine's lamps for a section of this kind. TRACK_APP_PLANHOLDS_R706: no forecast by a copy of
+    // the rules any more - the section's own draw, made here, once. Asked again for the same boundary (ENERGY moved, a
+    // drop form decided) the drawn order and the dice stand, so only what the reason touches changes on the page
+    const int at = r533PlanAt();
+    const bool same = m_r706Guess == false && m_r706.at > 0 && qAbs(m_r706.at - at) <= 8 && m_r706.section == section
+                   && m_r706.seed == m_dropPlanSeed && m_r706.title == m_trackTitle;
+    m_r706Draft = r706Make(section, at, fader, m_dropPlanSeed, same ? m_r706.order : QStringList());
+    return m_r706Draft.set;
 }
 
 void TrackEngine::cycleGroup(QString key)
@@ -15772,6 +15558,56 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                           : (m_curveGroove ? QStringLiteral("normal") : state)));
     const bool partChanged = m_lastState.isEmpty() || m_lastState != state
                           || m_lookState.isEmpty() || m_lookState != lookNow || forceNext;
+    // TRACK_APP_PLANHOLDS_R706 (what the page shows as the next section's lamps is what comes): the draw made ahead is
+    // due on its beat, untouched - and the section takes it unless it turned out another kind (a press, a jump, the kick
+    // against the flag), he holds the room, or his DROP HIT lands on it. A drop waiting for its kick takes it on the
+    // landing. NEXT inside the section throws it away with the rest of the look
+    const int r706Real = m_realSecStart > 0 ? m_realSecStart : secStart;
+    m_r706Curves = kickAhead >= 0.0;
+    if (m_dropPlanFor > 0 && beat >= m_dropPlanFor)
+    {
+        m_r706Due = R706Draw();
+        const auto shown = [this](const R706Draw &d) { return d.at > 0 && qAbs(d.at - m_dropPlanFor) <= 8
+                                                         && d.title == m_trackTitle && d.section == m_planSection; };
+        if (m_dropTouched == false && m_dropMode != 0)
+        {
+            if (shown(m_r706Draft) && m_r706Draft.set == m_dropSet)   // (ENGINE DECIDES drew it since the last beat)
+                m_r706Due = m_r706Draft;
+            else if (shown(m_r706))
+                m_r706Due = m_r706;
+            // ENERGY moved, or a group switched, since the last bar line (the page is drawn again on the next one): the
+            // same draw at the slider as it stands now - his hand reaches the section it was meant for
+            const qreal now = m_hitAmokFrom >= 0 ? m_faderReal : fader;
+            // (... and a build of 32 beats learns on its first one that its drop is an "omvendt")
+            if (m_r706Due.at > 0 && (qAbs(now - m_dropPlanFader) >= 0.05 || r706Broken(now)
+                                     || (m_planSection == QStringLiteral("build") && m_r706Due.wild != r706Wild(m_dropPlanFor, now))))
+                m_r706Due = r706Make(m_planSection, m_dropPlanFor, now, m_r706Due.seed, m_r706Due.order);
+            else if (m_r706Due.at > 0)
+                m_r706Due.set = m_dropSet;
+            if (m_r706Due.at > 0)
+                m_r706Due.at = m_dropPlanFor;
+        }
+    }
+    if (m_r706Due.at > 0 && (m_r706Due.title != m_trackTitle || qAbs(r706Real - m_r706Due.at) > 8 || state != m_r706Due.section))
+        m_r706Due = R706Draw();
+    const bool r706Take = sectionChanged && hold == false && forceNext == false && m_fullAuto && m_r706Due.at > 0
+        && isBreak == m_r706Due.asBreak && (state != QStringLiteral("drop") || isDrop || dropHidden)
+        && m_hitAmokFrom < 0 && m_hitAmokOwed == false && (m_hitKind == 0 || state != QStringLiteral("drop"));
+    if ((sectionChanged && hold == false) || r706Real != m_r706Start || m_r706Now.title != m_trackTitle)
+        m_r706On = false;
+    bool r706Late = false;               // the section after it was drawn while the build still stood: once more, from here
+    if (r706Take)
+    {
+        m_r706Now = m_r706Due;
+        m_r706Due = R706Draw();
+        m_r706On = true;
+        m_r706Start = r706Real;
+        m_r706Step = 0;
+        m_r706StepOwed = true;
+        m_r706Form = 0;
+        m_r706Free = false;
+        r706Late = beat - m_r706Now.at >= 4;
+    }
     // R384_ALONE_LATCH: the bars' alone is decided where the section starts
     if (sectionChanged)
         m_aloneArmed = hold == false && fader >= 0.90;
@@ -16284,11 +16120,14 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         || nextState == QStringLiteral("groove") || nextState == QStringLiteral("drive");
     if (!m_fullAuto || hold || isDrop || isBuild || isBreak || isCalm || m_mixing || preDrop)
         m_restUntil = -1;
-    else if (beatInBar == 0 && m_restUntil < beat && restFits && m_exposure.ready(stageNow))
+    else if (beatInBar == 0 && m_restUntil < beat && restFits && m_exposure.ready(stageNow)
+             && (m_r706On && beat - m_r706Start < 16) == false)   // TRACK_APP_PLANHOLDS_R706: it waits, not spent
     {
         m_restUntil = beat + 16;
         m_exposure.rest(stageNow);
     }
+    if (m_r706On && beat - m_r706Start < 16)
+        m_restUntil = -1;                // TRACK_APP_PLANHOLDS_R706: a section shows the lamps the page showed for four bars first
     const bool exposureRest = m_restUntil > beat;
     if (m_r698At == beat)                // TRACK_APP_SONGBACK_R698: the lamp types this part had
     {
@@ -16302,6 +16141,22 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
         else
             m_effects = qMin(m_r698Look.effects, int(effectsWant(false) + 0.999));   // never more than the slider gives now
+    }
+    if (r706Take)                        // TRACK_APP_PLANHOLDS_R706: its order, leads and count (the dice above are spent)
+    {
+        m_castOrder = m_r706Now.order;
+        m_barsLead = m_r706Now.barsLead;
+        m_drawGrooveStrobes = m_r706Now.grooveStrobes;
+        m_dropLeadYields = m_r706Now.leadYields;
+        m_drawAlone = m_r706Now.alone;
+        m_hatsOut = m_r706Now.hatsOut;
+        if (m_r706Now.grooveAsked)
+            m_grooveWait = m_r706Now.grooveStrobes ? 0 : m_r706Now.grooveWait + 1;
+        if (m_r706Now.aloneAsked)
+            m_aloneWait = m_r706Now.alone ? 0 : m_r706Now.aloneWait + 1;
+        if (isBreak)
+            m_breakExtra = m_r706Now.breakExtra;
+        m_effects = m_r706Now.effects;
     }
     int effects = isBreak ? m_breakExtra : m_effects;     // runde 263
     // a build is the room filling up: it never has fewer groups than the
@@ -16430,6 +16285,26 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         effects = qMax(effects, 1);
     if (base.isEmpty())
         effects = qMax(effects, 1);                 // no base: something must show
+    // TRACK_APP_PLANHOLDS_R706: the section begins with the count the page showed; from there tick()'s own steps (a build's
+    // middle, a drop that grows or settles, a nudge of the slider) go up and down from it. A slider thrown a fifth: his
+    const bool r706Here = m_r706On && preDrop == false && isCalm == false && still == false;
+    if (faderJump)
+    {
+        m_r706Step = 0;
+        m_r706StepOwed = false;
+    }
+    if (r706Here && isBreak == m_r706Now.asBreak)
+    {
+        if (r706Take)
+            effects = m_r706Now.places;
+        else
+        {
+            if (m_r706StepOwed)
+                m_r706Step = m_r706Now.places - effects;
+            m_r706StepOwed = false;
+            effects = qBound(0, effects + m_r706Step, isBreak ? 1 : isDrop ? 4 : (m_formWild && isBuild) ? 3 : 2);
+        }
+    }
 
     r519AniLine(m_faderReal, beatInBar == 0 || sectionChanged);   // R519_FIXB_ANI_TICK: every beat, before the cast
     // the strobes' place in the pool is decided on the bar line and held to
@@ -16440,7 +16315,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (beatInBar == 0 || sectionChanged)
     {
         m_strobesPooled = m_fullAuto && !r540Hit
-            ? r675Strobes(m_trackTitle, secStart, fader, isDrop) : fader >= ENGINE_STROBE_ON;
+            ? r675Strobes(m_trackTitle, secStart, fader, isDrop) || (m_r706On && m_r706Now.strobes)   // TRACK_APP_PLANHOLDS_R706
+            : fader >= ENGINE_STROBE_ON;
         m_oneLaser = true;               // R422_ONE_LASER (Tobias 10-10): never both laser types - the line was 0.85
         m_aniPooled = m_faderReal >= ENGINE_ANI_ON;    // runde 344 (R480_HIT_ANI: his slider - a hit's amok is not 70 %)
     }
@@ -16480,10 +16356,33 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             continue;
         pool.append(key);
     }
+    // TRACK_APP_BARSWAIT_R706: a build under 50-70 % leaves the laser bars to the drop it runs into (r706BarsWait). Read where
+    // the build begins and on its bar lines, as the strobes' pool; HOLD, CALM and the kick wait keep what stood
+    if (isBuild == false || m_fullAuto == false)
+        m_r706BarsWait = false;
+    else if (hold == false && isCalm == false && still == false && dropWaiting == false
+             && (beatInBar == 0 || sectionChanged || m_r706InBuild == false))
+        m_r706BarsWait = state == QStringLiteral("build") && m_hitAmokOwed == false && m_hitAmokFrom < 0   // (his DROP HIT armed
+                      && m_mixing == false && m_lastStage == 0      // is about the drop: the build that runs keeps its lamps)
+                      && m_formWild == false && savedActive() == false && r706BarsWait(secStart, fader);
+    m_r706InBuild = isBuild;
+    if (m_r706BarsWait && m_r706On && state == m_r706Now.section)    // TRACK_APP_PLANHOLDS_R706: never bars the page has shown
+    {
+        foreach (const QString &key, m_r706Now.picks)
+            if (m_groups.value(key).lasers && m_groups.value(key).patternDevice == false)
+                m_r706BarsWait = false;
+    }
+    if (m_r706BarsWait)
+        for (int i = int(pool.count()) - 1; i >= 0 && pool.count() > 1; i--)
+            if (m_groups.value(pool.at(i)).lasers && m_groups.value(pool.at(i)).patternDevice == false)
+                pool.removeAt(i);
 
     // Hats availability is settled BEFORE allocating the budget, so another
     // eligible effect can take that place. Hysteresis is still on bar lines.
-    if (hats >= 0.0 && beatInBar == 0 && hold == false)
+    // TRACK_APP_PLANHOLDS_R706: `hats` is the last two bars - where a section begins that is the section BEFORE it, and a
+    // drop out of a build without highs landed without its strobes and got them a bar or two later. The draw made ahead
+    // has read the section's own first two bars: they stand until `hats` is the section's own
+    if (hats >= 0.0 && beatInBar == 0 && hold == false && (m_r706On && beat - m_r706Start < 8) == false)
     {
         if (m_hatsOut == false && hats < 0.20) m_hatsOut = true;
         else if (m_hatsOut && hats > 0.32) m_hatsOut = false;
@@ -16582,8 +16481,28 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         && forceNext && m_nextSkipped.contains(QStringLiteral("cast")) == false)
         m_nextSkipped << QStringLiteral("cast");
     // R488_DX_CAST: a drop form's own groups first, inside the same budget (the one-laser rule follows)
-    if (isDrop && hold == false && isCalm == false && m_forceOn == false)
+    // TRACK_APP_PLANHOLDS_R706: ... to the bar line where the drop settles. The form is read off on the beat after it (only the
+    // mirrors' rise goes on), and the strobe lamps it kept out came in there, on the bar's second beat
+    if (isDrop && hold == false && isCalm == false && m_forceOn == false
+        && (dropSettled == false || dropFormRises()))
         dropFormCast(priority);
+    // TRACK_APP_PLANHOLDS_R706: the lamps the page showed are the first in line for the whole section (the bar before a
+    // drop pulls in what it always did). A drop moves on where it always has: its form has played out (R488: the lasers
+    // may change hands, the strobes come back after "omvendt"), or it settles
+    if (r706Here && isDrop)
+    {
+        if (dropSettled || (m_formNow == 0 && m_r706Form != 0))
+            m_r706Free = true;           // (settled first: the lamps move on this bar line, the form is read off a beat later)
+        else if (m_formNow != 0)
+            m_r706Form = m_formNow;
+    }
+    if (r706Here && m_r706Free == false)
+    {
+        QStringList first, rest;
+        foreach (const QString &key, priority)
+            (m_r706Now.picks.contains(key) ? first : rest) << key;
+        priority = first + rest;
+    }
     // Runde 235: one laser type at a time below the top of the fader - the
     // bars or the animation laser, whichever the order put first; the next
     // group in line takes the other's place. On 25-26 Sep Tobias switched a
@@ -17099,6 +17018,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             castSet.insert(base);
         // the plan for the next section
         const int boundary = (nextState.isEmpty() || beatsToNext <= 0) ? -1 : beat + beatsToNext;
+        // TRACK_APP_PLANHOLDS_R706: a flag he taps along a beat or a bar at a time is the same section, and the draw goes with
+        // it: read against where it was drawn, it was out of reach after 8 beats and other lamps came than the page showed
+        if (boundary > 0 && m_dropPlanFor > 0 && boundary != m_dropPlanFor && m_planSection == nextState
+            && qAbs(boundary - m_dropPlanFor) <= 8)
+            for (R706Draw *d : { &m_r706, &m_r706Draft })
+                if (d->section == nextState && d->at == m_dropPlanFor)
+                    d->at = boundary;
         if (boundary < 0)
         {
             if (m_dropTouched == false && m_dropMode != 0)
@@ -17134,6 +17060,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_dropPlanFor = -1;
             }
             m_r533PlanAt = boundary;         // R533_PLAN_AT: the plans below are for this boundary
+            const qreal r706Fader = m_hitAmokFrom >= 0 ? m_faderReal : fader;   // TRACK_APP_PLANHOLDS_R706: not DROP HIT's lift
+            m_r706Cast = castSet;            // ... and who rests is read off this section, not the one before
+            if (m_r706Draft.set == m_dropSet && m_r706Draft.section == m_planSection && qAbs(m_r706Draft.at - boundary) <= 8)
+                m_r706 = m_r706Draft;        // ... and ENGINE DECIDES may have drawn it between two beats
+            const bool r706Fresh = r706Late
+                || (forceNext && QSet<QString>(m_dropSet.constBegin(), m_dropSet.constEnd()) == castSet);
             const bool another = m_dropPlanFor < 0 || qAbs(boundary - m_dropPlanFor) > 8
                               || m_planSection != nextState;
             // R439_TRACK_MEMORY: this track's boundary has a set he ran last time -
@@ -17155,7 +17087,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     m_planOriginal = mem;        // R433_SECTION_TASTE: he changed last time's
                 else
                 {
-                    m_dropPlanSeed = 432u + 2654435761u * quint32(++m_dropPlanCount);
+                    m_dropPlanSeed = r706Seed(boundary);           // TRACK_APP_PLANHOLDS_R706
                     m_planOriginal = planCast(nextState, fader);   // R433_SECTION_TASTE: the engine's plan
                 }
                 m_dropSet = ahead;
@@ -17181,12 +17113,24 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 logSignal(QStringLiteral("sig:section-remembered:") + nextState + QStringLiteral(":")
                           + mem.join(QLatin1Char('+')));
             }
-            else if (another || m_dropMode == 0 || (beatInBar == 0 && qAbs(fader - m_dropPlanFader) >= 0.05))
+            // TRACK_APP_PLANHOLDS_R706: drawn again on a bar line where ENERGY has moved 5 points or crossed a lamp type's
+            // own line, and at once where the coming drop got a form (32 beats ahead) or his DROP HIT, or he pressed NEXT and
+            // the next section only carries this one on. The dice stand (planCast) - but the order is drawn anew, by who
+            // rests now, where NEXT gave him the very lamps that were to come, or this drop has landed late
+            else if (another || m_dropMode == 0
+                     || (beatInBar == 0 && (qAbs(r706Fader - m_dropPlanFader) >= 0.05 || r706Broken(r706Fader)))
+                     || (forceNext && m_r706.on) || r706Fresh
+                     || (nextState == QStringLiteral("build") && m_r706.wild != r706Wild(boundary, r706Fader))
+                     || (nextState == QStringLiteral("drop")
+                         && (m_r706.form != r706FormAt(boundary) || m_r706.hit != (m_hitKind > 0 || m_hitAmokOwed))))
             {
                 if (another)
-                    m_dropPlanSeed = 432u + 2654435761u * quint32(++m_dropPlanCount);
-                m_dropSet = planCast(nextState, fader);
-                m_dropPlanFader = fader;
+                    m_dropPlanSeed = r706Seed(boundary);
+                if (r706Fresh)
+                    m_r706.order.clear();
+                m_dropSet = planCast(nextState, r706Fader);
+                m_r706 = m_r706Draft;
+                m_dropPlanFader = r706Fader;
                 m_planSection = nextState;
                 m_dropMode = 1;
             }
@@ -17195,7 +17139,6 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
         m_dropPlanBeat = beat;
         m_planFaderNow = fader;              // R443_PLAN_LANE: the guesses are sized at the slider now
-        dropFormPlan();                  // R488_DX_PLAN: RIG shows the drop as its form lands it
         if (m_dropMode != oldMode || m_dropSet != oldSet || m_planSection != oldSection || m_dropPlanFor != oldBoundary
             || r705Was != (m_forceOn ? 1 : 0) + (m_dropTouched ? 2 : 0) + (m_planRemembered ? 4 : 0))   // TRACK_APP_PICKBACK_R705
             emit dropSetChanged();
@@ -22847,6 +22790,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     {
         QStringList ev;
         if (sectionChanged) ev << "section";
+        if (r706Take) ev << "plan";      // TRACK_APP_PLANHOLDS_R706: it runs on the lamps the page showed
         if (turn) ev << "turn";
         if (turnaround) ev << (haveCurves ? "music-fill" : "clock-fill");
         if (changeColour) ev << (turnUp ? "colour-on-turn" : (holdUp ? "colour-on-clock" : "colour"));
@@ -22877,6 +22821,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (dropHidden) ev << "drop-hidden";
         if (r675Lift > 0.0) ev << "drop-lift";
         if (dropWaiting) ev << "drop-wait";
+        if (m_r706BarsWait) ev << "bars-wait";   // TRACK_APP_BARSWAIT_R706
         if (m_floorRound) ev << "floor";    // the moves column cannot show it (runde 233)
         // runde 358
         if (djLoopOn()) ev << QString("loop%1x%2").arg(m_loopLen).arg(m_loopPasses);
@@ -29014,6 +28959,7 @@ void TrackEngine::trackLoaded(const QString &title, const QString &key)
     // costs a few kilobytes every four minutes.
     saveRoles();
     m_trackTitle = title;
+    m_r706Salt = 0;                      // TRACK_APP_PLANHOLDS_R706: other dice every time a song is played
     r514AniRelease(QStringLiteral("track"));   // R514_ANI_TRACK: a new track - CH8/CH10 back to the picture's own
     setIncomingProfile(QString(), QString(), -1.0);
     m_sequenceGroups.clear();
@@ -33900,11 +33846,15 @@ QStringList TrackEngine::planGuess(const QString &section, int boundary)
     // the engine's plan for a later section at the slider now, on dice of
     // its own for that boundary (the night's plan dice are put back)
     const quint32 keep = m_dropPlanSeed;
-    m_dropPlanSeed = 443u + 2654435761u * quint32(qMax(0, boundary));
+    const R706Draw draft = m_r706Draft;  // TRACK_APP_PLANHOLDS_R706: on the very dice the plan will have when it is next
+    m_dropPlanSeed = r706Seed(boundary);
+    m_r706Guess = true;
     m_r533PlanAt = boundary;             // R533_GUESS_AT: the drop's size / the base out are this boundary's
     const QStringList out = planCast(section, m_planFaderNow);
     m_r533PlanAt = -1;
     m_dropPlanSeed = keep;
+    m_r706Guess = false;
+    m_r706Draft = draft;
     return out;
 }
 
@@ -34085,7 +34035,7 @@ void TrackEngine::planEngineDecides()
             m_dropSet = m_r705Plan;
         else
         {
-            m_dropPlanSeed = 432u + 2654435761u * quint32(++m_dropPlanCount);
+            m_dropPlanSeed = r706Seed(m_dropPlanFor);   // TRACK_APP_PLANHOLDS_R706
             m_dropSet = planCast(m_planSection, m_planFaderNow);
             m_dropPlanFader = m_planFaderNow;
         }
@@ -36457,60 +36407,9 @@ void TrackEngine::dropFormCast(QStringList &priority) const
     }
 }
 
-void TrackEngine::dropFormPlan()
+bool TrackEngine::dropFormRises() const
 {
-    // R488_DX_PLAN: RIG shows the next drop as the form will land it (the
-    // engine's own plan only - a plan he touched is his, and the form yields)
-    if (m_formPlan == DF_CLASSIC || m_dropTouched || m_dropMode == 0
-        || m_planSection != QStringLiteral("drop") || m_formPlanTitle != m_trackTitle
-        || m_dropPlanFor <= 0 || qAbs(m_dropPlanFor - m_formPlanFor) > 8)
-        return;
-    const QString bars = dropFormBars();
-    const QString strobes = dropFormStrobes();
-    QStringList need;
-    bool noStrobes = false;
-    switch (m_formPlan)
-    {
-        case DF_STORM:    need << strobes; break;
-        case DF_INVERTED:
-        case DF_INVRISE:
-        case DF_LASER:    need << bars; noStrobes = true; break;
-        case DF_RISE:
-        case DF_KICK:     need << bars; break;
-        default:          return;
-    }
-    QStringList set = m_dropSet;
-    if (noStrobes)
-        for (int i = set.count() - 1; i >= 0; i--)
-            if (m_groups.value(set.at(i)).strobes)
-                set.removeAt(i);
-    const QString base = baseGroup();
-    foreach (const QString &key, need)
-    {
-        if (key.isEmpty() || set.contains(key))
-            continue;
-        // a real group gives its place (never the base, never a Mini - they use none)
-        for (int i = set.count() - 1; i >= 0 && noStrobes == false; i--)
-        {
-            const QString &k = set.at(i);
-            if (k != base && r531MiniFree(k, m_faderReal) == false && need.contains(k) == false)   // R531_MINI_FORMS
-            {
-                set.removeAt(i);
-                break;
-            }
-        }
-        set << key;
-    }
-    // one laser type
-    if (bars.isEmpty() == false && set.contains(bars))
-        for (int i = set.count() - 1; i >= 0; i--)
-            if (m_groups.value(set.at(i)).patternDevice)
-                set.removeAt(i);
-    QStringList ordered;
-    foreach (const QString &key, m_groupOrder)
-        if (set.contains(key))
-            ordered << key;
-    m_dropSet = ordered;
+    return m_formNow == DF_RISE || m_formNow == DF_INVRISE;      // (a settled drop does not end these: dropFormBeat, 4)
 }
 
 QString TrackEngine::dropFormEvent() const
@@ -45158,8 +45057,15 @@ void TrackEngine::r493RoofBeat(QSet<QString> &castSet, const QStringList &eligib
         return;
     // about one in three, and less often low on the slider (all of the draw from 85 %)
     QRandomGenerator *rng = QRandomGenerator::global();
-    if (varietyDraw(m_r493RoofWait, rng) == false
-        || rng->bounded(100) >= int(100.0 * qBound(0.5, 0.5 + (fader - R493_ROOF_FADER) / 0.60, 1.0)))
+    const int r706Wait = m_r493RoofWait;
+    bool r706Roof = varietyDraw(m_r493RoofWait, rng)
+        && rng->bounded(100) < int(100.0 * qBound(0.5, 0.5 + (fader - R493_ROOF_FADER) / 0.60, 1.0));
+    if (m_r706On)                        // TRACK_APP_PLANHOLDS_R706: drawn with the break's lamps, and shown
+    {
+        r706Roof = m_r706Now.roof;
+        m_r493RoofWait = r706Roof ? 0 : r706Wait + 1;
+    }
+    if (r706Roof == false)
         return;
     // the colours: his tiles, or the room's and the look's partner
     QString a, b;
