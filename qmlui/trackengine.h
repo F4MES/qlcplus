@@ -3135,6 +3135,51 @@ public:
     QStringList recallPick(int boundary, const QString &section, qreal fader);
     quint32 m_dropPlanSeed = 431u;       // the plan's own dice
     quint32 m_dropPlanCount = 0;
+    // TRACK_APP_PLANHOLDS_R706: a section's own draw of lamps, made while the section before it plays - the page shows it
+    // and the section takes it
+    struct R706Draw
+    {
+        QString title, section;
+        int at = -1;                     // the beat the section begins on
+        quint32 seed = 0;
+        QStringList order;               // the drawn order of the lamp types (R401)
+        QStringList set;                 // what the page shows
+        QStringList picks;               // ... the ones the count has room for, first in line first (no base, no break's washes)
+        int effects = 0;                 // m_effects, stepped (one a section)
+        int breakExtra = 0;
+        int places = 0;                  // the count it begins with
+        int form = 0;                    // the drop's form it was drawn with
+        bool on = false;                 // the same kind of section goes on: its order and leads stand
+        bool hit = false;                // DROP HIT was armed for it
+        bool asBreak = false;            // it plays as a break (its flag, or the kick: R192)
+        bool barsLead = false, grooveStrobes = false, leadYields = false, alone = false, roof = false, strobes = false;
+        bool hatsOut = false;
+        bool wild = false;               // the build into an "omvendt" drop: all the slider gives (R488)
+        bool grooveAsked = false, aloneAsked = false;    // varietyDraw was asked: its wait moves where the section begins
+        int grooveWait = 0, aloneWait = 0;
+    };
+    R706Draw m_r706;                     // the next section's, as shown
+    R706Draw m_r706Draft;                // planCast()'s last
+    R706Draw m_r706Due;                  // its beat has come, the section has not taken it yet (a drop waiting for its kick)
+    R706Draw m_r706Now;                  // the running section's (m_r706On)
+    bool m_r706On = false;
+    int m_r706Start = -1;                // ... and where that began
+    int m_r706Step = 0;                  // places over what tick() counts by itself
+    bool m_r706StepOwed = false;
+    int m_r706Form = 0;                  // the form this drop has run (TrackDropFormId, 0 = classic)
+    bool m_r706Free = false;             // ... and it has played out, or the drop has settled: the order is tick()'s again
+    bool m_r706Guess = false;            // planGuess(): a section after the next
+    bool m_r706Curves = false;           // the kick may overrule the flags (R192: not with his own flags)
+    QSet<QString> m_r706Cast;            // the lamp types on stage, for the rests
+    quint32 m_r706Salt = 0;              // this play's dice (0 = not drawn yet: trackLoaded)
+    quint32 r706Seed(int at);
+    bool r706Flag(int at, const QString &section, qreal *energy, int *end) const;
+    int r706Back(const QString &kind, const QVector<qreal> &sig, const QSet<int> &fp, int beat) const;
+    int r706FormAt(int at) const;
+    bool r706Wild(int at, qreal fader) const;
+    bool r706Broken(qreal fader) const;
+    bool r706Stabs(int at, int end, int *jumps);
+    R706Draw r706Make(const QString &section, int at, qreal slider, quint32 seed, const QStringList &order);
     // R443_PLAN_LANE
     mutable bool m_planLane = false;
     mutable bool m_planLaneLoaded = false;
@@ -3966,6 +4011,9 @@ private:
     bool m_dropGrow = false;             // R360_DROP_GROW: the drop stepped up on an 8-bar line
     int m_r698Big = -1;                  // TRACK_APP_BIGDROP_R698: the groups the song's biggest drop has (0 another drop)
     int m_r698BigFor = -1;               // ... read for the drop that starts on this beat
+    bool r706BarsWait(int from, qreal fader) const;   // TRACK_APP_BARSWAIT_R706: does the build on `from` leave the laser bars to its drop?
+    bool m_r706BarsWait = false;         // ... this one does (read where it begins and on its bar lines)
+    bool m_r706InBuild = false;          // ... and it was a build a beat ago
     int m_dropGrowAt = -1;
     int m_dropLine = -1;                 // R367_GROW_TRACK: the TRACK beat the drop arrived on (never moved by a jump)
     int m_dropGrowLine = -1;             // ... and the track line the growth was last measured on
