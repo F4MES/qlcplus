@@ -2904,6 +2904,9 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("hitKind:2"), QStringLiteral("DROP HIT STROBE"), MidiButton);
     add(QStringLiteral("hitKind:3"), QStringLiteral("DROP HIT DARK"), MidiButton);
     add(QStringLiteral("allAuto"), QStringLiteral("ALL AUTO"), MidiButton);
+    if (m_engine != nullptr)                     // TRACK_APP_SOLO_R707: SOLO's tiles, the lamp types this rig has
+        for (const QString &type : m_engine->soloTypes())
+            add(QStringLiteral("solo:") + type, QStringLiteral("SOLO ") + type.toUpper(), MidiButton);
     add(QStringLiteral("energyAuto"), QStringLiteral("ENERGY AUTO"), MidiButton);
     add(QStringLiteral("followMusic"), QStringLiteral("SECTION AUTO"), MidiButton);
     add(QStringLiteral("positionAuto"), QStringLiteral("POSITION AUTO"), MidiButton);
@@ -2964,6 +2967,8 @@ QString TrackManager::midiName(const QString &target) const
         return target.mid(7).toUpper();
     if (target.startsWith(QLatin1String("section:")))
         return target.mid(8).toUpper();
+    if (target.startsWith(QLatin1String("solo:")))       // TRACK_APP_SOLO_R707
+        return QStringLiteral("SOLO ") + target.mid(5).toUpper();
     static QHash<QString, QString> known;
     const QHash<QString, QString>::const_iterator hit = known.constFind(target);
     if (hit != known.constEnd())
@@ -3417,6 +3422,8 @@ void TrackManager::midiTap(const QString &target)
         e->setHitKind(qBound(1, target.mid(8).toInt(), 3));
     else if (target == QLatin1String("allAuto"))
         allAuto();
+    else if (target.startsWith(QLatin1String("solo:")))      // TRACK_APP_SOLO_R707
+        e->soloTap(target.mid(5));
     else if (target == QLatin1String("energyAuto"))
         e->setRoomAuto(true);
     else if (target == QLatin1String("followMusic"))
@@ -3466,6 +3473,7 @@ void TrackManager::allAuto()
     if (m_engine->hazeAvailable())
         m_engine->setHazeAuto(true);
     setOverrideState(QString());
+    m_engine->soloTap(QString());                // TRACK_APP_SOLO_R707
     m_engine->setPositionMode(QString());
     m_engine->setColourOverride(QString());
     if (trackAppObject() != nullptr)             // TRACK_APP_ALLAUTO_R556: the laser bars too
@@ -6122,6 +6130,7 @@ void TrackManager::runEngine(bool sectionChanged)
     QString nextState;
     int beatsToNext = 0;
     nextSection(stateBeat, nextState, beatsToNext);
+    const int nextFlag = stateBeat + beatsToNext;        // TRACK_APP_SOLO_R707
     // which section is next: from the quantised beat, so it agrees with
     // the state. How FAR it is: from the real beat, or a countdown that
     // has to hit exactly 1 never does once quantize > 1 - it would step
@@ -6144,6 +6153,15 @@ void TrackManager::runEngine(bool sectionChanged)
     {
         nextState = QStringLiteral("drop");
         beatsToNext = qMax(0, r521Land - beat);
+    }
+    // TRACK_APP_SOLO_R707: a SOLO tapped in the section's last beat is for the coming one - and that one ends where the flag
+    // after it stands (read before a SECTION press takes the coming section away: the press lets go on that flag too)
+    {
+        QString after;
+        int gap = 0;
+        if (beatsToNext > 0)
+            nextSection(m_quantize > 1 ? secEnd : nextFlag, after, gap);
+        m_engine->r707Ahead(beatsToNext, after);
     }
     // Energy = BPM dial x how loud this section is. The section's LEVEL slider
     // goes in separately as a brightness trim, so it cannot change how many

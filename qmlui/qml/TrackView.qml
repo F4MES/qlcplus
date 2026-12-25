@@ -2885,7 +2885,9 @@ Rectangle
                             text: modelData.toUpperCase()
                             tone: trackViewRoot.cGold; ink: trackViewRoot.cGoldInk
                             active: trackViewRoot.soloNow === modelData
-                            second: !active ? "" : soloRow.until !== "" ? qsTr("until %1").arg(soloRow.until.toUpperCase()) : qsTr("until the end")
+                            // (a SECTION he holds by hand has no next one: SOLO goes on for as long as he holds it)
+                            second: !active ? "" : soloRow.until !== "" ? qsTr("until %1").arg(soloRow.until.toUpperCase())
+                                    : trackViewRoot.sectionHand ? qsTr("while %1").arg(trackManager.overrideState.toUpperCase()) : qsTr("until the end")
                             enabled: active || trackViewRoot.soloCan.indexOf("|" + modelData + "|") >= 0
                             onTapped: trackViewRoot.soloTap(modelData)
                         }

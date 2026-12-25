@@ -468,6 +468,13 @@ class TrackEngine : public QObject
     Q_PROPERTY(QString planBy READ planBy NOTIFY dropSetChanged)
     /** ... and the kind of the section running on his set now ("" = the engine's) */
     Q_PROPERTY(QString sectionHis READ sectionHis NOTIFY dropSetChanged)
+    /** TRACK_APP_SOLO_R707: one lamp type alone on the stage until the section that plays is over. The types this rig has, in
+     *  the page's order ("bars", "strobes", "heads", "laser"); those that can be tapped now; the one that is alone ("" none);
+     *  and the kind of the section that ends it ("" = the end of the track) */
+    Q_PROPERTY(QStringList soloTypes READ soloTypes NOTIFY tableChanged)
+    Q_PROPERTY(QStringList soloReady READ soloReady NOTIFY soloChanged)
+    Q_PROPERTY(QString solo READ solo NOTIFY soloChanged)
+    Q_PROPERTY(QString soloUntil READ soloUntil NOTIFY soloChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -1714,7 +1721,7 @@ public:
     void r706Again(int beat);
     void r706Early(qint64 now) { m_r706Deck.beatAt = now; }          // SYNC ran the beat early, or BLT says that beat now
     bool r706NotLooping(bool looping) const { return m_r706Deck.says && looping == false; }     // this deck says when it loops, and it does not
-    bool r706Pick() const { return m_forceOn; }                      // TRACK_APP_DROPAGAIN_R706: the section runs on his own set
+    bool r706Pick() const { return r707His(); }                      // TRACK_APP_DROPAGAIN_R706: the section runs on his own set
     void r596Energy(int percent);
     void r596ShowOn();
     // TRACK_APP_MASTERWHY_R572 (Tobias 11-07: "master-faderen kunne nogle gange ikke styre lysstyrken"): when
@@ -1754,6 +1761,7 @@ signals:
     void micChanged();                   // R467_MIC_CHECK
     void micRecChanged();
     void dropSetChanged();               // R431_DROP_PICK
+    void soloChanged();                  // TRACK_APP_SOLO_R707
     void liveChanged();
     void labChanged();                   // R410_LAB
     void tasteChanged();                 // R436_LEARNED
@@ -3097,7 +3105,77 @@ public:
     bool planRemembered() const { return m_planRemembered; }   // R439_TRACK_MEMORY
     // TRACK_APP_PICKBACK_R705 (Tobias 12-24: "det ikke muligt at resette sine valg tilbage til motoren")
     QString planBy() const;
-    QString sectionHis() const { return m_forceOn ? m_forceSection : QString(); }
+    QString sectionHis() const { return r707His() ? (m_r707Lent ? m_r707Section : m_forceSection) : QString(); }
+    // TRACK_APP_SOLO_R707 (Tobias 12-25: "solo"): a tap on BARS, STROBES, HEADS or LASER - that lamp type alone from the next
+    // beat to the end of the section that plays; the same tile (or "") ends it, another tile takes over. The engine goes on
+    // deciding the section's own lamps, the plan and the next drop as if nobody had tapped: only what is drawn is the one type
+    QStringList soloTypes();
+    QStringList soloReady() const;
+    QString solo() const { return m_r707Type; }
+    QString soloUntil() const { return m_r707Type.isEmpty() ? QString() : m_r707Coming ? m_r707After : m_r707Next; }
+    Q_INVOKABLE void soloTap(const QString &type);
+    QString r707TypeOf(const QString &key) const;                  // a lamp group's tile ("" the Minis: never a solo)
+    QSet<QString> r707GroupsOf(const QString &type) const;         // ... and a tile's groups that are on tonight
+    QStringList r707Types(bool tonight) const;
+    QString m_r707Type;                  // the tile that is on
+    int m_r707Sec = -1;                  // the section it was tapped in: its first beat ...
+    QString m_r707State, m_r707Press;    // ... its kind, and the SECTION press held then
+    // (Tobias 12-25: a tap must never be for nothing) tapped in the last beat of a section: it is for the one that comes. The
+    // manager tells before each beat how many the section has left (0: nothing comes) and what comes after the coming one
+    bool m_r707Coming = false;
+    int m_r707Left = 0;
+    QString m_r707After;
+    void r707Ahead(int left, const QString &after) { m_r707Left = left; m_r707After = after; }
+    int m_r707Beat = -1;                 // the last beat it was drawn on
+    int m_r707Began = -1;                // ... and the first one
+    QString m_r707Next;                  // the coming section's kind
+    bool m_r707Live = false;             // this beat belongs to it
+    bool m_r707On = false;               // the lamps of the last beat drawn were its own alone
+    bool m_r707Turn = false;             // this beat it takes the stage, changes lamp, or gives it back
+    QSet<QString> m_r707Keys;            // its lamp groups (empty: no SOLO - what follows asks nothing else)
+    QSet<QString> m_r707Under;           // the engine's own lamps of the same beat
+    QHash<QString, int> m_r707Known;     // the bars' four dark bars after a move from an aim the engine knew: the last of them
+    QString m_r707Lead;                  // what the section ran on when it began: it comes back as it was
+    QMap<QString, TrackMove> m_r707Moves;
+    QHash<QString, quint32> m_r707Motion;
+    qreal m_r707DrawnE = -1.0, m_r707DrawnF = -1.0;      // ... and the ENERGY they were drawn at
+    bool m_r707New = false;              // this beat begins a section
+    bool m_r707Fresh = false;            // it was on when the section began: there is nothing of the section's own to go back to
+    // m_forceOn & co. are lent while its beats are drawn: the drawing sees a set of his, the engine's own decisions do not
+    bool m_r707Lent = false, m_r707Force = false;
+    QStringList m_r707Set;
+    int m_r707From = -1, m_r707Form = 0;
+    QString m_r707Section;
+    void r707Give();                     // ... back to their owner
+    void r707Take();                     // ... and lent again
+    struct R707Own                       // ... back for as long as something between two beats decides for the engine
+    {
+        TrackEngine *engine;
+        const bool lent;
+        explicit R707Own(TrackEngine *e) : engine(e), lent(e->m_r707Lent) { engine->r707Give(); }
+        ~R707Own() { if (lent) engine->r707Take(); }
+        R707Own(const R707Own &) = delete;
+        R707Own &operator=(const R707Own &) = delete;
+    };
+    bool r707His() const { return m_r707Lent ? m_r707Force : m_forceOn; }      // a set of his runs (not SOLO)
+    bool r707Off(const QString &key) const   // a set of his keeps the engine's extras off this lamp - SOLO: off all the others
+    { return m_r707Lent ? m_r707Force || m_r707Keys.contains(key) == false : m_forceOn; }
+    bool r707Away(const QString &key) const  // the section's own lamp, dark for as long as another is alone
+    { return m_r707On && m_r707Keys.contains(key) == false && m_r707Under.contains(key); }
+    void r707Top(const QString &state, int beat, int secStart, const QString &nextState, bool sectionChanged);
+    void r707Cast(QSet<QString> &castSet, const QString &base);    // tick(): the lamps of this beat ...
+    void r707Mask(QSet<QString> &castSet) const;                   // ... and again when his ON, a saved look, a pad had their say
+    bool r707Held(const QSet<QString> &keys, int beat, int least); // their mirrors still move in the dark, this many beats or more
+    bool r707Swings(const QSet<QString> &keys, const QString &state);    // ... or begin to on this very beat
+    bool r707LeadOn();                   // the lamp that is alone is the lead
+    QString r707OwnLead(const QStringList &priority, const QString &base, int beat, bool isDrop) const;  // ... whose place it has
+    void r707Look(const QString &key, TrackMove &mv, int beat, int secStart, int tier, bool isBuild,
+                  qreal rise, bool hold, bool quiet) const;        // ... and carries the room with the music
+    bool r707Blank(const QString &key, const TrackFuncInfo &info) const;     // a programme with a black step, for the lamp that is alone
+    void r707End(const QString &why);
+    void r707Stop(const QString &why);   // the show, the track, LAST TRACK: at once, nothing comes back
+    void r707Tell();                     // the page: only when something it shows has changed
+    QString m_r707Told;
     QStringList m_r705Plan;              // the engine's own plan under his first tap: ENGINE PICKS puts that one back
     int m_r705FormFor = -1;              // the drop its form was decided for ...
     int m_r705FormFree = 0;              // ... and the form it has when no pick of his is in the way
