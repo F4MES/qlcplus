@@ -16363,7 +16363,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     else if (hold == false && isCalm == false && still == false && dropWaiting == false
              && (beatInBar == 0 || sectionChanged || m_r706InBuild == false))
         m_r706BarsWait = state == QStringLiteral("build") && m_hitAmokOwed == false && m_hitAmokFrom < 0   // (his DROP HIT armed
-                      && m_mixing == false && m_lastStage == 0      // is about the drop: the build that runs keeps its lamps)
+                      && m_mixing == false && m_lastStage == 0      // is about the drop: the bars wait on, the strobes may step in)
                       && m_formWild == false && savedActive() == false && r706BarsWait(secStart, fader);
     m_r706InBuild = isBuild;
     if (m_r706BarsWait && m_r706On && state == m_r706Now.section)    // TRACK_APP_PLANHOLDS_R706: never bars the page has shown
