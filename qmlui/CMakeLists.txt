@@ -48,7 +48,10 @@ set(SRC_FILES
     trackreader.cpp trackreader.h
     trackshow.cpp trackshow.h
     trackwave.cpp trackwave.h trackwavedata.h
+    trackaim.h
     trackdeck.cpp trackdeck.h
+    trackroom.cpp trackroom.h
+    trackroomaim.cpp trackroomaim.h
     mainview2d.cpp mainview2d.h
     mainview3d.cpp mainview3d.h
     mainviewdmx.cpp mainviewdmx.h

@@ -3476,6 +3476,8 @@ void TrackManager::allAuto()
     m_engine->soloTap(QString());                // TRACK_APP_SOLO_R707
     m_engine->setPositionMode(QString());
     m_engine->setColourOverride(QString());
+    m_engine->setSpeed(0);                       // TRACK_APP_ANSWERS_R709: SPEED and the lamps he has picked too
+    m_engine->lampsBack();
     if (trackAppObject() != nullptr)             // TRACK_APP_ALLAUTO_R556: the laser bars too
     {
         m_engine->barsAuto();
@@ -4644,41 +4646,8 @@ QString TrackManager::remoteState()
         }
         if (m_engine != nullptr)
         {
-            QJsonArray room;
-            foreach (const QVariant &v, QVariantList())   // TRACK_APP_FIX_R565: r563's roomMap() below is the room
-            {
-                const QVariantMap m = v.toMap();
-                QJsonArray lamp;
-                lamp.append(qRound(m.value(QStringLiteral("x")).toDouble() * 1000) / 1000.0);
-                lamp.append(qRound(m.value(QStringLiteral("y")).toDouble() * 1000) / 1000.0);
-                lamp.append(m.value(QStringLiteral("k")).toString());
-                lamp.append(qRound(m.value(QStringLiteral("l")).toDouble() * 100) / 100.0);
-                lamp.append(m.value(QStringLiteral("c")).toString());
-                room.append(lamp);
-            }
-            o.insert(QStringLiteral("room"), room);
-            {   // TRACK_APP_ROOM_R563: as the drawing, with the DMX addresses (in place of r560's)
-                QJsonArray room563;
-                foreach (const QVariant &v, m_engine->roomMap())
-                {
-                    const QVariantMap m = v.toMap();
-                    QJsonArray lamp;
-                    lamp.append(qRound(m.value(QStringLiteral("x")).toDouble() * 1000) / 1000.0);
-                    lamp.append(qRound(m.value(QStringLiteral("y")).toDouble() * 1000) / 1000.0);
-                    lamp.append(m.value(QStringLiteral("k")).toString());
-                    lamp.append(qRound(m.value(QStringLiteral("l")).toDouble() * 100) / 100.0);
-                    lamp.append(m.value(QStringLiteral("c")).toString());
-                    lamp.append(m.value(QStringLiteral("dmx")).toInt());
-                    lamp.append(m.value(QStringLiteral("t")).toString());
-                    if (m.contains(QStringLiteral("e")))   // TRACK_APP_ROOM_R566: a bar's eight eyes
-                        lamp.append(QJsonArray::fromStringList(m.value(QStringLiteral("e")).toStringList()));
-                    else if (m.contains(QStringLiteral("r")))   // a strobe: "h" across, "v" upright
-                        lamp.append(m.value(QStringLiteral("r")).toString());
-                    room563.append(lamp);
-                }
-                o.insert(QStringLiteral("room"), room563);
-                o.insert(QStringLiteral("roomShape"), QJsonObject::fromVariantMap(m_engine->roomShape()));
-            }
+            // TRACK_APP_ROOMLIGHT_R710: there is a room to show; the phone asks for it itself ("room|map", remoteCommand)
+            o.insert(QStringLiteral("room"), QCoreApplication::instance()->property("trackRoomCtl").value<QObject *>() != nullptr);
             o.insert(QStringLiteral("cdark"), QJsonArray::fromStringList(m_engine->coloursDark()));
         }
     }
@@ -4827,6 +4796,18 @@ QString TrackManager::remoteCommand(const QString &line)
                 m_remoteHeldMs.insert(what, m_remoteSeenMs);
         }
         return remoteState();
+    }
+    // TRACK_APP_ROOMLIGHT_R710: ROOM on the phone. "room|map" the places, "room|<number>" the light since that frame, some 200
+    // bytes, up to 30 a second - only while a phone shows ROOM (it asks for each). The room was in the state before, places,
+    // walls and all, four times a second to every phone whatever it showed
+    if (cmd == QLatin1String("room"))
+    {
+        QString reply;
+        QObject *room = QCoreApplication::instance() != nullptr
+                      ? QCoreApplication::instance()->property("trackRoomCtl").value<QObject *>() : nullptr;
+        if (room != nullptr)
+            QMetaObject::invokeMethod(room, "remoteLine", Qt::DirectConnection, Q_RETURN_ARG(QString, reply), Q_ARG(QString, a.value(1)));
+        return reply;
     }
     // TRACK_APP_CACHE_PHONE_R572 (Tobias 11-08, mockup approved): the desk's CACHE on the phone - the same
     // doors as SETUP's tiles (REFRESH, FORGET, FORGET ALL AUTOMATIC). The list is the reader's: it answers
@@ -6313,6 +6294,7 @@ void TrackManager::runEngine(bool sectionChanged)
         {
             m_lbTitle = m_title;          // a new flag (or track): BLT's flags again
             m_lbSec = secStart;
+            m_r709Loud.clear();
             m_lbState.clear();
             m_lbFrom = -1;
             m_lbBar = -1000;
@@ -6325,6 +6307,8 @@ void TrackManager::runEngine(bool sectionChanged)
         {
             if (lbWas && m_overrideState.isEmpty())
                 lbWhy = QStringLiteral("flags");   // he moved a flag: his flags from here
+            else if (lbWas)
+                m_r709Loud = m_lbState;  // TRACK_APP_ANSWERS_R709: a break that played as a drop - his press lies over that
             m_lbStop = true;
             m_lbState.clear();
             m_lbFrom = -1;
@@ -6437,7 +6421,7 @@ void TrackManager::runEngine(bool sectionChanged)
     }
     m_engine->setDropForced(m_overrideState == QStringLiteral("drop"));   // R361_DROP_FORCED
     m_engine->setPressHeld(m_overrideState);   // R475_PRESS_HELD: his pick ends with a press for another kind
-    m_engine->setPressWas(m_analysedState);    // R479_BUILD_STROBE_4: the music's own section under it (the riser)
+    m_engine->setPressWas(m_r709Loud.isEmpty() ? m_analysedState : m_r709Loud);    // R479_BUILD_STROBE_4: the music's own section under it (the riser; TRACK_APP_ANSWERS_R709: the strobe lamps' rest)
     {   // R363_NEXT_DROP: the next drop flag ahead - a build flagged in parts leads into it all the way
         int nextDrop = -1;
         for (int i = 0; i < m_markers.count() && m_overrideState.isEmpty(); i++)

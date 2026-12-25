@@ -521,6 +521,7 @@ private:
     QString m_lbState;                   // "drop" / "normal" while it plays so; empty = BLT's flag
     QString m_lbTitle;                   // the track and ...
     int m_lbSec = -1;                    // ... the flag section it was decided in
+    QString m_r709Loud;                  // TRACK_APP_ANSWERS_R709: what it played as when he pressed SECTION over it
     int m_lbFrom = -1;                   // the beat of the last switch (on or back off) there
     int m_lbBar = -1000;                 // the bar line last decided
     bool m_lbStop = false;               // his SECTION or his flags: BLT's flags until the next flag

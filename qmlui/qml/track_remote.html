@@ -194,7 +194,9 @@ button{font-family:inherit;cursor:pointer}
 .aniname small{font-size:12px;font-weight:500;color:var(--mute);margin-top:2px}
 .aniname.mine{background:var(--gold,#E3B44F)} .aniname.mine b{color:#1A1205} .aniname.mine small{color:#3A2A08}
 .aniname.waits{background:#3C2E12} .aniname.waits small{color:var(--gold)}
-#roomc{width:100%;display:block;border-radius:12px;background:#0E0E11}
+/* TRACK_APP_ROOMLIGHT_R710: the room in its own shape, the frame the mockup gave it; the list beside it where there is room for both */
+#roomc{display:block;margin:0 auto;border-radius:6px;background:#0D0E12;outline:3px solid #4A4E5B}
+#roombox{padding:3px 0}#roombox.side{display:grid;grid-template-columns:auto 1fr;gap:0 24px;align-items:start}#roombox.side #roomc{margin:0 0 0 3px}#roombox.side .lbl{margin-top:0}
 .rrow{display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 12px;border-radius:8px;font-size:13px;font-weight:600;color:#B4B4BE;background:var(--btn);margin-bottom:4px}
 .rrow:nth-child(even){background:#1A1A20} .rrow.on{background:#2E3A52;color:#fff}
 .rrow b{width:34px;color:#E6E6EA;font-size:14px} .rrow span{flex:1} .rrow i{width:56px;height:7px;border-radius:4px;background:#24242C;overflow:hidden} .rrow i u{display:block;height:100%}
@@ -317,12 +319,11 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
     </div>
 
     <div class="page" id="p-room"><!-- TRACK_APP_UI_R560 -->
-      <div class="head"><b>ROOM</b><span>As the drawing, with the DJ at the bottom. Tap a lamp or a row to find it.</span></div>
-      <canvas id="roomc"></canvas>
-      <div class="rleg"><span><i></i>WASH</span><span><i style="border-radius:2px"></i>STROBE</span><span><i style="width:22px;height:6px;border-radius:3px"></i>LASER BAR</span><span><i style="border-radius:1px;transform:rotate(45deg);width:8px;height:8px"></i>ANIMATION LASER</span><span><i style="width:7px;height:7px"></i>MINI 4 EYES</span><span><i style="background:none;border:2px solid #8A8A94;width:8px;height:8px"></i>BALL</span></div>
-      <div class="note">Each lamp shines as it does now, and dark is off. The number is its DMX address. AL1 = 203, down left by the DJ. AL2 = 219, up right at the back.</div><!-- TRACK_APP_ROOM_R564 -->
+      <div class="head"><b>ROOM</b><span>The light as it is now, with the DJ at the bottom. Tap a lamp or a row to find it.</span></div>
+      <div id="roombox"><canvas id="roomc"></canvas><div><!-- TRACK_APP_ROOMLIGHT_R710 -->
       <div class="lbl">DMX ADDRESSES</div>
       <div id="roomlist"></div><!-- TRACK_APP_ROOM_R563 -->
+      </div></div>
     </div>
 
     <div class="page" id="p-cache"><!-- TRACK_APP_CACHE_PHONE_R572 -->
@@ -390,6 +391,7 @@ function onLine(data) {
     try { const c = JSON.parse(data.slice(11)); C = c; cacheHave = c.v; drawCache(); } catch (e) {}
     return;
   }
+  if (typeof data === 'string' && data.indexOf('TRACKROOM') === 0) { Room.line(data); return; }   // TRACK_APP_ROOMLIGHT_R710
   if (typeof data !== 'string' || data.indexOf('TRACKSTATE|') !== 0) return;
   lastState = Date.now();
   offline(false);
@@ -475,8 +477,8 @@ function tab(p) {
   if (p !== tabNow) { pageThrow(null, 0); tabTop[tabNow] = pages.scrollTop; }
   document.querySelectorAll('.page').forEach(e => e.classList.toggle('on', e.id === 'p-' + p));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
-  if (p === 'room' && S && Array.isArray(S.room)) drawRoom(S.room, S.colour);   // TRACK_APP_UI_R560
   if (p !== tabNow) { tabNow = p; pages.scrollTop = tabTop[p] || 0; }
+  if (p === 'room') Room.shown();        // TRACK_APP_ROOMLIGHT_R710: the light is asked for only while this page is up
   if (p === 'cache') { send('cache'); send('cacheGet'); drawCache(); }        // TRACK_APP_CACHE_PHONE_R572: fresh from the reader
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.p));
@@ -773,133 +775,162 @@ function sectionAt(mk, beat) { let t = 'normal'; for (const m of mk) if (m.b <= 
 function mmss(s) { return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
 function cls(el, c, on) { el.classList.toggle(c, !!on); }
 let aniOpen = false;   // TRACK_APP_UI_R561: LASER's list on the phone
-// TRACK_APP_ROOM_R563: the room as his drawing - [x, y, kind, lit 0..1, colour or "", dmx, name] per lamp and
-// S.roomShape (proportions, the wine shelf, the pillars, the DJ booth); each lamp with its DMX address; a tap on
-// the map or the list rings one
+/* TRACK_APP_ROOMLIGHT_R710 (Tobias 12-25: "opdater lige baade rummet paa baade mobil og paa desken til at vaere praecis ligesom det du
+   lavede i artifakten, med straaler og lys-kegler, fades osv."): the room as the approved mockup draws it, lit by what QLC+ sends now.
+   The map (places, walls) comes once, when the page is opened: "room|map". The light comes in small frames, one asked for as the one
+   before has come, at most 30 a second, and only while ROOM is on the screen: "room|<number of the last>". Between two frames the lamps
+   fade as lamps do: up at once, down soft, a head swings. The drawing is the desk's (trackroom.cpp TrackRoomPainter::paint), line for line */
 let roomPick = 0;
-function drawRoom(room, roomColour) {
-  const S2 = (typeof S !== 'undefined' && S && S.roomShape) || {}, asp = S2.aspect || 0.625;
-  const cv = $('roomc'), w = cv.clientWidth || 340, pad = 14;
-  let rw = w - 2 * pad - 34, rh = rw / asp;
-  // TRACK_APP_KEEP_R596 (Tobias 11-13: "Lav Room paa iPad"): the room is drawn as wide as the page and 1.6 times as
-  // tall - on an iPad that is taller than the screen, and the DJ booth (the way to read the map) is off the bottom.
-  // On a wide page the room fits the height it has; a phone is as it was
-  const pagesEl = document.querySelector('.pages');
-  if (w >= 600 && pagesEl && pagesEl.clientHeight > 0) {
-    // TRACK_APP_FIX_R701: and under the page's heading (R700) - it pushed the DJ booth off the bottom again
-    const above = cv.getBoundingClientRect().top - pagesEl.getBoundingClientRect().top + pagesEl.scrollTop;
-    const avail = Math.max(320, pagesEl.clientHeight - above - 2 * pad - 12);
-    if (rh > avail) { rh = avail; rw = rh * asp; }
+const Room = (() => {
+  let map = null, L = [], no = 0, asked = 0, waits = false, raf = 0, then = 0, phase = 0, phaseTo = -1, listAt = 0, tick = 0, dirty = true, W = 0, H = 0, sig = '';
+  const TAU = Math.PI * 2, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
+  const mix = (a, b, t) => '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  const OFF = [0x3B, 0x3D, 0x47], WHITE = [255, 255, 255];
+  const body = (v, c) => v < .02 ? '#3b3d47' : mix(OFF, rgb(mix(rgb(c), WHITE, .45)), cl(.35 + v * .65));
+  const seen = v => v <= 0 ? 0 : Math.pow(Math.min(v, 1), .6);            // trackRoomSeen
+  const GLOW = {l: 24, b: 40, w: 60, s: 55, e: 55};                        // trackRoomGlow, and what a frame takes to come
+  const DOTS = []; { let z = 7; const rnd = () => (z = (z * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 210; i++) DOTS.push([rnd() * TAU, .06 + Math.pow(rnd(), .7) * .98, .6 + rnd() * .8]); }
+  const open = () => tabNow === 'room' && !document.hidden;
+
+  function setMap(m) {
+    map = m;
+    L = m.lamps.map(a => ({dmx: a[0], k: a[1], x: a[2], y: a[3], up: a[4], t: a[5], there: a[6], v: 0, c: '#e8e8e8', to: 0, ax: a[2], ay: a[3], tx: a[2], ty: a[3], z: .5, tz: .5, ball: 0, eye: '--------', reach: 1, fresh: true}));
+    if (!L.some(l => l.dmx === roomPick)) roomPick = 0;
+    dirty = true; size(); list(); start();
   }
-  const h = Math.round(rh + 2 * pad);
-  const dpr = window.devicePixelRatio || 1;
-  const K = Math.max(1, Math.min(2.4, (rw + 2 * pad + 34) / 360));   // TRACK_APP_ROOMBIG_R572: the lamps grow with the room
-  const KT = Math.min(K, 1.7);                       // ... the numbers less
-  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px'; }
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const ox = (w - rw) / 2, oy = pad, px = x => ox + x * rw, py = y => oy + (1 - y) * rh;
-  const box = (b, fill, stroke) => { g.beginPath(); g.rect(px(b[0]), py(b[3]), (b[1] - b[0]) * rw, (b[3] - b[2]) * rh); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
-  // the walls, the wine shelf, the pillars, the DJ booth
-  g.beginPath(); g.roundRect(ox, oy, rw, rh, 6); g.fillStyle = '#16171B'; g.fill(); g.strokeStyle = '#4A4A54'; g.lineWidth = 2; g.stroke();
-  if (S2.shelf) { box(S2.shelf, '#24262B', '#3A3C44');
-    g.save(); g.translate(px((S2.shelf[0] + S2.shelf[1]) / 2), py((S2.shelf[2] + S2.shelf[3]) / 2)); g.rotate(-Math.PI / 2);
-    g.fillStyle = '#8C8C96'; g.font = '700 11px system-ui'; g.textAlign = 'center'; g.fillText('WINE SHELF', 0, 3); g.restore(); }
-  (S2.pillars || []).forEach(b => box(b, '#0A0A0C', '#33343A'));
-  const dj = S2.dj || [0.236, 0.771, 0, 0.067];
-  g.beginPath(); g.ellipse(px((dj[0] + dj[1]) / 2), py(0), (dj[1] - dj[0]) * rw / 2, Math.max(14, (dj[3] - dj[2]) * rh), 0, Math.PI, 2 * Math.PI);
-  g.fillStyle = '#3A2F16'; g.fill(); g.strokeStyle = '#C9A24A'; g.lineWidth = 2; g.stroke();
-  g.fillStyle = '#E3B44F'; g.font = '800 11px system-ui'; g.textAlign = 'center'; g.fillText('DJ', px((dj[0] + dj[1]) / 2), py(0) - 4);
-  const rc = (COLOUR[roomColour] || ['#F2F2F5'])[0];
-  // TRACK_APP_ROOM_R566: a lamp's size; its address right (left by the right wall), the other side or below
-  // where another lamp is in the way
-  const roomSize = L => { const k = L[2];   // a strobe is long: across, or upright ("v": 82, 111)
-    const r = k === 'bar' ? [10, Math.max(30, Math.min(rh * 0.085, 64 * K)) / K] : k === 'strobe' ? (L[7] === 'v' ? [15, 26] : [26, 15]) : k === 'wash' ? [18, 18]
-      : k === 'laser' ? [14, 14] : k === 'ball' ? [14, 14] : k === 'haze' ? [12, 12] : [10, 10];
-    return [r[0] * K, r[1] * K]; };   // TRACK_APP_ROOMBIG_R572
-  const roomSide = (L, tw, th) => {
-    const X = px(L[0]), Y = py(L[1]), [w, h] = roomSize(L), tries = L[0] > 0.80 ? [1, 2, 0] : [0, 1, 2];
-    for (const s of tries) {
-      const x0 = s === 0 ? X + w / 2 + 4 : (s === 1 ? X - w / 2 - 4 - tw : Math.max(ox + 3, Math.min(X - tw / 2, ox + rw - 3 - tw))),
-        y0 = s === 2 ? Y + h / 2 + 2 : Y - th / 2;
-      if (x0 < ox + 2 || x0 + tw > ox + rw - 2) continue;
-      const clash = room.some(o => o !== L && (() => { const [ow, oh] = roomSize(o), lx = px(o[0]) - ow / 2, ly = py(o[1]) - oh / 2;
-        return x0 < lx + ow && x0 + tw > lx && y0 < ly + oh && y0 + th > ly; })());
-      if (!clash) return [s, x0];
-    }
-    return [tries[0], tries[0] === 1 ? X - w / 2 - 4 - tw : X + w / 2 + 4];
-  };
-  room.forEach(L => {
-    const [x, y, k, lit, c, dmx, t] = L, X = px(x), Y = py(y), on = lit > 0.02, picked = dmx && dmx === roomPick;
-    g.globalAlpha = k === 'ball' || k === 'haze' || !on ? 1 : 0.25 + 0.75 * lit;
-    g.fillStyle = k === 'haze' ? '#2A2C33' : (on ? (c || rc) : '#2C2C35'); g.strokeStyle = '#8A8A94'; g.lineWidth = 2;
-    g.beginPath();
-    const bh = Math.max(30, Math.min(rh * 0.085, 64 * K)), E = L[7];   // TRACK_APP_ROOM_R566
-    if (k === 'bar' && Array.isArray(E) && E.length) {
-      g.globalAlpha = 1; g.fillStyle = '#1A1A20'; g.strokeStyle = '#4A4A54'; g.lineWidth = 1;
-      g.beginPath(); g.roundRect(X - 5 * K, Y - bh / 2, 10 * K, bh, 2 * K); g.fill(); g.stroke();
-      const eh = (bh - 4 - (E.length - 1)) / E.length;
-      E.forEach((e, i) => { const ok = on && e !== '';
-        g.globalAlpha = ok ? 0.35 + 0.65 * lit : 1;
-        g.fillStyle = ok ? (e === '*' ? rc : (COLOUR[e] || ['#F2F2F5'])[0]) : '#2C2C35';
-        g.fillRect(X - 3 * K, Y - bh / 2 + 2 + i * (eh + 1), 6 * K, Math.max(1, eh)); });
-      g.globalAlpha = 1; g.beginPath();
-    }
-    else if (k === 'bar') g.roundRect(X - 4 * K, Y - bh / 2, 8 * K, bh, 2 * K);
-    else if (k === 'strobe') { const [sw, sh] = roomSize(L); g.roundRect(X - sw / 2, Y - sh / 2, sw, sh, 3 * K); }
-    else if (k === 'haze') g.roundRect(X - 6 * K, Y - 6 * K, 12 * K, 12 * K, 3 * K);
-    else if (k === 'laser') { g.moveTo(X, Y - 7 * K); g.lineTo(X + 7 * K, Y); g.lineTo(X, Y + 7 * K); g.lineTo(X - 7 * K, Y); g.closePath(); }
-    else g.arc(X, Y, (k === 'wash' ? 9 : (k === 'ball' ? 7 : 5)) * K, 0, Math.PI * 2);
-    if (k === 'ball') g.stroke(); else g.fill();
-    g.globalAlpha = 1;
-    if (picked) { g.beginPath(); g.arc(X, Y, k === 'bar' ? bh / 2 + 6 * K : (k === 'strobe' ? 20 : 15) * K, 0, Math.PI * 2); g.strokeStyle = '#FFFFFF'; g.lineWidth = 2.5; g.stroke(); }
-    if (dmx) {
-      g.font = (picked || on ? '800 ' : '600 ') + Math.round(11 * KT) + 'px system-ui'; g.fillStyle = picked ? '#FFFFFF' : (on ? '#D6D6DC' : '#8C8C96');   // TRACK_APP_UI_R700: was 9
-      const left = x > 0.80; g.textAlign = left ? 'right' : 'left';
-      const tw = g.measureText(String(dmx)).width, [side, lx] = roomSide(L, tw, 11 * KT);   // TRACK_APP_ROOM_R566
-      g.textAlign = 'left';
-      g.fillText(String(dmx), lx, side === 2 ? Y + roomSize(L)[1] / 2 + 11 * KT : Y + 4 * KT);
-    }
-  });
-  cv.onclick = (ev) => {
-    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
-    let best = 0, bd = (26 * K) * (26 * K);
-    room.forEach(L => { if (!L[5]) return; const d = (px(L[0]) - mx) ** 2 + (py(L[1]) - my) ** 2; if (d < bd) { bd = d; best = L[5]; } });
-    roomPick = best === roomPick ? 0 : best; drawRoom(room, roomColour); roomList(room, roomColour);
-  };
-  roomList(room, roomColour);
-}
-const ROOM_KIND = {wash: 'WASH', strobe: 'STROBE', eyes: 'MINI 4 EYES', bar: 'LASER BAR', laser: 'ANIMATION LASER', haze: 'HAZE'};
-function roomList(room, roomColour) {
-  const el = $('roomlist'); if (!el) return;
-  const rc = (COLOUR[roomColour] || ['#F2F2F5'])[0];
-  const rows = room.filter(L => L[5]).sort((a, b) => a[5] - b[5]);
-  // TRACK_APP_FIX_R593 (#79): the rows are built only when the LAMPS change (address, kind, name). Their levels
-  // and colours changed on nearly every state, so the whole list was replaced four times a second - a finger that
-  // went down on one row came up on its replacement and the tap was lost. Levels, colours and the picked row
-  // are updated in place; one listener on the list, set once
-  const sig = rows.map(L => L[5] + ':' + L[2] + ':' + (L[6] || '')).join('|');
-  if (el.dataset.sig !== sig) {
-    el.dataset.sig = sig;
-    el.innerHTML = rows.map(L => '<div class="rrow" data-dmx="' + L[5] + '"><b>' + L[5] + '</b><span>'
-      + (ROOM_KIND[L[2]] || L[2]) + (L[6] && L[2] !== 'haze' ? ' · ' + esc(L[6]) : '') + '</span>'
-      + (L[2] === 'haze' ? '' : '<i><u></u></i>') + '</div>').join('');
-  }
-  if (!el.dataset.hooked) {
-    el.dataset.hooked = '1';
-    el.addEventListener('click', e => {
-      const d = e.target.closest ? e.target.closest('.rrow') : null; if (!d) return;
-      const n = +d.dataset.dmx; roomPick = roomPick === n ? 0 : n;
-      if (S && Array.isArray(S.room)) drawRoom(S.room, S.colour);
+  function frame(p) {                                                     // TRACKROOM|number|beats|lamp;lamp;...  (trackroom.cpp light())
+    waits = false; no = +p[1] || 0; const lamps = (p[3] || '').split(';');
+    if (!map || lamps.length !== L.length) { map = null; ask(true); return; }
+    phaseTo = +p[2] || 0; if (Math.abs(phaseTo - phase) > 1.5) phase = phaseTo;
+    lamps.forEach((s, i) => { const l = L[i], a = s.split(',');
+      l.to = a[0] ? +a[0] / 99 : 0;
+      if (l.k === 'b') { if (l.to > 0) { l.eye = a[1]; l.reach = +a[2] / 99; const e = [...a[1]].find(c => c !== '-'); if (e) l.c = map.inks[e.charCodeAt(0) - 97]; } }
+      else if (l.to > 0 && a[1]) l.c = '#' + a[1];
+      if (l.k === 'w') { l.tx = +a[2] / 999; l.ty = +a[3] / 999; l.tz = +a[4] / 99; l.ball = a[5] ? +a[5] / 99 : 0; if (l.fresh) { l.ax = l.tx; l.ay = l.ty; l.z = l.tz; l.fresh = false; } }
+      if (l.to > l.v) l.v = l.to;                                          // up at once
     });
   }
-  const byDmx = {}; rows.forEach(L => { byDmx[L[5]] = L; });
-  el.querySelectorAll('.rrow').forEach(d => {
-    const L = byDmx[+d.dataset.dmx]; if (!L) return;
-    d.classList.toggle('on', L[5] === roomPick);
-    const u = d.querySelector('u');
-    if (u) { u.style.width = Math.round(100 * Math.max(0, Math.min(1, L[3]))) + '%'; u.style.background = L[4] || rc; }
-  });
-}
+  function ask(now) {
+    const t = performance.now();
+    if (mockOn || !(ws && ws.readyState === 1) || (waits && t - asked < 700) || (!now && t - asked < 30)) return;
+    asked = t; waits = true; ws.send('TRACK|room|' + (map ? no : 'map'));
+  }
+  function size() {
+    const cv = $('roomc'), box = $('roombox'), pages = document.querySelector('.pages'); if (!map || !box.clientWidth) return;
+    const full = box.clientWidth, over = box.getBoundingClientRect().top - pages.getBoundingClientRect().top + pages.scrollTop;
+    // the whole room in sight under the heading, the DJ with it (R596, R701); on a small phone it goes on under the edge before it gets too small to read
+    let h = Math.min((full - 6) / map.asp, Math.max(400, pages.clientHeight - over - 20));
+    const w = Math.round(h * map.asp), side = full - w - 6 - 20 >= 300; h = Math.round(h);
+    box.classList.toggle('side', side);
+    if (w === W && h === H && cv.width === Math.round(w * (devicePixelRatio || 1))) return;
+    W = w; H = h; const D = devicePixelRatio || 1; cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.width = Math.round(w * D); cv.height = Math.round(h * D); dirty = true;
+  }
+  const lw = l => (l.k === 's' ? (l.up ? 20 : 46) : l.k === 'b' ? 13 : l.k === 'w' || l.k === 'l' ? 26 : l.k === 'e' ? 14 : 12) * H / 900;
+  const lh = l => l.k === 's' ? (l.up ? 46 : 20) * H / 900 : l.k === 'b' ? .085 * H : lw(l);
+  const PX = x => x * W, PY = y => (1 - y) * H;
+  function label(l, w, h) {                                               // beside the lamp: right, left, under, over - where nothing is in the way
+    const X = PX(l.x), Y = PY(l.y), a = lw(l) / 2 + 3, b = lh(l) / 2 + 1, B = map.ball, r = 12 * H / 900;
+    for (const s of l.x > .8 ? [1, 2, 3, 0] : [0, 1, 2, 3]) {
+      const x0 = s === 0 ? X + a : s === 1 ? X - a - w : cl(X - w / 2, 4, W - 4 - w), y0 = s === 2 ? Y + b : s === 3 ? Y - b - h : Y - h / 2;
+      if (x0 < 3 || x0 + w > W - 3 || y0 < 3 || y0 + h > H - .031 * H) continue;
+      const hits = (ox, oy, ow, oh) => x0 < ox + ow && x0 + w > ox - ow && y0 < oy + oh && y0 + h > oy - oh;
+      if (!L.some(o => o !== l && hits(PX(o.x), PY(o.y), lw(o) / 2 + 1, lh(o) / 2 + 1)) && !(B && hits(PX(B[0]), PY(B[1]), r, r))) return [x0, y0];
+    }
+    return [l.x > .8 ? X - a - w : X + a, Y - h / 2];
+  }
+  function draw() {
+    const cv = $('roomc'), c = cv.getContext('2d'), D = devicePixelRatio || 1, k = H / 900; if (!W || !map) return;
+    c.setTransform(D, 0, 0, D, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    const box = (b, f) => { c.fillStyle = f; c.fillRect(PX(b[0]), PY(b[3]), (b[1] - b[0]) * W, (b[3] - b[2]) * H); };
+    const eyeY = (l, e) => PY(l.y + (3.5 - e) / 8 * .085), round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+    const V = L.map(l => seen(l.v));
+    c.fillStyle = '#0d0e12'; c.fillRect(0, 0, W, H); if (map.shelf) box(map.shelf, '#1b1d23'); map.pil.forEach(b => box(b, '#050507'));
+    c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip(); c.globalCompositeOperation = 'lighter';
+    /* the moving heads: a beam to where they look, and the pool of light there */
+    L.forEach((l, i) => { const v = V[i]; if (l.k !== 'w' || v < .012) return;
+      const x0 = PX(l.x), y0 = PY(l.y), x1 = PX(l.ax), y1 = PY(l.ay), dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy) || 1, r = (13 + 80 * cl(l.z)) * k, r0 = 7 * k, th = Math.atan2(dy, dx);
+      c.fillStyle = l.c; c.globalAlpha = v * (.9 - .44 * Math.min(1, l.z * 2)); c.beginPath();
+      if (d <= r - r0 + .01) c.arc(x1, y1, r, 0, TAU);
+      else { const o = Math.PI / 2 + Math.asin(cl((r - r0) / d, -1, 1)); c.arc(x1, y1, r, th + o, th - o, true); c.arc(x0, y0, r0, th - o, th + o, true); c.closePath(); }
+      c.fill(); });
+    /* the strobe lamps: a flat square of light round the lamp */
+    L.forEach((l, i) => { const v = V[i]; if (l.k !== 's' || v < .012) return; const w = (l.up ? 108 : 168) * k, h = (l.up ? 168 : 108) * k; c.fillStyle = l.c; c.globalAlpha = v * .7; round(PX(l.x) - w / 2, PY(l.y) - h / 2, w, h, 28 * k); });
+    /* the laser bars: eight eyes, a beam each. The wall's shoot left, the two on the shelf at the right wall */
+    L.forEach((l, i) => { const v = V[i]; if (l.k !== 'b' || v < .012) return; const S2 = map.shelf, x0 = PX(l.x), wall = PX(l.x < .5 ? .97 : l.y > S2[2] && l.y < S2[3] ? S2[1] : .005), full = Math.abs(wall - x0),
+        out = l.reach >= 1 ? full : Math.min(full, l.reach * W), x1 = x0 + (wall > x0 ? out : -out), part = full ? out / full : 1; c.lineWidth = Math.max(1.3, 2.6 * k); c.globalAlpha = v * .95;
+      for (let e = 0; e < 8; e++) { if (l.eye[e] === '-') continue; const y = eyeY(l, e), y1 = y + (e - 3.5) * 3.4 * k * part; c.strokeStyle = c.fillStyle = map.inks[l.eye.charCodeAt(e) - 97]; c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y1); c.stroke();
+        if (part < .985) { c.beginPath(); c.arc(x1, y1, c.lineWidth * 1.3, 0, TAU); c.fill(); } } });
+    /* the animation lasers in their corners: an open fan that turns */
+    let n = 0; L.forEach((l, i) => { if (l.k !== 'l') return; const v = V[i], q = n++; if (v < .02) return; const m = l.x > .5 ? Math.PI * 1.25 : Math.PI * .27, sp = .30 + .16 * Math.sin(phase * Math.PI / 8); c.strokeStyle = l.c; c.globalAlpha = v * .85; c.lineWidth = Math.max(1.2, 2.2 * k);
+      for (let e = 0; e < 9; e++) { const a = m + (e - 4) / 4 * sp + .12 * Math.sin(phase * Math.PI / 4 + q); c.beginPath(); c.moveTo(PX(l.x), PY(l.y)); c.lineTo(PX(l.x) + Math.cos(a) * H * 1.3, PY(l.y) - Math.sin(a) * H * 1.3); c.stroke(); } });
+    L.forEach((l, i) => { if (l.k !== 'e' || V[i] < .012) return; c.fillStyle = l.c; c.globalAlpha = V[i] * .6; c.beginPath(); c.arc(PX(l.x), PY(l.y) - 10 * k, 30 * k, 0, TAU); c.fill(); });
+    /* the ball's dots, over floor and walls */
+    const B = map.ball && map.ball[0] >= 0 ? map.ball : null, [on, hue] = shine(), dots = B ? seen(on) : 0;
+    if (dots > .012) DOTS.forEach((d, i) => { const a = d[0] + phase * Math.PI / 20, x = PX(B[0] + Math.cos(a) * d[1] / map.asp * .8), y = PY(B[1] + Math.sin(a) * d[1]); if (x < -9 || x > W + 9 || y < -9 || y > H + 9) return; c.globalAlpha = dots * .85; c.fillStyle = i % 3 ? hue : '#ffffff'; c.beginPath(); c.ellipse(x, y, 6.5 * k * d[2], 4.6 * k * d[2], -a, 0, TAU); c.fill(); });
+    c.restore();
+    /* the lamps themselves, on top */
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    L.forEach((l, i) => { const v = V[i], x = PX(l.x), y = PY(l.y); c.fillStyle = body(v, l.c);
+      if (l.k === 's') { const w = (l.up ? 20 : 46) * k, h = (l.up ? 46 : 20) * k; round(x - w / 2, y - h / 2, w, h, 4 * k); }
+      else if (l.k === 'w' || l.k === 'e') { c.beginPath(); c.arc(x, y, (l.k === 'w' ? 13 : 7) * k, 0, TAU); c.fill(); }
+      else if (l.k === 'b') { const w = 13 * k, q = .085 * H, m = Math.min(2, w * .18); c.fillStyle = '#24262e'; round(x - w / 2, y - q / 2, w, q, 3); for (let e = 0; e < 8; e++) { const u = l.eye[e] !== '-' && v >= .02; c.fillStyle = u ? body(v, map.inks[l.eye.charCodeAt(e) - 97]) : '#3b3d47'; c.fillRect(x - w / 2 + m, eyeY(l, e) - q / 8 * .36, w - 2 * m, q / 8 * .72); } }
+      else if (l.k === 'l') { const r = 12.73 * k, X = cl(x, 9 * k, W - 9 * k), Y = cl(y, 9 * k, H - 9 * k); c.beginPath(); c.moveTo(X, Y - r); c.lineTo(X + r, Y); c.lineTo(X, Y + r); c.lineTo(X - r, Y); c.closePath(); c.fill(); }
+      else { c.fillStyle = '#2a2c35'; round(x - 6 * k, y - 6 * k, 12 * k, 12 * k, 3 * k); } });
+    if (B) { c.lineWidth = 2; c.beginPath(); c.arc(PX(B[0]), PY(B[1]), 10 * k, 0, TAU); if (dots > .012) { c.fillStyle = mix([0x7A, 0x7A, 0x86], WHITE, Math.min(1, dots * 2)); c.fill(); } c.strokeStyle = dots > .012 ? '#ffffff' : '#7a7a86'; c.stroke(); }
+    /* the booth, the words, each lamp's DMX address */
+    { const d = map.dj, x = PX(d[0]), w = (d[1] - d[0]) * W, q = .030 * H; c.fillStyle = '#3a2f16'; round(x, H - q, w, q + 20, q * .6); c.fillStyle = '#e3b44f'; c.font = '800 ' + Math.max(11, 15 * k) + 'px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DJ', x + w / 2, H - q * .48); }
+    c.fillStyle = '#5c606e'; c.font = '800 ' + Math.max(10, 14 * k) + 'px system-ui'; c.fillText('BACK WALL', W / 2, Math.max(12, 22 * k));
+    const fs = Math.max(9, Math.round(11 * k)), P = L.find(l => l.dmx === roomPick); c.textAlign = 'left'; c.font = '400 ' + fs + 'px system-ui'; c.fillStyle = '#ffffff';
+    L.forEach(l => { if (l === P) return; const s = String(l.dmx), [x, y] = label(l, c.measureText(s).width, fs + 2); c.globalAlpha = P ? .22 : .42; c.fillText(s, x, y + fs / 2 + 1); }); c.globalAlpha = 1;
+    if (P) { const x = PX(P.x), y = PY(P.y), r = Math.max(20 * k, Math.max(lw(P), lh(P)) / 2 + 8 * k); c.strokeStyle = '#ffffff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
+      const f = Math.max(12, 14 * k), s = P.dmx + (P.t ? '  ·  ' + P.t : ''); c.font = '700 ' + f + 'px system-ui'; const w = c.measureText(s).width + 14, h = f + 10, q = Math.max(20 * k, lw(P) / 2 + 8 * k) + 6, X = x + q + w < W - 4 ? x + q : x - q - w, Y = cl(y - h / 2, 4, H - h - 4); c.fillStyle = '#0d0e12'; round(X, Y, w, h, 4); c.fillStyle = '#ffffff'; c.fillText(s, X + 7, Y + h / 2 + 1); }
+  }
+  function shine() { let m = 0, c = '#e8e8e8'; for (const l of L) if (l.k === 'w') { const v = l.v * l.ball * (1 - .75 * Math.min(1, l.z * 2)); if (v > m) { m = v; c = l.c; } } return [m, c]; }
+  function step(t) {
+    raf = 0; if (!open()) return;
+    raf = requestAnimationFrame(step);
+    const ms = Math.min(250, t - then); then = t; ask(false); if (!map) return;
+    let other = dirty; dirty = false;
+    const bpm = S && S.bpm > 20 ? S.bpm : 120; phase += ms * bpm / 60000; phaseTo += ms * bpm / 60000; phase += (phaseTo - phase) * Math.min(1, ms / 400);
+    for (const l of L) {
+      if (l.v > l.to) { const v = l.v * Math.exp(-ms / GLOW[l.k]); l.v = v <= l.to ? l.to : v < .004 ? 0 : v; other = true; }
+      if (l.v !== l.was || l.c !== l.wasC || l.eye !== l.wasE) { other = true; l.was = l.v; l.wasC = l.c; l.wasE = l.eye; }
+      if (l.k === 'l' && l.v >= .02) other = true;
+      const q = 1 - Math.exp(-ms / 55), dx = l.tx - l.ax, dy = l.ty - l.ay, dz = l.tz - l.z;
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > .0006) { l.ax += dx * q; l.ay += dy * q; l.z += dz * q; if (l.v > 0) other = true; }
+    }
+    if (shine()[0] > .012) other = true;
+    if (++tick % 30 === 0) size();
+    if (other || dirty) { dirty = false; draw(); }
+    if (t - listAt > 95) { listAt = t; list(); }
+  }
+  function start() { if (open() && !raf) { then = performance.now(); raf = requestAnimationFrame(step); } }
+  const KIND = {w: 'WASH', s: 'STROBE', e: 'MINI 4 EYES', b: 'LASER BAR', l: 'ANIMATION LASER', h: 'HAZE'};
+  function list() {
+    // TRACK_APP_FIX_R593 (#79): the rows are built only when the LAMPS change - a finger that went down on one comes up on the same
+    const el = $('roomlist'); if (!el || !map) return;
+    const s = L.map(l => l.dmx + l.k + l.t + l.there).join('|');
+    if (sig !== s) { sig = s; el.innerHTML = L.map(l => '<div class="rrow" data-dmx="' + l.dmx + '"><b>' + l.dmx + '</b><span>' + KIND[l.k] + (l.t && l.k !== 'h' ? ' · ' + esc(l.t) : '') + (l.there ? '' : ' · not in the show') + '</span>' + (l.k === 'h' ? '' : '<i><u></u></i>') + '</div>').join(''); }
+    [...el.children].forEach((d, i) => { const l = L[i], u = d.querySelector('u'); d.classList.toggle('on', l.dmx === roomPick); if (u) { const w = Math.round(100 * seen(l.v)) + '%'; if (u.style.width !== w) { u.style.width = w; u.style.background = l.c; } } });
+  }
+  function choose(n) { roomPick = roomPick === n ? 0 : n; dirty = true; list(); start(); }
+  function wire() {
+    $('roomc').addEventListener('click', ev => { if (!map) return; const r = $('roomc').getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let best = 0, most = Math.max(26, 34 * H / 900);
+      L.forEach(l => { const d = Math.hypot(Math.max(0, Math.abs(x - PX(l.x)) - lw(l) / 2), Math.max(0, Math.abs(y - PY(l.y)) - lh(l) / 2)); if (d < most) { most = d; best = l.dmx; } }); choose(best); });
+    $('roomlist').addEventListener('click', e => { const d = e.target.closest ? e.target.closest('.rrow') : null; if (d) choose(+d.dataset.dmx); });
+    addEventListener('resize', () => { if (open()) { size(); dirty = true; } });
+    document.addEventListener('visibilitychange', () => { waits = false; start(); });
+  }
+  // opened: the map again (another show may be loaded), then the light
+  function shown() { map = null; waits = false; no = 0; start(); }
+  function line(data) {
+    if (data.indexOf('TRACKROOMMAP|') === 0) { waits = false; try { setMap(JSON.parse(data.slice(13))); } catch (e) {} }
+    else frame(data.split('|'));
+  }
+  return {wire, shown, line, lost: () => { waits = false; }, get lamps() { return L; }, get size() { return [W, H]; }};
+})();
+Room.wire();
 let groupKeys = '', sectionsBuilt = false, colourKeys = '', lastStageSeen;
 
 const isTrack = () => !!(S && S.upd && S.upd.app === 'TRACK');
@@ -1012,9 +1043,8 @@ function render() {
     if (dw) link.querySelector('span').textContent = dw;
   }
   {   // TRACK_APP_UI_R560: the ROOM tab - only when TRACK sends the room
-    const hasRoom = Array.isArray(S.room);
+    const hasRoom = !!S.room;            // TRACK_APP_ROOMLIGHT_R710: it draws itself
     $('roomTab').style.display = hasRoom ? '' : 'none';
-    if (hasRoom && $('p-room').classList.contains('on')) drawRoom(S.room, S.colour);
   }
   {   // TRACK_APP_CACHE_PHONE_R572: the CACHE tab - only when TRACK sends cacheV; a new list: fetch it if open
     const has = S.cacheV !== undefined;

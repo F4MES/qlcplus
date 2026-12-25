@@ -234,6 +234,10 @@ Rectangle
     readonly property bool headsHand: !!trackEngine && trackEngine.positionMode !== ""
     readonly property bool colourHand: !!trackEngine && (trackEngine.colourMode !== 0 || trackEngine.colourOverride !== "" || trackEngine.colourOverrides.length > 0)
     readonly property bool hazeHand: !!trackEngine && trackEngine.hazeAvailable === true && trackEngine.hazeAuto !== true
+    // TRACK_APP_ANSWERS_R709 (Tobias 12-25: ALL AUTO gives SPEED and the lamps he has picked back too): his lamps on the stage, in
+    // the next section (as RIG's button says it) or waiting in PLAN
+    readonly property bool speedHand: !!trackEngine && (trackEngine.speed || 0) !== 0
+    readonly property bool lampsHand: !!trackEngine && !!trackEngine.lampsBack && (nowHis !== "" || nextHis !== "" || (trackEngine.planHisAhead || 0) > 0)
     readonly property var byHand:
     {
         var l = []
@@ -244,7 +248,9 @@ Rectangle
         if (barsHand)    l.push(qsTr("BARS"))       // TRACK_APP_ALLAUTO_R556
         if (aniHand)     l.push(qsTr("LASER"))      // TRACK_APP_FIX_R570
         if (colourHand)  l.push(qsTr("COLOUR"))
+        if (speedHand)   l.push(qsTr("SPEED"))      // TRACK_APP_ANSWERS_R709
         if (hazeHand)    l.push(qsTr("HAZE"))
+        if (lampsHand)   l.push(qsTr("LAMPS"))      // TRACK_APP_ANSWERS_R709
         return l
     }
     // ... as ALL AUTO says it: one or two by name, more by number - all by name where it has the whole row (no SOLO beside it)
@@ -261,6 +267,14 @@ Rectangle
         trackManager.overrideState = ""
         trackEngine.positionMode = ""
         trackEngine.colourOverride = ""        // AUTO colour - and FADE / CHASE off with it
+        if (trackEngine.speed !== 0) trackEngine.speed = 0              // TRACK_APP_ANSWERS_R709
+        if (trackEngine.lampsBack)
+        {
+            planHeld = true                                             // (PLAN is read once, when all of them are given back)
+            trackEngine.lampsBack()
+            planHeld = false
+            planRefresh()
+        }
         if (trackViewRoot.trackApp && trackViewRoot.barsHand) trackEngine.barsAuto()   // TRACK_APP_ALLAUTO_R556
         if (trackViewRoot.trackApp && trackViewRoot.aniHand) trackEngine.aniAuto()     // TRACK_APP_FIX_R570
     }
@@ -295,10 +309,12 @@ Rectangle
     property int enginePicksAt: -4
     function enginePicks()
     {
-        // the first tap gives the next section back and the button then stands for the one that plays: its bounce gave that away too
+        // TRACK_APP_HANDBACK_R709: all that the tile names, in one tap: the section that plays and the next one. (It gave the
+        // next one back first, and the light he was looking at stayed on his pick until he tapped again.) A bounce is not a tap
         if (!trackEngine || bounced(enginePicksAt)) return
-        if (nextHis !== "") trackEngine.planEngineDecides()
-        else trackEngine.sectionEngineDecides()
+        var next = nextHis !== "", plays = nowHis !== ""
+        if (plays) trackEngine.sectionEngineDecides()
+        if (next) trackEngine.planEngineDecides()
         enginePicksAt = tapTaken()
     }
     // how many sections of the track are his, beside the one the card is for
@@ -1092,6 +1108,7 @@ Rectangle
         property bool big: false                    // TRACK_APP_TIDY_R707: ENERGY - its number to be read from a step away
         property alias input: fdInput
         property alias inputName: fdInput.objectName
+        property alias valueItem: fdValue           // TRACK_APP_HANDBACK_R709: where the number stands
         signal setLevel(real v)
         signal pressed()
         property real midiLevel: level              // TRACK_APP_MIDIMARK_R705: the value his controller is held against
@@ -2493,6 +2510,9 @@ Rectangle
                 readonly property var plan: ahead ? trackEngine.dropSet : []
                 // whose the choice is: the next section's, or the one that runs on his set (TRACK_APP_PICKBACK_R705)
                 readonly property bool pickBack: trackViewRoot.nextHis !== "" || trackViewRoot.nowHis !== ""
+                // TRACK_APP_HANDBACK_R709: the next section is his (with no lamp left in it the engine has it) - and the one that plays too
+                readonly property bool nextPick: trackViewRoot.nextHis !== "" && !nonePicked
+                readonly property bool bothPick: nextPick && trackViewRoot.nowHis !== ""
                 // R471_PICK_FAILSAFE: he took every lamp out - the engine chooses
                 readonly property bool nonePicked:
                 {
@@ -2550,7 +2570,8 @@ Rectangle
                     }
                 }
                 // ENGINE PICKS over the switches and the faders. Green: it does. Gold: the next section is his; dark with gold
-                // words: the one that plays is. All taken out: the engine does, and a tap brings its lamps back
+                // words: the one that plays is; gold with THIS + NEXT: both are, and one tap gives both back (TRACK_APP_HANDBACK_R709).
+                // All taken out: the engine does, and a tap brings its lamps back
                 AutoTile
                 {
                     id: pickBackBtn
@@ -2558,10 +2579,11 @@ Rectangle
                     visible: rigCard.rows > 0 && (rigCard.pickBack || rigCard.nextKind !== "")
                     x: rigCard.inX + rigCard.inW - width; y: deck.rowY(1)
                     width: trackViewRoot.swW + trackViewRoot.trimW + trackViewRoot.cg; height: trackViewRoot.rowH
-                    active: !rigCard.pickBack || rigCard.nonePicked
-                    soft: trackViewRoot.nextHis === ""
+                    active: !rigCard.pickBack || (rigCard.nonePicked && trackViewRoot.nowHis === "")
+                    soft: !rigCard.nextPick
                     engineWord: qsTr("ENGINE PICKS"); backWord: qsTr("ENGINE PICKS")
-                    handWord: trackViewRoot.nextHis === "" ? qsTr("THIS %1: YOURS").arg(trackViewRoot.nowHis.toUpperCase())
+                    handWord: rigCard.bothPick ? qsTr("THIS + NEXT: YOURS")
+                              : !rigCard.nextPick ? qsTr("THIS %1: YOURS").arg(trackViewRoot.nowHis.toUpperCase())
                               : trackViewRoot.nextHis === "mem" ? qsTr("AS LAST TIME") : trackViewRoot.nextHis === "saved" ? qsTr("SAVED LOOK") : qsTr("YOU PICKED")
                     onTapped: if (rigCard.pickBack) trackViewRoot.enginePicks()
                 }
@@ -2924,14 +2946,20 @@ Rectangle
                     onSetLevel: (v) => { if (trackManager) trackManager.energyTrim = Math.round(v * 100) }
                     // TRACK_APP_UI_R560: the clock's ENERGY - a thin line where AUTO would put it (R631), while it is his (R707).
                     // Not through the grip, when that stands there
-                    Rectangle
+                    // TRACK_APP_HANDBACK_R709: where the number stands there it is only its two ends, over and under it: both can be read
+                    Item
                     {
                         objectName: "energyClockMark"
                         readonly property real at: 3 + (parent.width - 6) * Math.min(100, trackViewRoot.clockNow) / 100
+                        readonly property Item number: energyFader.valueItem
+                        readonly property real air: Math.max(4, Math.round(6 * trackViewRoot.ks))
+                        readonly property bool parted: x + width + air > number.x && x - air < number.x + number.width
+                        readonly property real tip: Math.max(6, Math.floor((height - number.font.pixelSize) / 2) - 3)     // the digits are 0.72 of the type's size
                         visible: trackViewRoot.trackApp && trackViewRoot.clockNow >= 0 && trackViewRoot.energyHand && trackViewRoot.beatCount > 0
                                  && Math.abs(at - 3 - (parent.width - 6) * energyFader.shown) > trackViewRoot.gripW / 2 + 1
                         x: Math.max(1, Math.min(parent.width - 3, at - 1)); width: 2; height: parent.height
-                        color: "#FFFFFF"; opacity: 0.6
+                        Rectangle { width: 2; height: parent.parted ? parent.tip : parent.height; color: "#FFFFFF"; opacity: 0.6 }
+                        Rectangle { visible: parent.parted; y: parent.height - height; width: 2; height: parent.tip; color: "#FFFFFF"; opacity: 0.6 }
                     }
                 }
 
@@ -4693,11 +4721,11 @@ Rectangle
         Repeater
         {
             model: [
-                { k: "all",     r: 0, n: 1, x: lookCard.inX, w: soloRow.types.length > 0 ? lookCard.labW + lookCard.cg + lookCard.autoW : lookCard.inW, h: qsTr("ALL AUTO"), t: qsTr("gives it all back") },
+                { k: "all",     r: 0, n: 1, x: lookCard.inX, w: soloRow.types.length > 0 ? lookCard.labW + lookCard.cg + lookCard.autoW : lookCard.inW, h: qsTr("ALL AUTO"), t: qsTr("gives it all back, SPEED and your lamps too") },
                 { k: "solo",    r: 0, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("SOLO"), t: qsTr("one lamp type alone until the next section  \u00B7  tap again: off") },
                 { k: "energy",  r: 1, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("ENERGY"), t: qsTr("how wild the show is: up for the peak, down to calm the room") },
                 { k: "green",   r: 2, n: 1, x: lookCard.autoX, w: lookCard.autoW, h: "", t: qsTr("green: the lights have it") },
-                { k: "section", r: 2, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("SECTION"), t: qsTr("force one right now") },
+                { k: "section", r: 2, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("SECTION"), t: qsTr("force one right now  \u00B7  BREAK: the strobe lamps rest") },
                 { k: "page",    r: 3, n: 1, x: lookCard.cX, w: lookCard.cW, h: trackViewRoot.posPage === "bars" ? qsTr("BARS") : trackViewRoot.posPage === "laser" ? qsTr("LASER") : qsTr("HEADS"),
                   // TRACK_APP_FIX_R701: the page that shows
                   t: trackViewRoot.posPage === "bars" ? qsTr("the laser bars on, aimed or in a chase, by hand  \u00B7  tap BARS for LASER and HEADS")
@@ -4705,7 +4733,7 @@ Rectangle
                      : qsTr("hold the moving heads still  \u00B7  tap HEADS for BARS and LASER") },
                 { k: "gold",    r: 4, n: 2, x: lookCard.autoX, w: lookCard.autoW, h: "", t: qsTr("gold: you have it - tap to give it back") },
                 { k: "colour",  r: 4, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("COLOUR"), t: qsTr("tap a few to make your own mix") },
-                { k: "speed",   r: 5, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("FADE / CHASE  \u00B7  SPEED"), t: qsTr("how the colours change, and how fast everything moves") },
+                { k: "speed",   r: 5, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("FADE / CHASE  \u00B7  SPEED"), t: qsTr("how the colours change, and how fast everything moves  \u00B7  2\u00D7: the chases twice as fast too") },
                 { k: "haze",    r: 6, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("HAZE  \u00B7  FAN"), t: qsTr("the haze machine and its fan") }
             ]
             HelpOn

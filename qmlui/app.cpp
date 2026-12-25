@@ -60,6 +60,7 @@
 #include "inputoutputmanager.h"
 #include "trackmanager.h"
 #include "trackwave.h"
+#include "trackroom.h"
 
 #include "tardis.h"
 #include "networkmanager.h"
@@ -184,6 +185,7 @@ void App::startup()
     qmlRegisterType<ModelSelector>("org.qlcplus.classes", 1, 0, "ModelSelector");
     qmlRegisterType<FolderBrowser>("org.qlcplus.classes", 1, 0, "FolderBrowser");
     qmlRegisterType<TrackWave>("org.qlcplus.classes", 1, 0, "TrackWave");   // TRACK_APP_LIVEDECK_R702
+    qmlRegisterType<TrackRoomView>("org.qlcplus.classes", 1, 0, "TrackRoomView");   // TRACK_APP_ROOMLIGHT_R710
 
     setTitle(APPNAME);
     setIcon(QIcon(":/qlcplus.svg"));
@@ -232,6 +234,8 @@ void App::startup()
 
     m_trackManager = new TrackManager(this, m_doc);
     rootContext()->setContextProperty("trackManager", m_trackManager);
+    // TRACK_APP_ROOMLIGHT_R710: the room's light as it goes out, for SETUP > ROOM and the phone (it listens only while one of them looks)
+    rootContext()->setContextProperty("trackRoom", new TrackRoom(m_doc, m_trackManager, this));
 
     m_contextManager->registerContext(m_virtualConsole);
     m_contextManager->registerContext(m_simpleDesk);
