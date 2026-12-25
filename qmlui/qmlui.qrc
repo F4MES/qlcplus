@@ -65,6 +65,7 @@
     <file alias="TrackTile.qml">qml/TrackTile.qml</file>
     <file alias="TrackWaveCard.qml">qml/TrackWaveCard.qml</file>
     <file alias="TrackMixLayer.qml">qml/TrackMixLayer.qml</file>
+    <file alias="TrackControlCard.qml">qml/TrackControlCard.qml</file>
     <file alias="TrackRoomPage.qml">qml/TrackRoomPage.qml</file>
     <file alias="TreeNodeDelegate.qml">qml/TreeNodeDelegate.qml</file>
     <file alias="UISettings.qml">qml/UISettings.qml</file>

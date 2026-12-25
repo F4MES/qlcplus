@@ -242,6 +242,7 @@ Rectangle
     {
         var l = []
         if (soloNow !== "") l.push(qsTr("SOLO"))    // TRACK_APP_SOLO_R707
+        l = l.concat(controlCard.byHand)            // TRACK_APP_CONTROL_R711: AGAIN, BALL, WAIT FOR
         if (energyHand)  l.push(qsTr("ENERGY"))
         if (sectionHand) l.push(qsTr("SECTION"))
         if (headsHand)   l.push(trackApp ? qsTr("HEADS") : qsTr("POSITION"))
@@ -261,6 +262,7 @@ Rectangle
     function allAuto()
     {
         if (!trackEngine || !trackManager) return
+        controlCard.giveBack()                           // TRACK_APP_CONTROL_R711
         if (soloNow !== "") trackEngine.soloTap("")      // TRACK_APP_SOLO_R707
         trackEngine.roomAuto = true
         if (trackEngine.hazeAvailable) trackEngine.hazeAuto = true
@@ -445,6 +447,15 @@ Rectangle
     {
         var d = Math.max(1, beats), n = d <= 4 ? d : Math.ceil(d / 4)
         return n + " " + (d <= 4 ? (n === 1 ? qsTr("beat") : qsTr("beats")) : (n === 1 ? qsTr("bar") : qsTr("bars")))
+    }
+    // TRACK_APP_CONTROL_R711: ... to the section WAIT FOR waits for ("" = no flag of it ahead)
+    function controlAhead(kind)
+    {
+        var mk = trackManager ? trackManager.markers : [], cur = Math.max(1, currentBeat), at = -1
+        for (var i = 0; i < mk.length; i++)
+            if (mk[i].beat > cur && mk[i].type === kind && (at < 0 || mk[i].beat < at)) at = mk[i].beat
+        var n = at < 0 ? nextMarker() : null
+        return at > 0 ? howLong(at - currentBeat) : n !== null && kind !== "" ? howLong(n.beat - currentBeat) : ""
     }
     // whose the marks on the lamps are while nobody has picked: the one place for these words. (The mockup said "engine's
     // guess": since R706 the lamps shown are the ones that come)
@@ -797,19 +808,20 @@ Rectangle
         property bool arrow: true                     // the arrow before backWord (LATER has none)
         property bool touchInputEnabled: true
         property alias input: auInput
-        readonly property bool dark: !active && (soft || all)
-        readonly property string text: active ? engineWord : all ? backWord : handWord      // the first line
-        readonly property color ink: active ? trackViewRoot.cAutoInk : all ? trackViewRoot.cText : dark ? trackViewRoot.cGold : trackViewRoot.cGoldInk
+        readonly property bool on: controlCard.shows(objectName, active)        // TRACK_APP_CONTROL_R711: it blinks with what still plays while it waits
+        readonly property bool dark: !on && (soft || all)
+        readonly property string text: on ? engineWord : all ? backWord : handWord      // the first line
+        readonly property color ink: on ? trackViewRoot.cAutoInk : all ? trackViewRoot.cText : dark ? trackViewRoot.cGold : trackViewRoot.cGoldInk
         readonly property color ink2: all ? trackViewRoot.cGold : dark ? trackViewRoot.cSoft : trackViewRoot.cGoldInk
         readonly property real room: width - Math.round(14 * trackViewRoot.ks)
-        readonly property color base: active ? trackViewRoot.cAuto : dark ? trackViewRoot.cBtn : trackViewRoot.cGold
+        readonly property color base: on ? trackViewRoot.cAuto : dark ? trackViewRoot.cBtn : trackViewRoot.cGold
         signal tapped()
         radius: trackViewRoot.tileR
         color: auInput.down ? Qt.lighter(base, 1.3) : base
         scale: auInput.down ? 0.97 : 1.0
         opacity: enabled ? 1.0 : 0.32
         Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
-        Behavior on color { enabled: trackViewRoot.animate; ColorAnimation { duration: auInput.down ? 60 : 150 } }
+        Behavior on color { enabled: trackViewRoot.animate && !controlCard.waits; ColorAnimation { duration: auInput.down ? 60 : 150 } }
         Column
         {
             anchors.centerIn: parent
@@ -820,14 +832,14 @@ Rectangle
                 spacing: Math.round(8 * trackViewRoot.ks)
                 Rectangle
                 {
-                    visible: au.active
+                    visible: au.on
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(6, Math.round(9 * trackViewRoot.ks)); height: width; radius: width / 2
                     color: trackViewRoot.cGreen
                 }
                 ControlIcon
                 {
-                    visible: au.all && !au.active
+                    visible: au.all && !au.on
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(13, Math.round(18 * trackViewRoot.ks)); height: width
                     kind: "back"; pen: 2.6; ink: trackViewRoot.cGreen
@@ -835,13 +847,13 @@ Rectangle
                 TileText
                 {
                     anchors.verticalCenter: parent.verticalCenter
-                    room: au.room - (au.active || au.all ? Math.round(26 * trackViewRoot.ks) : 0)
+                    room: au.room - (au.on || au.all ? Math.round(26 * trackViewRoot.ks) : 0)
                     text: au.text; color: au.ink
                 }
             }
             Row
             {
-                visible: !au.active && !trackViewRoot.midiLearnOn        // LEARN's tag has the upper half
+                visible: !au.on && !trackViewRoot.midiLearnOn        // LEARN's tag has the upper half
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: Math.round(5 * trackViewRoot.ks)
                 ControlIcon
@@ -860,7 +872,7 @@ Rectangle
                 }
             }
         }
-        MidiMark { ink: au.active || au.dark ? "#9DBAD6" : trackViewRoot.cGoldInk }
+        MidiMark { ink: au.on || au.dark ? "#9DBAD6" : trackViewRoot.cGoldInk }
         TouchInput { id: auInput; enabled: au.touchInputEnabled; onReleasedAt: (x, y, inside) => { if (inside) au.tapped() } }
     }
 
@@ -884,20 +896,21 @@ Rectangle
         property real air: trackViewRoot.tileAir
         property bool touchInputEnabled: true
         property alias input: chInput
-        readonly property bool plays: engine && !active
-        readonly property color inkNow: active ? ink : plays ? "#FFFFFF" : restInk
-        readonly property color base: active ? tone : plays ? trackViewRoot.toned(tone) : trackViewRoot.cBtn
+        readonly property bool on: controlCard.shows(objectName, active)        // TRACK_APP_CONTROL_R711: as AutoTile
+        readonly property bool plays: engine && !on
+        readonly property color inkNow: on ? ink : plays ? "#FFFFFF" : restInk
+        readonly property color base: on ? tone : plays ? trackViewRoot.toned(tone) : trackViewRoot.cBtn
         signal tapped()
         radius: trackViewRoot.tileR
         color: chInput.down ? Qt.lighter(base, 1.3) : base
         scale: chInput.down ? 0.97 : 1.0
         opacity: enabled ? 1.0 : 0.32
         Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
-        Behavior on color { enabled: trackViewRoot.animate; ColorAnimation { duration: chInput.down ? 60 : 150 } }
+        Behavior on color { enabled: trackViewRoot.animate && !controlCard.waits; ColorAnimation { duration: chInput.down ? 60 : 150 } }
         Rectangle
         {
             objectName: ch.objectName !== "" ? ch.objectName + ":bar" : ""
-            visible: ch.bar && !ch.active
+            visible: ch.bar && !ch.on
             x: ch.plays ? Math.round(8 * trackViewRoot.ks) : Math.round(0.14 * ch.width)
             width: ch.width - 2 * x
             anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(7 * trackViewRoot.ks)
@@ -930,8 +943,8 @@ Rectangle
                 }
             }
         }
-        Rectangle { visible: ch.dimmed && !ch.active; anchors.fill: parent; radius: parent.radius; color: trackViewRoot.cWell; opacity: 0.62 }
-        MidiMark { ink: ch.active ? ch.ink : "#9DBAD6" }
+        Rectangle { visible: ch.dimmed && !ch.on; anchors.fill: parent; radius: parent.radius; color: trackViewRoot.cWell; opacity: 0.62 }
+        MidiMark { ink: ch.on ? ch.ink : "#9DBAD6" }
         TouchInput { id: chInput; enabled: ch.touchInputEnabled; onReleasedAt: (x, y, inside) => { if (inside) ch.tapped() } }
     }
 
@@ -2851,6 +2864,7 @@ Rectangle
                 height: parent.height
                 enabled: !trackViewRoot.setupOpen && !trackViewRoot.helpOpen
                 opacity: trackViewRoot.setupOpen ? 0 : 1
+                visible: !controlCard.shown             // TRACK_APP_CONTROL_R711
 
                 readonly property real inX: trackViewRoot.cardPad
                 readonly property real inW: width - 2 * inX
@@ -2869,6 +2883,7 @@ Rectangle
                 AutoTile
                 {
                     objectName: "allAuto"
+                    visible: !controlCard.waits         // TRACK_APP_CONTROL_R711: WAIT FOR has the row
                     x: lookCard.inX; y: deck.rowY(0); height: trackViewRoot.rowH
                     width: trackViewRoot.soloHas !== "" ? lookCard.labW + lookCard.cg + lookCard.autoW : lookCard.inW
                     all: true
@@ -2886,7 +2901,7 @@ Rectangle
                     readonly property var types: trackViewRoot.soloHas === "" ? [] : trackViewRoot.soloHas.split("|")
                     readonly property real tileW: types.length < 1 ? 0 : (width - lookCard.cell(7) - types.length * lookCard.cg) / types.length
                     readonly property string until: trackEngine && trackEngine.soloUntil ? trackEngine.soloUntil : ""
-                    visible: types.length > 0
+                    visible: types.length > 0 && !controlCard.waits
                     x: lookCard.cX; y: deck.rowY(0); width: lookCard.cW; height: trackViewRoot.rowH
                     RowLabel
                     {
@@ -2936,7 +2951,7 @@ Rectangle
                     level: trim
                     valueText: (trackManager ? Math.round(Math.min(100, trackManager.energyTrim)) : 50) + "%"
                     // TRACK_APP_TIDY_R707: toned while the clock has it, full while it is his
-                    fill: trackViewRoot.energyHand ? trackViewRoot.cGold : "#9A7026"
+                    fill: controlCard.energyShows(trackViewRoot.energyHand) ? trackViewRoot.cGold : "#9A7026"
                     gripInk: trackViewRoot.energyHand ? "#FFF0C4" : "#EFCF80"
                     valueInk: "#F2D58E"
                     valueOnFill: trackViewRoot.energyHand ? "#1D1402" : "#FFF3D6"
@@ -2969,6 +2984,7 @@ Rectangle
                 AutoTile
                 {
                     objectName: "followMusic"
+                    enabled: !controlCard.waits; opacity: enabled ? 1 : 0.22        // TRACK_APP_CONTROL_R711: this one does not wait
                     x: lookCard.autoX; y: deck.rowY(2); width: lookCard.autoW; height: trackViewRoot.rowH
                     active: trackManager ? trackManager.overrideState === "" : true
                     onTapped: trackManager.overrideState = ""
@@ -2979,6 +2995,7 @@ Rectangle
                     ChoiceTile
                     {
                         objectName: "section:" + modelData
+                        enabled: !controlCard.waits; opacity: enabled ? 1 : 0.22    // TRACK_APP_CONTROL_R711
                         x: lookCard.cellX(index, 4)
                         y: deck.rowY(2); width: lookCard.cell(4); height: trackViewRoot.rowH
                         text: modelData.toUpperCase()
@@ -3176,7 +3193,7 @@ Rectangle
                         // the programme: his pick (gold) or the engine's, and whose it is - a tap opens the list
                         id: aniName
                         objectName: "ani:name"
-                        readonly property bool mine: !!trackEngine && trackEngine.aniPicked
+                        readonly property bool mine: controlCard.shows(objectName, !!trackEngine && trackEngine.aniPicked)
                         readonly property bool waits: mine && trackEngine.aniQueued       // for the next section
                         readonly property color base: mine ? trackViewRoot.cGold : trackViewRoot.cBtn
                         x: lookCard.cellX(1, 5); y: deck.rowY(3)
@@ -3241,7 +3258,7 @@ Rectangle
                         objectName: "colour:" + (modelData || "")
                         property int cells: Math.max(1, palRep.count)
                         // the engine's colour now - while none is his
-                        property bool leading: !!trackEngine && trackEngine.currentColour === modelData && trackEngine.colourOverrides.length === 0
+                        property bool leading: !!trackEngine && trackEngine.currentColour === modelData && controlCard.leads(trackEngine.colourOverrides.length === 0)      // TRACK_APP_CONTROL_R711
                         x: lookCard.cellX(index, cells)
                         y: deck.rowY(4); width: lookCard.cell(cells); height: trackViewRoot.rowH
                         text: (modelData || "").toUpperCase()
@@ -3338,6 +3355,7 @@ Rectangle
                 {
                     anchors.fill: parent
                     visible: trackEngine ? trackEngine.hazeAvailable : false
+                    enabled: !controlCard.waits; opacity: enabled ? 1 : 0.22        // TRACK_APP_CONTROL_R711
                     // R467_HAZE_NAG: haze at 0 for 10 min after 22:00 - the label says so in
                     // gold and LATER quiets it for 30 min; the engine never touches the haze
                     readonly property int hazeNag: trackEngine ? trackEngine.hazeNag : 0
@@ -3708,7 +3726,7 @@ Rectangle
             {
                 objectName: "stageText"
                 anchors.left: stageLabel.right; anchors.leftMargin: foot.gap
-                width: Math.max(0, (trackViewRoot.helpOpen ? Math.min(footRight.x, (foot.width - helpClose.width) / 2) : footRight.x) - foot.gap - x)
+                width: Math.max(0, (controlCard.has ? controlCard.doorX : trackViewRoot.helpOpen ? Math.min(footRight.x, (foot.width - helpClose.width) / 2) : footRight.x) - foot.gap - x)     // TRACK_APP_CONTROL_R711: up to CONTROL's button
                 anchors.verticalCenter: stageLabel.verticalCenter
                 elide: Text.ElideRight
                 textFormat: Text.StyledText
@@ -3788,8 +3806,12 @@ Rectangle
                         font.pixelSize: trackViewRoot.ts(13)
                         color: trackViewRoot.cMute
                         objectName: "nextTitleText"
+                        id: nextTitleText
+                        // TRACK_APP_CONTROL_R711: beside CONTROL's button a low page has room for the title alone: then without its first drop, not half of it
+                        readonly property string nextTail: " · " + qsTr("first drop bar") + " " + (trackManager ? trackManager.nextFirstDrop : 0)
+                        TextMetrics { id: nextWhole; font.pixelSize: trackViewRoot.ts(13); text: (trackManager ? trackManager.nextTitle : "") + nextTitleText.nextTail }
                         // the whole title, as long as ON STAGE keeps a third of the line (TRACK_APP_FIX_R566)
-                        readonly property real room: foot.width * 0.67 - nextLabelText.width - x - 3 * foot.gap
+                        readonly property real room: (controlCard.has ? foot.width - controlCard.doorX - controlCard.doorW - foot.gap : foot.width * 0.67) - nextLabelText.width - x - 3 * foot.gap
                                                      - (vcTab.visible ? vcTab.width : 0) - (buildFoot.visible ? buildFoot.width : 0)
                         width: Math.max(40, Math.min(implicitWidth, room))
                         elide: Text.ElideRight
@@ -3797,7 +3819,7 @@ Rectangle
                         text: !trackManager ? ""
                               : ((trackManager.nextTitle !== "" && !(footRight.appNext && trackAppCtl.nextState !== "ready")) || !trackViewRoot.trackApp   // TRACK_APP_FIX_R570
                                  ? "<font color='#CFCFD6'>" + trackManager.nextTitle + "</font>"
-                                   + (trackManager.nextFirstDrop > 0 ? " · " + qsTr("first drop bar") + " " + trackManager.nextFirstDrop : "")
+                                   + (trackManager.nextFirstDrop > 0 && (!controlCard.has || nextWhole.advanceWidth < room) ? nextTail : "")
                                  : "<font color='#9A9AA4'>" + trackAppCtl.nextTrack + "</font>")
                     }
                 }
@@ -3851,6 +3873,18 @@ Rectangle
         }
     }
 
+
+    // TRACK_APP_CONTROL_R711 (Tobias 12-25: "Lav det HELE, det ser for fedt ud"): CONTROL, the light by hand. The other side of the
+    // LOOK card, its button in the bottom line under it, and WAIT FOR's line over LOOK's first row
+    TrackControlCard
+    {
+        id: controlCard
+        page: trackViewRoot; engine: trackEngine; manager: trackManager; look: lookCard
+        popup: oldShowDialog.visible || hazeWarn.visible
+        visible: deck.visible
+        x: trackViewRoot.mx + lookCard.x; width: lookCard.width
+        y: trackViewRoot.height - height; height: trackViewRoot.deckH + trackViewRoot.gapB + trackViewRoot.footH
+    }
 
     // TRACK_APP_UI_R561: LASER's list - the rig's laser programmes, his lab looks first; a tap picks one (with ON:
     // now, for this section; without: the next section) and closes it; a press anywhere else closes it
@@ -4746,6 +4780,16 @@ Rectangle
                 head: modelData.h; body: modelData.t
             }
         }
+        // TRACK_APP_CONTROL_R711: the button in the bottom line
+        HelpTag
+        {
+            objectName: "helpDj:control"
+            visible: controlCard.has
+            x: controlCard.doorX; width: controlCard.doorW
+            y: helpOverlay.deckY + trackViewRoot.deckH + Math.round(0.4 * trackViewRoot.gapB); height: helpOverlay.height - y
+            head: qsTr("CONTROL"); body: qsTr("play the light with your fingers")
+            px: trackViewRoot.ts(12); headSpacing: 0.04
+        }
         // <<< R707 HELP LOOK -------------------------------------------------------------------------------------------
 
         // >>> R707 HELP LIVE -------------------------------------------------------------------------------------------
@@ -4781,8 +4825,8 @@ Rectangle
         Rectangle
         {
             id: helpClose
-            // over the bottom line, which goes on behind it
-            anchors.horizontalCenter: parent.horizontalCenter
+            // over the bottom line, which goes on behind it - beside CONTROL's line, when that is there
+            x: Math.round(Math.max((parent.width - width) / 2, controlCard.has ? controlCard.doorX + controlCard.doorW + trackViewRoot.gapB : 0))
             y: helpOverlay.deckY + trackViewRoot.deckH + Math.round((helpOverlay.height - helpOverlay.deckY - trackViewRoot.deckH - height) / 2)
             width: closeWords.implicitWidth + 2 * Math.round(22 * trackViewRoot.ks); height: closeWords.implicitHeight + Math.round(8 * trackViewRoot.ks)
             radius: trackViewRoot.tileR; color: trackViewRoot.cWell
@@ -5014,6 +5058,7 @@ Rectangle
     }
     function midiPick(x, y)
     {
+        if (controlCard.learnTap(midiLayer, x, y)) return      // TRACK_APP_CONTROL_R711
         // the smallest outline under the finger
         var best = null
         for (var i = 0; i < midiRects.length; i++)
@@ -5051,6 +5096,7 @@ Rectangle
         function onWidthChanged() { midiScanLater.restart() }
         function onHeightChanged() { midiScanLater.restart() }
     }
+    Connections { target: controlCard; function onShownChanged() { midiScanLater.restart() } function onWaitsChanged() { midiScanLater.restart() } }      // TRACK_APP_CONTROL_R711
     Item
     {
         id: midiLayer
