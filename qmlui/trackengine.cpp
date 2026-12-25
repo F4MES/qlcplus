@@ -6312,6 +6312,58 @@ static qreal r685Pump(const QVector<quint8> &kick, const QVector<quint8> &pump,
     return n >= 4 ? sum / n : -1.0;
 }
 
+/* =====================================================================
+ * TRACK_APP_KICKFALL_R706: the light falls after the kick as the song's own sound does. The bridge measures it (kickTail,
+ * R684: the level in the beat's second quarter over the kick's attack, 200 = as loud), and R682 / R684 used it to set one
+ * kick against the four around it: a song that is dry, or full, all the way through read as nought. On his 14 songs with a
+ * raw waveform the groove or drop as a whole runs from 0.09 (dry: the kick, then nothing) to 0.51 (the sound stands until
+ * the next kick); the heads stood at 0.20-0.38 whatever the song was (rank correlation -0.11). The drawn fall - a quarter
+ * of a beat - leaves 0.23 there, the songs' middle; this is how much shorter or longer it is to leave what the song does.
+ *   1.0 where nothing is known; 0.5 (dry) to 1.8 (full). Read over up to 16 kicks of the same section, the coming ones
+ *   first, so a stripped groove snaps and the drop after it rolls.
+ * The pump's depth is not touched: a long fall is back on the drawn one before the next beat (r706Age), so the bars still
+ * go down to 1 % and the heads to where the slider lets them.
+ * ===================================================================== */
+static qreal r706FallOf(const QVector<quint8> &kick, const QVector<int> &tail, int beat, int first, int end)
+{
+    const int count = int(kick.count());
+    if (int(tail.count()) != count || beat < 1 || beat > count || beat < first || beat >= end)
+        return 1.0;
+    int sum = 0, n = 0;
+    auto take = [&](int b) {
+        if (kick.at(b - 1) >= 115 && tail.at(b - 1) >= 0)
+        {
+            sum += qMin(200, tail.at(b - 1));
+            ++n;
+        }
+    };
+    for (int b = beat; b < end && b <= count && b - beat < 32 && n < 16; ++b)
+        take(b);
+    for (int b = beat - 1; b >= first && b >= 1 && beat - b < 32 && n < 16; --b)
+        take(b);
+    if (n < 4)
+        return 1.0;
+    // the time constant (in beats) that leaves this level in the second quarter, 4 t (e^(-1/4t) - e^(-1/2t)), as two lines
+    const qreal level = sum / (200.0 * n);
+    const qreal tau = level >= 0.233 ? level + 0.017 : 0.085 + 0.708 * level;
+    return qBound(0.50, tau / 0.25, 1.80);
+}
+
+static qreal r706Age(qreal age, qreal beatMs, qreal fall)
+{
+    // only the age in the exponential, as r682Age: the top is untouched and the light never rises. A long fall comes back
+    // to the drawn one from just past the half beat, and is on it at 0.95 of the beat
+    if (age <= 0.0 || beatMs <= 0.0 || fall <= 0.0 || fall == 1.0)
+        return age;
+    qreal home = 0.0;
+    if (fall > 1.0)
+    {
+        home = qBound(0.0, (age / beatMs - 0.55) / 0.40, 1.0);
+        home = home * home * (3.0 - 2.0 * home);
+    }
+    return age * (1.0 / fall + (1.0 - 1.0 / fall) * home);
+}
+
 // TRACK_APP_KICKSHAPE_R682. R359 sets depth over eight kicks. When
 // kick envelopes differ inside a phrase, let this kick's measured fall
 // shape the first half beat. A sustained bass stays up a little longer.
@@ -6414,9 +6466,9 @@ qreal TrackEngine::r597Pulse(const QString &group, qint64 now) const
             // the rule was on for, the heads rose on 81 % in a drop against 91-100 % in a groove. The base's hit
             // on the half beat lifts this pump too, at its own strength, and falls as the kick's does
             const qreal r669Tau = m_beatMs * (0.40 - 0.15 * r655);
-            const qreal kickAge = (m_r682Shape != 0.0 || m_r686Body != 0.0) && m_r597KickAt == m_r597BeatAt
+            const qreal kickAge = r706Age((m_r682Shape != 0.0 || m_r686Body != 0.0) && m_r597KickAt == m_r597BeatAt
                 && m_liveMove.value(group).subSteps <= 1
-                ? r682Age(sinceKick, m_beatMs, m_r682Shape, m_r686Body) : sinceKick;
+                ? r682Age(sinceKick, m_beatMs, m_r682Shape, m_r686Body) : sinceKick, m_beatMs, m_r706Fall);   // TRACK_APP_KICKFALL_R706
             qreal r669Out = (1.0 - depth) + depth * r658Peak * std::exp(-kickAge / r669Tau);
             if (m_faderNow < 0.45 && (m_andBass || m_r672Pick > 0) && m_liveMove.value(group).subSteps <= 1)
                 r669Out = r675Answer(r669Out, depth, r658Peak, m_faderNow, qreal(now - m_beatStartMs) / m_beatMs,
@@ -7031,6 +7083,99 @@ void TrackEngine::newTrackMemory(const QString &title)
     r507SuckStop(QStringLiteral("track"));   // R507_SUCK_TRACK: a new track (or sent again) - the suck lets go
     m_r507SuckDecidedFor = -1;
     m_r507SuckDrawn = false;
+}
+
+// TRACK_APP_DECKBEAT_R706 (light round 8, the DJ's hands): tick() is a beat of the light, and it ran on every new number the
+// deck said. The rig's log of 12-05: a BEAT JUMP is said by the next status, in the middle of a beat (0.10-0.75 of one after
+// the last), mostly twice in a row - and in 87 of 96 places the music kept its beat. The room flashed there on 91-94 % of
+// the jumps, against 22-45 % at the same place in the beats before.
+bool TrackEngine::r706Between(int beat, int current, qint64 now, qreal beatLen, bool looping, bool cue)
+{
+    if (beatLen <= 0.0 || m_r706Deck.beatAt <= 0 || current <= 0 || beat == current)
+        return false;
+    const qreal at = qreal(now - m_r706Deck.beatAt) / beatLen;
+    if (m_r706Deck.from > 0 && beat == m_r706Deck.from && at >= 0.0 && at < 0.80)
+    {
+        m_r706Deck.from = -1;            // back where the light is, in the same beat: a late status said an old number
+        return true;
+    }
+    if (beat == current + 1)
+        return false;
+    // a hot cue ON the beat: that beat's packet still says the number after the last one, and the status says the cue's
+    // 0-200 ms later. On the first beat of another section (or of the drop, once more) that is a landing: now, as before,
+    // not a beat after the music's
+    if (cue && looping == false && at >= 0.0 && at < 0.45)
+        return false;
+    // from 0.70 of a beat on it is a cue on the beat, a hand early: that plays at once, as before. A second jump in the
+    // same beat, and a loop, are known to keep the music's time
+    if (at < 0.0 || at >= (m_r706Deck.from > 0 ? 0.92 : looping ? 0.80 : 0.70))
+        return false;
+    if (looping && beat == current - 1)
+        m_r706Deck.one = beat;           // the wrap's packet said the beat after the loop, its status says the loop's own
+    if (m_r706Deck.from <= 0)
+        m_r706Deck.from = current;
+    return true;
+}
+
+void TrackEngine::r706Stands(int beat, qint64 now, qreal beatLen, bool looping)
+{
+    if (looping)
+        m_r706Deck.says = true;
+    if (looping == false || beat < 1 || beatLen <= 0.0 || m_r706Deck.beatAt <= 0)
+        return;
+    // the first wrap of a loop of one beat says nothing new: a quarter of a beat over its time the deck still says this one
+    const qreal at = qreal(now - m_r706Deck.beatAt) / beatLen;
+    if (at >= 1.25 && at < 2.6)
+        m_r706Deck.one = beat;
+}
+
+int TrackEngine::r706Wrap(int beat, int current, qint64 now, qreal beatLen, bool looping)
+{
+    if (looping)
+        m_r706Deck.says = true;
+    if (m_r706Deck.one < 0)
+        return -1;
+    const qreal at = beatLen > 0.0 ? qreal(now - m_r706Deck.beatAt) / beatLen : 1.0;
+    // let go, a longer loop, somewhere else (a status in the middle of the beat says the next one too): the deck plays on
+    if (looping == false || current != m_r706Deck.one || beat != current + 1 || (at >= 0.15 && at < 0.70))
+    {
+        m_r706Deck.one = -1;
+        return -1;
+    }
+    if (at < 0.15)
+        return 0;                        // the wrap, said twice
+    m_r706Deck.beatAt = now;
+    m_r706Deck.from = -1;
+    r706Again(current);
+    return 1;
+}
+
+bool TrackEngine::r706Beat(int beat, qint64 now)
+{
+    m_r706Deck.beatAt = now;
+    const int from = m_r706Deck.from;
+    m_r706Deck.from = -1;
+    if (from <= 0)
+        return false;
+    if (beat == m_lastBeat)              // a loop of one beat on a deck that does not say it loops
+    {
+        r706Again(beat);
+        return true;
+    }
+    logSignal(QStringLiteral("sig:deck-jump:%1>%2").arg(from).arg(beat));
+    return false;
+}
+
+// the music plays this beat once more: tick() reads it as the loop's step back, not as a second call on a beat already
+// drawn (R233_SAME_BEAT) - and what counts beats counts it
+void TrackEngine::r706Again(int beat)
+{
+    if (m_lastBeat != beat)
+        return;                          // the light is on another beat: an ordinary step back
+    m_lastBeat = beat + 1;
+    m_r706Deck.again = true;
+    m_kickBeat = -1;
+    m_hitSeenBeat = -1;
 }
 
 void TrackEngine::clearDjLoop()
@@ -7804,6 +7949,8 @@ void TrackEngine::clearMusicDark()
     m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
+    m_r706Fall = 1.0;                    // TRACK_APP_KICKFALL_R706
+    m_r706Said = 0;
     m_r672Pick = 0;                      // TRACK_APP_PICKUP_R672
     m_r672PickAt = -1;
     m_r672PickHit.clear();
@@ -14032,8 +14179,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // splitsecond after the first. What it asks for is owed to the next beat.
     // idle/release/trackLoaded clear m_lastState, so a resume on the same
     // beat still draws at once.
-    if (beat == m_lastBeat && m_lastState.isEmpty() == false)
-    {
+    if (beat == m_lastBeat && m_r706Deck.again == false && m_lastState.isEmpty() == false)   // TRACK_APP_DECKBEAT_R706: (a
+    {                                                                     // repeat that got no drawing, then the beat after it)
         // ... unless this beat already landed one (runde 234): the look path
         // (updateState -> applyLook -> runEngine(true)) follows a landing on
         // the same beat, and owing it drew a second drop look on the next.
@@ -14231,12 +14378,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
         m_loopPasses = same ? m_loopPasses + 1 : 1;
         m_loopLen = len;
-        m_loopFrom = m_lastBeat;
+        m_loopFrom = m_r706Deck.again ? beat : m_lastBeat;   // TRACK_APP_DECKBEAT_R706: a loop of one beat - its top is this beat
         m_loopTo = beat;
         m_loopJumpMs = nowMs;
     }
     else if (m_loopPasses > 0 && (beat > m_loopFrom + 1 || beat < m_loopTo - 1))
         clearDjLoop();                   // played out of it, or jumped away
+    m_r706Deck.again = false;            // TRACK_APP_DECKBEAT_R706
     m_lastBeat = beat;
     // runde 302 (bane B's B19): the hit, the automatic white/colour flash on
     // the strobes and a hardware strobe burst each live for a beat and are
@@ -18796,6 +18944,25 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     m_r689BuildMix = 0.0;
     m_r680Early = 0;
     m_r682Shape = m_r686Body = 0.0;
+    // TRACK_APP_KICKFALL_R706: a groove's or a drop's kick, by the engine's own hand (r675Quiet: not a break or a build,
+    // CALM, a mix, a saved look, BLACKOUT, LAST TRACK). HOLD keeps the fall it found, a beat without a kick the last one's
+    if (r675Quiet && m_startScene == false && m_labActive == false)
+    {
+        if (r501KickAt(beat, false) == 1)
+        {
+            m_r706Fall = r706FallOf(m_audKick, m_kickTail, beat, secStart, secEnd > secStart ? secEnd : int(m_audKick.count()) + 1);
+            // (for the log alone, and a song on the line does not write one on every beat)
+            const int said = m_r706Fall <= (m_r706Said < 0 ? 0.86 : 0.80) ? -1 : (m_r706Fall >= (m_r706Said > 0 ? 1.18 : 1.25) ? 1 : 0);
+            if (said != m_r706Said && m_testTrack == false)
+            {
+                m_r706Said = said;
+                logSignal(QStringLiteral("sig:kick-fall:%1:%2").arg(said < 0 ? QStringLiteral("dry") : (said > 0 ? QStringLiteral("long") : QStringLiteral("even")))
+                          .arg(int(qRound(100.0 * m_r706Fall))));
+            }
+        }
+    }
+    else if (hold == false)
+        m_r706Fall = 1.0;
     m_andBass = false;
     m_andSeen.clear();
     if (m_onsetLow.isEmpty() == false && isBuild == false && isBreak == false && r675Bass
@@ -24308,7 +24475,16 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                 && m_liveMove.value(group).subSteps <= 1
                 && !m_flashHeld.contains(group) && !m_padFlash.contains(group))
                 t = r682Age(t, m_beatMs, m_r682Shape, m_r686Body);
-            qreal pulsed = (1.0 - depth) + depth * strength * std::exp(-t / tau);
+            // TRACK_APP_KICKFALL_R706: the beat's own hit - not a note (R695), not a hit between the beats, not a chase's
+            // steps, never the strobe lamps (lit and dark again inside a tenth, whatever the song does). The fall alone: the
+            // clocks below (the notes' and the bars' way back up) count the beat's own time
+            qreal r706T = t;
+            if (m_r706Fall != 1.0 && pg.strobes == false && r647Fast == false && m_r695Keys.contains(group) == false
+                && m_r658HitAt.contains(group) && m_pulseStart.value(group, -1) == m_r658HitAt.value(group)
+                && m_liveMove.value(group).subSteps <= 1
+                && m_flashHeld.contains(group) == false && m_padFlash.contains(group) == false)
+                r706T = r706Age(t, m_beatMs, m_r706Fall);
+            qreal pulsed = (1.0 - depth) + depth * strength * std::exp(-r706T / tau);
             if (m_faderNow < 0.45 && (m_andBass || m_r672Pick > 0) && m_beatMs > 0.0
                 && (group == m_compositionBase || smallWash(group)) && m_liveMove.value(group).subSteps <= 1)
                 pulsed = r675Answer(pulsed, depth, 1.0, m_faderNow, qreal(now - m_beatStartMs) / m_beatMs,
@@ -28706,6 +28882,7 @@ void TrackEngine::trackLoaded(const QString &title, const QString &key)
     m_forceNext = false;
     m_fallFrom = -1;                     // R464_RESEND_FALL: a new track (a resend of the same keeps its fall)
     clearMusicDark();                    // runde 356
+    m_r706Deck = R706Deck();             // TRACK_APP_DECKBEAT_R706: another song, maybe another deck
     m_softRedrawBeat = -1;
     m_dialogueStart = m_dialogueBeat = -1;
     m_dialogueCall.clear(); m_dialogueAnswer.clear();

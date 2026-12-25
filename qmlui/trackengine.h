@@ -1702,6 +1702,20 @@ public:
     void noteLink(const QString &tag) { logSignal(QStringLiteral("sig:link:") + tag); }   // TRACK_APP_FIX_R595: the CDJ link's health
     // TRACK_APP_KEEP_R596: after a crash the faders come back where they stood (the same night)
     int r596KeptEnergy() const { return m_r596KeptEnergy; }
+    // TRACK_APP_DECKBEAT_R706: the light plays the music's beats, not the deck's numbers. TrackManager::handlePosition() asks:
+    //   r706Between  the number came between two beats (a BEAT JUMP, a loop's status): the light goes there on the next beat
+    //                (cue: it is a section's first beat - a hot cue on the beat, which only the next status can say)
+    //   r706Stands   the deck loops and says one beat for longer than a beat: a loop of one beat
+    //   r706Wrap     ... and its wrap: 1 = the loop's beat plays again now, 0 = nothing plays, -1 = no such loop
+    //   r706Beat     a beat plays: true = the music plays the light's last beat again
+    bool r706Between(int beat, int current, qint64 now, qreal beatLen, bool looping, bool cue);
+    void r706Stands(int beat, qint64 now, qreal beatLen, bool looping);
+    int r706Wrap(int beat, int current, qint64 now, qreal beatLen, bool looping);
+    bool r706Beat(int beat, qint64 now);
+    void r706Again(int beat);
+    void r706Early(qint64 now) { m_r706Deck.beatAt = now; }          // SYNC ran the beat early, or BLT says that beat now
+    bool r706NotLooping(bool looping) const { return m_r706Deck.says && looping == false; }     // this deck says when it loops, and it does not
+    bool r706Pick() const { return m_forceOn; }                      // TRACK_APP_DROPAGAIN_R706: the section runs on his own set
     void r596Energy(int percent);
     void r596ShowOn();
     // TRACK_APP_MASTERWHY_R572 (Tobias 11-07: "master-faderen kunne nogle gange ikke styre lysstyrken"): when
@@ -2307,6 +2321,8 @@ protected:
     int m_r680Early = 0;                 // repeated bass on the second sixteenth, main wash only
     qreal m_r682Shape = 0.0;             // measured kick decay, current beat only
     qreal m_r686Body = 0.0;              // initial sustain, current beat only
+    qreal m_r706Fall = 1.0;              // TRACK_APP_KICKFALL_R706: the fall after a kick against the drawn one, by the song's own
+    int m_r706Said = 0;                  // ... as logged: -1 dry, 0 even, 1 long
     // TRACK_APP_PICKUP_R672: the base and the Minis hit again on the bass's pick-up note (the last sixteenth)
     int m_r672Pick = 0;                  // this beat has it: its strength (the onset, 0-15), 0 none
     QHash<QString, int> m_r672PickSeen;  // ... the groups that have passed it this beat
@@ -3862,6 +3878,16 @@ private:
     int m_loopFrom = -1;                 // the loop's top (the last beat before the jump)
     int m_loopTo = -1;                   // where it jumps back to
     int m_loopPasses = 0;                // jumps seen (1 = could still be a cue)
+    // TRACK_APP_DECKBEAT_R706: what the deck's numbers mean
+    struct R706Deck
+    {
+        qint64 beatAt = 0;               // when the music's last beat began, on the wall clock the deck's messages are read with
+        int one = -1;                    // the beat a DJ loop of one beat plays again and again, -1 none
+        int from = -1;                   // where the light was when the deck went somewhere between two beats, -1: it did not
+        bool says = false;               // this deck has said that it loops (a CDJ-2000NXS2): its "no" is true too
+        bool again = false;              // the next beat ticked is the last one once more
+    };
+    R706Deck m_r706Deck;
     int m_loopLen = 0;                   // beats, a power of two
     qint64 m_loopJumpMs = -1;
     bool djLoopOn() const { return m_loopPasses >= 2 && m_loopLen > 0; }

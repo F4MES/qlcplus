@@ -810,11 +810,18 @@ void TrackManager::handlePosition(const QJsonObject &obj)
     // TRACK_APP_FIX_R593 (#53): the deck's time is not part of the test. No reader sends it today, so 0 == 0 made
     // every status repeat a duplicate - and that is what keeps the loop's held phantom beat (R571, R586) from being
     // overtaken by the echo of the beat before it. A reader that sends the time would have broken both silently
+    // TRACK_APP_DECKBEAT_R706: how long a beat is now, and does the deck say that it loops (but not where)
+    const qreal r706Bpm = (m_posBpm > 20.0 && now - m_posBpmMs < 3000) ? m_posBpm : engineBpm();
+    const qreal r706Len = r706Bpm > 20.0 ? 60000.0 / r706Bpm : 0.0;
+    const bool r706Loops = playing && obj.value(QStringLiteral("looping")).toBool(false)
+                        && obj.value(QStringLiteral("loop")).toArray().count() != 2;
     if (beat == m_currentBeat && playing == m_playing)
     {
         if (timeMs > 0)
             m_trackTimeMs = timeMs;
         syncSawBeat(beat);               // R470_SYNC_SEEN: a beat run early - BLT says it now
+        if (m_engine != nullptr && playing)
+            m_engine->r706Stands(beat, now, r706Len, r706Loops);
         return;
     }
     // TRACK_APP_CDJLOOP_R582 (Tobias 11-09, forslag 5): the deck says its loop itself (CDJ-3000, a helper that
@@ -843,6 +850,25 @@ void TrackManager::handlePosition(const QJsonObject &obj)
                 m_loopTop = qMax(m_loopTop, m_cdjLoopTo);
         }
     }
+    // TRACK_APP_DECKBEAT_R706: a DJ loop of one beat, as a CDJ-2000NXS2 says it: the beat after it on the wrap, the loop's
+    // own a status later. The music plays the loop's beat again, so does the light - and a roll on the last beat before a
+    // drop does not land the drop
+    if (m_engine != nullptr && m_phantomPass == false && playing && m_playing)
+    {
+        const int r706Again = m_engine->r706Wrap(beat, m_currentBeat, now, r706Len, r706Loops);
+        if (r706Again >= 0)
+        {
+            m_phantomTimer.stop();
+            m_phantomObj = QJsonObject();
+            if (r706Again == 1)
+            {
+                m_beatChangedMs = now;
+                m_lastEngineBeat = -1;
+                runEngineSynced();
+            }
+            return;
+        }
+    }
     // TRACK_APP_LOOP_R571: a held beat past the loop's top - the jump (or a stop) drops it, anything
     // forward plays it first
     if (m_phantomPass == false && m_phantomObj.isEmpty() == false)
@@ -864,6 +890,7 @@ void TrackManager::handlePosition(const QJsonObject &obj)
     }
     if (m_phantomPass == false && playing && m_playing && m_jumpFrom > 0 && (beat == m_jumpFrom + 1 || beat == m_jumpFrom)
         && m_cdjLoopOk == false          // TRACK_APP_CDJLOOP_R582: the deck says its loops - no guessed hold
+        && (m_engine == nullptr || m_engine->r706NotLooping(r706Loops) == false)   // TRACK_APP_DECKBEAT_R706: let go - on time
         && beat == m_currentBeat + 1 && m_lastJumpMs > 0 && now - m_lastJumpMs < 24000)   // (the top: the first pass's
                                                                                              // phantom was the top)
     {
@@ -917,6 +944,12 @@ void TrackManager::handlePosition(const QJsonObject &obj)
     else if (m_loopTop > 0 && (beat > m_loopTop || beat < m_currentBeat || playing == false)
              && (m_cdjLoopTo <= 0 || beat < m_cdjLoopFrom || beat > m_cdjLoopTo || playing == false))   // TRACK_APP_CDJLOOP_R582
         m_loopTop = -1;                   // played past it, jumped away, or stopped
+    // TRACK_APP_DECKBEAT_R706: said between two beats - a BEAT JUMP, a cue, a loop's own status. The music kept its beat
+    // (12-05: in 87 of 96), so nothing plays here: the light goes on from there on the next beat
+    const bool r706Cue = beat > 1 && stateAtBeat(beat) != stateAtBeat(beat - 1)
+                      && (stateAtBeat(beat) != stateAtBeat(m_currentBeat) || qAbs(m_currentBeat - beat) > 32);
+    const bool r706Quiet = m_engine != nullptr && playing && m_playing && m_phantomPass == false
+                        && m_engine->r706Between(beat, m_currentBeat, now, r706Len, r706Loops, r706Cue);
     if (beat != m_currentBeat || (beat == m_syncAhead && m_syncRealBeat != m_syncAhead))   // R472_SYNC_SAID: BLT says the early one
         m_beatChangedMs = now;
     // R301_POS_BPM_READ: the deck's effective tempo (pitch included), if BLT sent it
@@ -936,6 +969,15 @@ void TrackManager::handlePosition(const QJsonObject &obj)
     m_trackTimeMs = timeMs;
 
     emit positionChanged();
+    if (r706Quiet)                       // TRACK_APP_DECKBEAT_R706: the page is there at once, the light on the beat
+    {
+        m_syncRealBeat = beat;
+        m_syncAhead = -1;
+        m_syncEarly.stop();
+        return;
+    }
+    if (m_engine != nullptr && playing && m_engine->r706Beat(beat, now))
+        m_lastEngineBeat = -1;           // the music plays the light's last beat again
     m_syncInPos = true;                  // R472_SYNC_LOOK_POS: a section it turns waits for the beat
     updateState();
     m_syncInPos = false;
@@ -2647,6 +2689,8 @@ void TrackManager::syncSawBeat(int beat)
         return;
     m_syncRealBeat = beat;
     m_beatChangedMs = QDateTime::currentMSecsSinceEpoch();   // R472_SYNC_SAW: the echo window from BLT's beat
+    if (m_engine != nullptr)
+        m_engine->r706Early(m_beatChangedMs);                // TRACK_APP_DECKBEAT_R706
     const int off = m_engine != nullptr ? m_engine->syncOffset() : 0;
     if (off < 0 && m_linkStale == false)
         syncPlanEarly(beat, off);
@@ -2677,6 +2721,7 @@ void TrackManager::syncEarlyBeat()
     m_syncAhead = m_currentBeat;
     // the status packets that still say the beat before are BLT's echo (R187)
     m_beatChangedMs = QDateTime::currentMSecsSinceEpoch();
+    m_engine->r706Early(m_beatChangedMs);    // TRACK_APP_DECKBEAT_R706
     emit positionChanged();              // R472_SYNC_EARLY_POS: the page's beat with the light
     updateState();
     runEngine(false);
@@ -6061,6 +6106,14 @@ void TrackManager::runEngine(bool sectionChanged)
     if (loopHeld == false && m_overrideState.isEmpty()   // R235_DJ_LOOP_GATE
         && ((secStart != m_lastSecStart && insideOld == false)
             || (secEnd != m_lastSecEnd && m_markers.isEmpty())))
+        sectionChanged = true;
+    // TRACK_APP_DROPAGAIN_R706: the DJ sends the deck from inside a drop back to its first beat (the last drop twice). More
+    // than 32 beats back is no DJ loop: the room hears the drop come once more, and the light played on as if nothing had
+    // happened - no landing, the same look. It lands, on the first beat or (the jump came between two) on the second. Not
+    // a drop that runs on his own set: that stays his
+    if (loopHeld == false && m_loopTop <= 0 && m_overrideState.isEmpty() && m_engine->r706Pick() == false
+        && state == QStringLiteral("drop")
+        && secStart == m_lastSecStart && beat >= secStart && beat - secStart < 2 && prevEngineBeat - beat > 32)
         sectionChanged = true;
     m_lastSecStart = secStart;
     m_lastSecEnd = secEnd;
