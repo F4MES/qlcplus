@@ -2900,8 +2900,8 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("flash"), QStringLiteral("FLASH WHITE"), MidiHold);
     add(QStringLiteral("flashColour"), QStringLiteral("FLASH COLOUR"), MidiHold);   // TRACK_APP_FLASHCOLOUR_R610
     add(QStringLiteral("dropHit"), QStringLiteral("DROP HIT"), MidiButton);
-    add(QStringLiteral("hitKind:1"), QStringLiteral("DROP HIT FLSH"), MidiButton);
-    add(QStringLiteral("hitKind:2"), QStringLiteral("DROP HIT STRB"), MidiButton);
+    add(QStringLiteral("hitKind:1"), QStringLiteral("DROP HIT FLASH"), MidiButton);      // TRACK_APP_TIDY_R707: as on the page
+    add(QStringLiteral("hitKind:2"), QStringLiteral("DROP HIT STROBE"), MidiButton);
     add(QStringLiteral("hitKind:3"), QStringLiteral("DROP HIT DARK"), MidiButton);
     add(QStringLiteral("allAuto"), QStringLiteral("ALL AUTO"), MidiButton);
     add(QStringLiteral("energyAuto"), QStringLiteral("ENERGY AUTO"), MidiButton);
