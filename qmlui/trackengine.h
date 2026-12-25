@@ -1046,6 +1046,11 @@ public:
     Q_INVOKABLE void planEngineDecidesAt(int boundary, const QString &section);
     /** TRACK_APP_PICKBACK_R705: ENGINE PICKS for the section that runs on his set now */
     Q_INVOKABLE void sectionEngineDecides();
+    // TRACK_APP_ANSWERS_R709: ALL AUTO - every lamp he has picked is the engine's again: the section that plays, the next one
+    // and the ones he made in PLAN. planHisAhead: how many of those wait there (the next section's is planBy's)
+    Q_INVOKABLE void lampsBack();
+    Q_PROPERTY(int planHisAhead READ planHisAhead NOTIFY planLaneChanged)
+    int planHisAhead() const;
     /* ---- R440_SEND (track_runtime/sendclaude.inc.cpp) ---- */
     Q_INVOKABLE QVariantList sendItems();
     Q_INVOKABLE bool sendMake(const QStringList &ids);
@@ -2795,6 +2800,15 @@ private:
     void applyColourLayer(const QString &key);
     quint32 chaseColourFunction(const QString &group, const QStringList &perLamp);
     int m_speed;                          // -1 half, 0 as the music, +1 double
+    // TRACK_APP_ANSWERS_R709: 2x is twice what 1x shows, put on after every rule about pace
+    void r709Twice(const QString &key, TrackMove &mv, bool isDrop) const;
+    int r709Half(const QString &key, const TrackFuncInfo &info, int division, bool support) const;
+    void r709Fades(Function *func, int division) const;
+    QSet<QString> m_r709Eighths;          // strobe lamps on a programme that steps between the beats under it
+    bool r709Halves() const { return m_layerStyle == 2 && m_layerRate > 1.0 + 1e-9; }   // a colour chase on the half beats
+    bool m_r709Held = false;              // ... this beat has no kick: they stand (R374)
+    int m_r709OverKick = -1;              // the section (a break flag) that played as a groove when he pressed BREAK
+    int m_r709Ahead = 0;                  // planHisAhead(), as the page was last told
     qreal m_faderNow = 0.0;               // this beat's FADER (the slider, before the section scaled it),
                                           // for the hard thresholds and the paths tick() does not hand it to
     QMap<QString, qreal> m_groupTrim;     // the DJ's fader per group, 1.0 when untouched
@@ -3105,7 +3119,7 @@ public:
     bool planRemembered() const { return m_planRemembered; }   // R439_TRACK_MEMORY
     // TRACK_APP_PICKBACK_R705 (Tobias 12-24: "det ikke muligt at resette sine valg tilbage til motoren")
     QString planBy() const;
-    QString sectionHis() const { return r707His() ? (m_r707Lent ? m_r707Section : m_forceSection) : QString(); }
+    QString sectionHis() const { return r707His() ? (m_r707Lent ? m_r707Section : m_forceSection) : r709Saved(); }
     // TRACK_APP_SOLO_R707 (Tobias 12-25: "solo"): a tap on BARS, STROBES, HEADS or LASER - that lamp type alone from the next
     // beat to the end of the section that plays; the same tile (or "") ends it, another tile takes over. The engine goes on
     // deciding the section's own lamps, the plan and the next drop as if nobody had tapped: only what is drawn is the one type
@@ -3176,6 +3190,15 @@ public:
     void r707Stop(const QString &why);   // the show, the track, LAST TRACK: at once, nothing comes back
     void r707Tell();                     // the page: only when something it shows has changed
     QString m_r707Told;
+    // TRACK_APP_HANDBACK_R709 (Tobias 12-25: "at lyset rykker tilbage til engine valg, fremfor at staa paa valget"): what he
+    // gives back in the middle of a section is the engine's own from the next beat - its lamps, its lead, its looks
+    QString r709Saved() const;           // the section that plays runs on a saved look (never UNDO's): its kind, "" = no
+    void r709SavedBack();                // ... given back: the engine's look, colour and character as they stood under it
+    void r709SavedTiles();               // ... his hand on the colours: the look plays on in them
+    QString m_r709Told;                  // what the page was last told of it
+    int m_r709Back = 0;                  // for the next beat: 1 HOLD lets go for it, 2 the roles are cast again, 4 every look too
+    bool m_r709HeldOut = false;          // HOLD froze lamps of his own without the heads among them
+    QVariantMap m_r709Own;               // the engine's own under the saved look that plays: colour, drop style ...
     QStringList m_r705Plan;              // the engine's own plan under his first tap: ENGINE PICKS puts that one back
     int m_r705FormFor = -1;              // the drop its form was decided for ...
     int m_r705FormFree = 0;              // ... and the form it has when no pick of his is in the way
@@ -3248,6 +3271,15 @@ public:
     bool m_r706Curves = false;           // the kick may overrule the flags (R192: not with his own flags)
     QSet<QString> m_r706Cast;            // the lamp types on stage, for the rests
     quint32 m_r706Salt = 0;              // this play's dice (0 = not drawn yet: trackLoaded)
+    // TRACK_APP_TURNOVER_R709: since when the lamp types on stage have stood, and the ones this section turned over to
+    QString m_r709Title;                 // the track the two below are of
+    QSet<QString> m_r709On;              // on stage now (a break's strobe lamps flash on its hits: not among them)
+    int m_r709Since = -1;                // ... since this beat
+    QStringList m_r709Picks;             // first in line to the end of the section (empty: it has not turned over)
+    qreal r709Step(int band, int beat) const;
+    int r709Stood(int beat, qreal fader, bool peak, int secStart, int secEnd) const;
+    QStringList r709Swap(const QStringList &priority, int *places, const QString &section, const QString &base, int at,
+                         bool breakHere, bool dropHere, bool turns, const QList<QSet<QString>> &notThese) const;
     quint32 r706Seed(int at);
     bool r706Flag(int at, const QString &section, qreal *energy, int *end) const;
     int r706Back(const QString &kind, const QVector<qreal> &sig, const QSet<int> &fp, int beat) const;
@@ -3350,6 +3382,7 @@ public:
     bool roomOf(quint32 fixtureId, qreal *x, qreal *y) const;   // false: the map does not know it
     QString roomGroupOf(quint32 fixtureId) const;
     QList<quint32> roomDiscoHeads() const;                      // the disco ball's heads (fixture ids)
+    QHash<quint32, QList<SceneValue> > r710BallAims() const;    // TRACK_APP_BALLHEADS_R710: ... and their way to it, from his show
     QList<quint32> roomOrder(const QString &group) const;       // a group from the DJ to the back
     bool roomPlaceholder() const;
     void roomHangOrder(QList<quint32> &fixtures) const;         // R493_MAP_DECL: room order when the map knows them all
