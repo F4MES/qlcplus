@@ -1214,6 +1214,7 @@ Rectangle
                 Rectangle
                 {
                     id: groupTile
+                    readonly property bool isOn: g.ani === true ? g.engine === true : g.enabled === true     // TRACK_APP_LASERSWITCH_R712: the animation laser: ENGINE, as RIG has it
                     // the model is rebuilt on every tableChanged, and a
                     // delegate can evaluate its bindings while modelData is
                     // already gone: read it once, through a stand-in
@@ -1240,10 +1241,10 @@ Rectangle
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: Math.min(implicitWidth, groupTile.width - 10)   // TRACK_APP_FIX_R568: inside the tile
                             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; horizontalAlignment: Text.AlignHCenter
-                            text: groupTile.armed ? (groupTile.g.enabled ? qsTr("SURE? - TAP AGAIN TO SWITCH OFF") : qsTr("SURE? - TAP AGAIN TO SWITCH ON"))
+                            text: groupTile.armed ? (groupTile.isOn ? qsTr("SURE? - TAP AGAIN TO SWITCH OFF") : qsTr("SURE? - TAP AGAIN TO SWITCH ON"))
                                   : groupTile.g.key
-                                  + (groupTile.g.base ? "  · BASE" : (groupTile.g.enabled ? "" : "  · OFF"))
-                            color: groupTile.g.enabled ? setupRoot.cText : (setupRoot.trackApp ? "#5E5E68" : "#666666")
+                                  + (groupTile.g.base ? "  · BASE" : (groupTile.isOn ? "" : groupTile.g.ani === true ? "  · " + qsTr("ENGINE OFF") : "  · OFF"))
+                            color: groupTile.isOn ? setupRoot.cText : (setupRoot.trackApp ? "#5E5E68" : "#666666")
                             font.bold: true
                             font.pixelSize: 12
                         }

@@ -178,6 +178,13 @@ button{font-family:inherit;cursor:pointer}
 @media (max-width:340px){.grp{grid-template-columns:42px 1fr 48px;gap:6px}.grp .name{left:10px;right:62px;font-size:11px;letter-spacing:0}.switchonly .name{right:44px}.grp .val{right:8px;padding:4px 6px;font-size:13px}.tog{padding:0}}
 @media (max-width:340px),(orientation:landscape) and (max-width:700px){.last{padding:0 8px;gap:6px}.last small{font-size:11px}}
 .switchonly .fill{display:none}.switchonly .grip{display:none}
+/* TRACK_APP_LASERSWITCH_R712: the animation laser's two keys, ENGINE and CONTROL, where the others have the switch */
+.grp.ani{grid-template-columns:50px 1fr 156px}.grp.ani .val{display:none}.grp.ani .name{right:8px}.lkeys{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lkeys .b{height:50px;font-size:12px;letter-spacing:.03em;padding:0 2px;color:#9A9AA4}.lkeys .b.on{color:#0A2A0A}
+.grp.ani.off .sub i{color:var(--mute)}
+@media (max-width:400px){.grp.ani .name{font-size:12px;letter-spacing:0}}
+@media (max-width:380px){.grp.ani{grid-template-columns:50px 1fr 144px}.grp.ani .name{font-size:11px;gap:2px}.grp.ani .nm{white-space:normal;line-height:1.1}.grp.ani .sub{font-size:10px;letter-spacing:0}}
+@media (max-width:340px){.grp.ani{grid-template-columns:42px 1fr 132px}.lkeys .b{font-size:11px;letter-spacing:0}}
 .tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-top:1px solid #1E1E24}   /* TRACK_APP_UI_R560: 3 or 4 */
 .chip.link.dwarn{background:#D6962A;color:#140C02;font-size:11px;line-height:1.15;letter-spacing:.04em;white-space:normal;text-align:center} .chip.link.dwarn b{display:none}
 .b.dark{opacity:.38}
@@ -238,6 +245,70 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 .status .row{grid-column:1;grid-row:1}.row2{grid-column:2;grid-row:1;margin:0}.strip{grid-column:1;margin:0}.nxt{grid-column:2;margin:0 2px}.nag,.hclose{grid-column:1/-1;margin:0}
 .title .t{-webkit-line-clamp:1}.tabs button{height:44px}.pages{padding:10px 12px}}
 @media (orientation:landscape) and (max-width:640px){.status{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.title .t{word-break:break-all}}   /* TRACK_APP_FIX_R701: the buttons ran off the side */
+/* TRACK_APP_CONTROL_PHONE_R713 (Tobias 12-25: "Skal bestemt have control på telefonen også" ... "Måske skal DRAW siden være oven på
+   rummet på telefonen?" ... "Alt godkendt" ... 19:31: "rummet (hvis man skal tegne på den), skal være så stort som muligt på siden, så må
+   knapperne være lidt mindre"): CONTROL, played in the dark, on a phone and on an iPad. The page takes the whole glass but the tabs: one line
+   on top, the room, the keys round it. Where a key stands and how big it is, is not here: it is in Ctl's MEASURES. Nothing scrolls or zooms */
+#app.ctl{position:relative}#app.ctl .status{padding:0;border:0}#app.ctl .status>*:not(.hclose){display:none!important}
+#app.ctl .status>.hclose.on{position:absolute;z-index:6;left:8px;right:8px;top:calc(var(--safe-t,0px) + 74px);margin:0 auto;max-width:560px}
+#app.ctl .pages{padding:0;overflow:hidden;opacity:1}
+.tabs.six button{font-size:11.5px;letter-spacing:.04em;padding:0}.tabs.nar button{font-size:11px;letter-spacing:0}
+.tabs button.runs{color:var(--gold)}
+/* an iPad: the tabs lie only under the room, so that a thumb in the corner never changes tab */
+#app.ctl.pad .tabs{position:absolute;z-index:4;border:0;border-radius:10px 10px 0 0}#app.ctl.pad .tabs button{height:100%;font-size:12.5px}
+#p-control.on{display:flex;flex-direction:column;height:100%;position:relative;overflow:hidden;background:#17171C;touch-action:none;overscroll-behavior:none;--r:10px;--hc:#3060E0}
+#p-control *{touch-action:none}#p-control .hid{display:none!important}
+#p-control button{border:0;margin:0;padding:0;font-weight:800;color:#fff;touch-action:none;min-width:0;min-height:0}
+#p-control svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;flex:none;position:relative}
+/* the line on top */
+#p-control .phs{flex:none;position:relative;display:flex;align-items:center;gap:10px;height:66px;padding:8px 10px 16px 12px;background:var(--card)}
+#p-control .cpill{min-width:78px;height:36px;border-radius:8px;display:grid;place-items:center;font-weight:800;letter-spacing:.08em;color:#141005;font-size:14px;padding:0 8px;background:#2A2A30}#p-control .cpill.pinned{box-shadow:inset 0 0 0 3px #fff}
+#p-control .cnx{flex:1;min-width:0;font-weight:800;font-size:18px;white-space:nowrap;overflow:hidden}#p-control .cnx small{font-size:14px;font-weight:600}
+#p-control .cdots{display:flex;gap:5px;flex:none}#p-control .cdots i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.14)}#p-control .cdots i.on{background:var(--green)}#p-control .cdots i.on:first-child{background:#fff}
+#p-control .turn{position:relative;flex:none;width:46px;height:42px;border-radius:8px;background:#202027;color:#b9b9c2;display:grid;place-items:center}#p-control .turn svg{width:26px;height:26px}#p-control .turn.on{color:#fff;background:#3D3D47}#p-control .turn::before{content:"";position:absolute;inset:-8px -10px -6px -6px}
+#p-control .cstrip{position:absolute;left:12px;right:12px;bottom:5px;height:6px;border-radius:3px;background:#26262E;overflow:hidden}
+#p-control .cstrip i{position:absolute;top:0;bottom:0;font-size:0}#p-control .cstrip u{position:absolute;top:0;bottom:0;width:3px;background:#fff}
+#p-control.low .phs{padding:4px 6px 12px 8px}#p-control.low .turn{height:36px}#p-control.low .cpill{height:32px}
+#p-control.flat .phs{padding:3px 6px 7px 8px}#p-control.flat .turn{height:34px}#p-control.flat .cpill{height:32px}#p-control.flat .cstrip{height:4px;bottom:1px}#p-control.flat .ccols{grid-template-columns:repeat(7,minmax(0,1fr))}
+#p-control.nar .phs{gap:7px}#p-control.nar .cnx{font-size:15px}#p-control.nar .cnx small{font-size:13px}#p-control.nar .cpill{min-width:70px;font-size:13px}
+#p-control.xs .phs{gap:5px;padding-left:6px}#p-control.xs .cnx{font-size:14px}#p-control.xs .cnx small{font-size:12px}#p-control.xs .cpill{min-width:62px;padding:0 5px;letter-spacing:.04em}#p-control.xs .cdots{gap:3px}#p-control.xs .cdots i{width:8px;height:8px}
+#p-control.wide .phs{padding:0 8px;gap:14px}#p-control.wide .cpill{min-width:92px;height:38px}#p-control.wide .cnx{flex:none;font-size:20px}#p-control.wide .cnx small{font-size:15px}#p-control.wide .cdots{gap:6px}#p-control.wide .cdots i{width:11px;height:11px}#p-control.wide .turn{width:72px;height:40px}
+#p-control.wide .cstrip{position:relative;left:0;right:0;bottom:0;flex:1;height:26px;margin-right:4px;background:none;border-radius:0;overflow:visible}#p-control.wide .cstrip i{border-radius:4px;font:800 11.5px/26px system-ui,sans-serif;padding-left:6px;overflow:hidden;letter-spacing:.03em;white-space:nowrap}#p-control.wide .cstrip u{top:-4px;bottom:-4px}
+/* the keys */
+#p-control .phb{flex:1;min-height:0;position:relative}
+#p-control .sf2{position:absolute;background:#0D0E12;border-radius:var(--r);overflow:hidden}#p-control .sf2::after{content:"";position:absolute;inset:0;border:1px solid #54565E;border-radius:inherit;pointer-events:none}#p-control .sf2 canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#p-control .k{position:absolute;border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-weight:800;letter-spacing:.04em;text-align:center;line-height:1.18;background:#2B2B33;color:#fff}
+#p-control .k span{position:relative}#p-control .k.row{flex-direction:row;gap:6px}#p-control .k.v>span:not(.cnt){writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}#p-control .k.v br{display:none}
+#p-control .pl svg{stroke-width:2.2}#p-control .fl2{position:absolute;inset:0;background:var(--hc);opacity:0}#p-control .k.offg{opacity:.3}
+#p-control .pd.loff{opacity:1}#p-control .pd.loff svg{opacity:.3}#p-control .pd.loff span{color:#7A7A86}#p-control .pd small{display:block;font-size:11px;font-weight:700;letter-spacing:0;color:#C9C9D2;margin-top:1px}
+#p-control .t{position:relative;border-radius:var(--r);background:#26262E;color:#D6D6DC;font-weight:700;font-size:13px;letter-spacing:.04em;line-height:1.2;display:flex;align-items:center;justify-content:center;text-align:center}#p-control .t.k{position:absolute}
+#p-control .t.dis{opacity:.35}#p-control .t.gold{background:var(--gold);color:#1A1205}#p-control .t.pick{background:#3D3D47;color:#fff}#p-control .t.blue{background:var(--blue);color:#06182B}
+#p-control .t.bar{color:var(--l)}#p-control .t.bar::after{content:"";position:absolute;left:14%;right:14%;bottom:7px;height:4px;border-radius:9px;background:var(--c)}
+#p-control .t.eng{background:color-mix(in srgb,var(--c) 34%,#202027);color:#fff}#p-control .t.eng::after{left:8px;right:8px}#p-control .t.you{background:var(--c);color:var(--i)}#p-control .t.you::after{display:none}
+#p-control .again{background:#26262E;color:#6B6B76;flex-direction:row;justify-content:flex-start;gap:0}#p-control .again .w{flex:0 0 100px;margin-left:2px}#p-control .again small{display:block;font-size:12px;font-weight:600;letter-spacing:0;opacity:.85}
+#p-control .rec{position:relative;display:block;flex:1;height:62%;margin-right:10px;background:#0C0C10;border-radius:6px;overflow:hidden}#p-control .rec i{position:absolute;height:22%;width:8px;border-radius:2px;background:#D6D6DC}#p-control .rec s{position:absolute;top:0;bottom:0;width:1px;background:#2A2A32}#p-control .rec u{position:absolute;top:0;bottom:0;width:3px;background:#fff}
+#p-control .again.high{flex-direction:column;justify-content:center;gap:7px}#p-control .again.high .w{flex:none;margin:0}#p-control .again.high .rec{flex:none;width:calc(100% - 16px);height:34%;margin:0}#p-control .again.high .rec i{width:6px}
+#p-control .again.can{background:#3D3D47;color:#fff}#p-control .again.on{background:var(--gold);color:#1A1205}#p-control .again.on .rec i{background:var(--gold)}
+#p-control .t.bo,#p-control .t.dk{background:#0C0C10;color:#fff;font-weight:800;letter-spacing:.02em}#p-control .t.bo.on{background:var(--gold);color:#1A1205}
+#p-control .t.dk .cnt{display:none;font-size:24px}#p-control .t.dk.on{background:#F2F2F5;color:#0B0B0E}#p-control .t.dk.on .two{display:none}#p-control .t.dk.on .cnt{display:block}
+#p-control .t.pgk{background:#3D3D47;color:#fff;font-weight:800;gap:7px}#p-control .pgk b{display:flex;gap:5px}#p-control .pgk i{width:9px;height:9px;border-radius:50%;background:#6A6A76}#p-control .pgk i.on{background:#fff}
+#p-control .wind .cnt{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-wrap:wrap;align-content:center;gap:0 .2em;font-size:40px;line-height:1;letter-spacing:-.02em}#p-control .wind .cnt small{font-size:12px;letter-spacing:0}
+#p-control .wind.on{background:#08080A}#p-control .wind.on .two{visibility:hidden}#p-control .wind.on .cnt{display:flex}#p-control .wind.on .fl2{opacity:1;background:color-mix(in srgb,var(--hc) 58%,#08080A)}
+#p-control .st{letter-spacing:.01em}#p-control .st svg{stroke-width:1.6}#p-control .st.on{background:var(--gold);color:#1A1205}
+#p-control .lift{background:#07070A;justify-content:flex-end;gap:12px;padding-bottom:14px}#p-control .lift svg{color:#6B6B76}#p-control .lift.on svg{color:#fff}#p-control .lift .fl{position:absolute;left:0;right:0;bottom:0;height:0;background:color-mix(in srgb,var(--hc) 62%,#08080A)}#p-control .lift.on .fl{border-top:6px solid #fff}
+#p-control .ink,#p-control .inka{background:#26262E;color:var(--c)}#p-control .ink.eng{background:color-mix(in srgb,var(--c) 34%,#26262E)}#p-control .ink.you{background:var(--c);color:var(--i)}#p-control .ink.dn svg{opacity:.25}
+#p-control .inka{background:#18261C;color:#7FD894;font-size:11px;letter-spacing:.02em;gap:1px;line-height:1.05}#p-control .inka svg{width:15px;height:15px;stroke-width:2.6;display:none}#p-control .inka.hand{background:var(--gold);color:#1A1205}#p-control .inka.hand svg{display:block}
+#p-control .inkd{position:absolute;z-index:7;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;pointer-events:none}#p-control .inkd.ov{width:74px;height:74px;margin:-37px 0 0 -37px;outline:4px solid #fff}
+/* WAIT FOR */
+#p-control .phw{position:absolute;display:grid;gap:6px;grid-template-rows:auto 1.7fr 1fr 1fr 1fr;background:#17171C;z-index:3}#p-control .wm{background:#3A3222;color:#F6D98A;border-radius:10px;min-height:52px;display:flex;align-items:center;justify-content:center;gap:.5em;font-weight:800;font-size:15px;letter-spacing:.02em}#p-control .wm b{background:var(--gold);color:#1A1205;border-radius:6px;padding:0 .45em}
+#p-control .cells{display:grid;gap:6px;grid-template-columns:repeat(4,minmax(0,1fr));min-height:0}#p-control .g3{grid-template-columns:repeat(3,minmax(0,1fr))}#p-control .gw{grid-template-columns:1fr 1fr 1.6fr}#p-control.wide .phw .t{font-size:16px}
+/* lit under the finger = it was sent; a pad gets a white edge */
+#p-control .dn{filter:brightness(1.3)}#p-control .pd.dn{filter:none}#p-control .pd.dn::after{content:"";position:absolute;inset:0;border:4px solid #fff;border-radius:var(--r)}#p-control .st.on.dn,#p-control .t.dk.dn{filter:none}#p-control .t.bo.dn:not(.on){background:#3D3D47;filter:none}#p-control .turn.dn{filter:brightness(1.4)}
+/* no music, or the show is off: nothing here can be played but BLACKOUT, the page and the room's turn */
+#p-control.idle .phb>*:not(.bo):not(.pgk):not(.phw){opacity:.38}
+/* the phone hears nothing from the light PC: over the controls, so that he does not play on a dead phone */
+#p-control .cgone{position:absolute;left:0;right:0;top:0;bottom:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 20px;text-align:center;background:rgba(42,20,22,.93);color:#FFB4B4;font-weight:800;font-size:26px;letter-spacing:.06em}#p-control.gone .cgone{display:flex}#p-control .cgone small{font-weight:600;font-size:15px;line-height:1.4;letter-spacing:0;color:#E0B0B0;max-width:300px}
+#p-control video{position:absolute;right:0;top:0;width:2px;height:2px;pointer-events:none}
 </style>
 </head>
 <body>
@@ -293,6 +364,32 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
           <button class="b fcol" id="flashc">FLASH COLOUR<span class="sub" id="flashcsub">hold</span><span class="fbar" id="flashcbar"></span></button>
         </div>
       </div>
+    </div>
+
+    <div class="page" id="p-control"><!-- TRACK_APP_CONTROL_PHONE_R713 -->
+      <div class="phs"><span class="cpill" id="cPill">—</span><span class="cnx" id="cNx"></span><div class="cstrip" id="cStrip"></div><span class="cdots" id="cDots"><i></i><i></i><i></i><i></i></span><button class="turn" id="cTurn" aria-label="Turn the room"><svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 7.5 12 3l4.5 4.5M5 21a7 3 0 0 1 14 0"/></svg></button></div>
+      <div class="phb" id="cKeys"><!-- every key lies where Ctl's measures put it: data-id = its name there, data-p = the pages it is on -->
+        <div class="sf2" id="cs"><canvas></canvas><canvas></canvas></div>
+        <button class="k pd" data-id="BARS" data-p="1" data-k="bars"><i class="fl2"></i><svg viewBox="0 0 24 24"><path d="M3 18h18v4H3zM5 15 2 4M10 15 8 2M15 15l1-13M20 15l3-11"/></svg><span>BARS</span></button><button class="k pd" data-id="STROBES" data-p="1" data-k="strobes"><i class="fl2"></i><svg viewBox="0 0 24 24"><path d="M3 2h18v20H3z"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/></svg><span>STROBES</span></button><button class="k pd" data-id="HEADS" data-p="1" data-k="heads"><i class="fl2"></i><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="6.5"/><path d="M4 9v10h16V9M3 22h18"/></svg><span>HEADS</span></button><button class="k pd" data-id="LASER" data-p="1" data-k="laser"><i class="fl2"></i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 9C5-1 18-1 15 9M15 12c10-7 10 6 0 3M12 15c7 10-6 10-3 0M9 12C-1 19-1 6 9 9"/></svg><span>LASER</span></button>
+        <button class="k pd pl" data-id="BACK" data-p="2" data-k="back"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>BACK</span></button><button class="k pd pl" data-id="LEFT" data-p="2" data-k="left"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>LEFT</span></button><button class="k pd pl" data-id="RIGHT" data-p="2" data-k="right"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>RIGHT</span></button><button class="k pd pl" data-id="DJ" data-p="2" data-k="dj"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>DJ</span></button>
+        <button class="k st" data-id="CROWD" data-p="2" data-s="crowd"><svg viewBox="0 0 24 24"><path d="M12 1.500v3M6 2.500l1 2.700M18 2.500l-1 2.700"/><circle cx="12" cy="11" r="2.6"/><circle cx="4.8" cy="13.5" r="2"/><circle cx="19.2" cy="13.5" r="2"/><path d="M7 22v-2.500a5 5 0 0 1 10 0V22M1.500 22v-1.700a3.300 3.300 0 0 1 4-3.200M22.500 22v-1.700a3.300 3.300 0 0 0-4-3.200"/></svg><span>CROWD</span></button><button class="k st" data-id="ROOF" data-p="2" data-s="roof"><svg viewBox="0 0 24 24"><path d="M1.500 4h21M1.500 7.500h21M1.500 11h21"/><circle cx="7" cy="17" r="1.7"/><circle cx="17" cy="17" r="1.7"/><circle cx="12" cy="16" r="1.7"/><path d="M4 22.500a3 3 0 0 1 6 0M14 22.500a3 3 0 0 1 6 0"/></svg><span>ROOF</span></button><button class="k st" data-id="FLIP" data-p="2" data-s="flip"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 2.500a9.500 9.500 0 0 1 0 19z" fill="currentColor"/></svg><span>FLIP</span></button>
+        <button class="k again" id="cAgain" data-id="AGAIN" data-p="1"><span class="w">AGAIN</span><span class="rec"></span></button>
+        <button class="k t" id="cBall" data-id="BALL" data-p="1"><svg viewBox="0 0 24 24"><path d="M12 1.5V5M3.5 14h17M5 9.5h14M5 18.5h14M12 5.5c-5 5-5 12 0 17M12 5.500c5 5 5 12 0 17"/><circle cx="12" cy="14" r="8.5"/></svg><span>BALL</span></button>
+        <button class="k t" id="cWait" data-id="WAIT FOR" data-p="1"><span></span></button>
+        <button class="k big wind" id="cWind" data-id="WIND UP" data-p="1"><i class="fl2"></i><span class="two">WIND UP</span><span class="cnt"></span></button>
+        <div class="k lift" id="cLift" data-id="LIFT" data-p="2"><i class="fl"></i><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg><span>LIFT</span></div>
+        <button class="k t bo" id="cBlack" data-id="BLACKOUT" data-p="12"><span>BLACKOUT</span></button>
+        <button class="k t dk" id="cDark" data-id="DARK" data-p="12"><span class="two">DARK TO THE&nbsp;1</span><span class="cnt"></span></button>
+        <button class="k t pgk" id="cPage" data-id="PAGE" data-p="12"><span>LAMPS</span><b><i></i><i></i></b></button>
+        <div class="phw hid" id="cw">
+          <div class="wm" id="cWm"></div>
+          <div class="cells ccols" id="cCols"></div>
+          <div class="cells g3"><button class="t" data-pos="start">START<br>POSITION</button><button class="t" data-pos="column">CENTER<br>COLUMN</button><button class="t" data-pos="down">STRAIGHT<br>DOWN</button></div>
+          <div class="cells"><button class="t" data-spd="-2">¼×</button><button class="t" data-spd="-1">½×</button><button class="t" data-spd="0">1×</button><button class="t" data-spd="1">2×</button></div>
+          <div class="cells gw"><button class="t" id="cWcl">CLEAR</button><button class="t" id="cWpads">PADS</button><button class="t" id="cWno">ON THE 1</button></div>
+        </div>
+      </div>
+      <div class="cgone" id="cGone"><span>NO CONNECTION</span><small id="cGoneS"></small></div>
     </div>
 
     <div class="page" id="p-look">
@@ -351,6 +448,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 
   <div class="tabs">
     <button data-p="live" class="on">PLAY<span class="dot" id="playDot" style="display:none"></span></button>
+    <button data-p="control" id="ctlTab" style="display:none">CONTROL</button><!-- TRACK_APP_CONTROL_PHONE_R713 -->
     <button data-p="look">LOOK</button>
     <button data-p="rig">RIG<span class="dot" style="display:none"></span></button>
     <button data-p="room" id="roomTab" style="display:none">ROOM</button>
@@ -392,6 +490,7 @@ function onLine(data) {
     return;
   }
   if (typeof data === 'string' && data.indexOf('TRACKROOM') === 0) { Room.line(data); return; }   // TRACK_APP_ROOMLIGHT_R710
+  if (typeof data === 'string' && data.indexOf('TRACKC|') === 0) { Ctl.answer(data); return; }   // TRACK_APP_CONTROL_PHONE_R713
   if (typeof data !== 'string' || data.indexOf('TRACKSTATE|') !== 0) return;
   lastState = Date.now();
   offline(false);
@@ -420,7 +519,7 @@ function newPage() {
   if (!b) return;
   if (!pageBuild) { pageBuild = b; return; }
   // (a slider under a finger: Infinity in busy from the touch to the lift; the haze held over its limit)
-  if (b === pageBuild || document.querySelector('.dn') || Object.keys(holding).some(k => holding[k]) || Object.keys(pads).length
+  if (b === pageBuild || Ctl.busy() || document.querySelector('.dn') || Object.keys(holding).some(k => holding[k]) || Object.keys(pads).length
       || Object.keys(busy).some(k => busy[k] === Infinity) || Object.keys(restHeld).length) return;
   pageBuild = b; location.reload();
 }
@@ -474,11 +573,13 @@ setInterval(() => {
 const tabTop = {}; let tabNow = 'live';
 function tab(p) {
   const pages = document.querySelector('.pages');
-  if (p !== tabNow) { pageThrow(null, 0); tabTop[tabNow] = pages.scrollTop; }
+  if (p !== tabNow) { pageThrow(null, 0); tabTop[tabNow] = pages.scrollTop; if (tabNow === 'control') Ctl.shut(); }   // TRACK_APP_CONTROL_PHONE_R713: every finger lets go
+  $('app').classList.toggle('ctl', p === 'control');
   document.querySelectorAll('.page').forEach(e => e.classList.toggle('on', e.id === 'p-' + p));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   if (p !== tabNow) { tabNow = p; pages.scrollTop = tabTop[p] || 0; }
   if (p === 'room') Room.shown();        // TRACK_APP_ROOMLIGHT_R710: the light is asked for only while this page is up
+  if (p === 'control') { Ctl.open(); Room.start(); }   // TRACK_APP_CONTROL_PHONE_R713
   if (p === 'cache') { send('cache'); send('cacheGet'); drawCache(); }        // TRACK_APP_CACHE_PHONE_R572: fresh from the reader
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.p));
@@ -791,7 +892,7 @@ const Room = (() => {
   const seen = v => v <= 0 ? 0 : Math.pow(Math.min(v, 1), .6);            // trackRoomSeen
   const GLOW = {l: 24, b: 40, w: 60, s: 55, e: 55};                        // trackRoomGlow, and what a frame takes to come
   const DOTS = []; { let z = 7; const rnd = () => (z = (z * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 210; i++) DOTS.push([rnd() * TAU, .06 + Math.pow(rnd(), .7) * .98, .6 + rnd() * .8]); }
-  const open = () => tabNow === 'room' && !document.hidden;
+  const open = () => (tabNow === 'room' || tabNow === 'control' && Ctl.looks()) && !document.hidden;   // TRACK_APP_CONTROL_PHONE_R713: CONTROL's surface is the room
 
   function setMap(m) {
     map = m;
@@ -829,6 +930,9 @@ const Room = (() => {
   const lw = l => (l.k === 's' ? (l.up ? 20 : 46) : l.k === 'b' ? 13 : l.k === 'w' || l.k === 'l' ? 26 : l.k === 'e' ? 14 : 12) * H / 900;
   const lh = l => l.k === 's' ? (l.up ? 46 : 20) * H / 900 : l.k === 'b' ? .085 * H : lw(l);
   const PX = x => x * W, PY = y => (1 - y) * H;
+  // TRACK_APP_CONTROL_PHONE_R713: the same drawing on CONTROL's surface: o.turn = half round, o.quiet = a finger is on it (the lamps
+  // step back), o.plain = no light at all. No words and no DMX addresses there
+  function drawOn(ctx, w, h, o) { const w0 = W, h0 = H; W = w; H = h; try { return draw(ctx, o); } finally { W = w0; H = h0; } }
   function label(l, w, h) {                                               // beside the lamp: right, left, under, over - where nothing is in the way
     const X = PX(l.x), Y = PY(l.y), a = lw(l) / 2 + 3, b = lh(l) / 2 + 1, B = map.ball, r = 12 * H / 900;
     for (const s of l.x > .8 ? [1, 2, 3, 0] : [0, 1, 2, 3]) {
@@ -839,12 +943,13 @@ const Room = (() => {
     }
     return [l.x > .8 ? X - a - w : X + a, Y - h / 2];
   }
-  function draw() {
-    const cv = $('roomc'), c = cv.getContext('2d'), D = devicePixelRatio || 1, k = H / 900; if (!W || !map) return;
-    c.setTransform(D, 0, 0, D, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  function draw(ctx, o) {
+    const cv = $('roomc'), c = ctx || cv.getContext('2d'), D = devicePixelRatio || 1, k = H / 900; if (!W || !map) return;
+    if (!o) c.setTransform(D, 0, 0, D, 0, 0); else { c.save(); if (o.turn) c.transform(-1, 0, 0, -1, W, H); }
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     const box = (b, f) => { c.fillStyle = f; c.fillRect(PX(b[0]), PY(b[3]), (b[1] - b[0]) * W, (b[3] - b[2]) * H); };
     const eyeY = (l, e) => PY(l.y + (3.5 - e) / 8 * .085), round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
-    const V = L.map(l => seen(l.v));
+    const V = L.map(l => o && o.plain ? 0 : seen(l.v));
     c.fillStyle = '#0d0e12'; c.fillRect(0, 0, W, H); if (map.shelf) box(map.shelf, '#1b1d23'); map.pil.forEach(b => box(b, '#050507'));
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip(); c.globalCompositeOperation = 'lighter';
     /* the moving heads: a beam to where they look, and the pool of light there */
@@ -866,11 +971,11 @@ const Room = (() => {
       for (let e = 0; e < 9; e++) { const a = m + (e - 4) / 4 * sp + .12 * Math.sin(phase * Math.PI / 4 + q); c.beginPath(); c.moveTo(PX(l.x), PY(l.y)); c.lineTo(PX(l.x) + Math.cos(a) * H * 1.3, PY(l.y) - Math.sin(a) * H * 1.3); c.stroke(); } });
     L.forEach((l, i) => { if (l.k !== 'e' || V[i] < .012) return; c.fillStyle = l.c; c.globalAlpha = V[i] * .6; c.beginPath(); c.arc(PX(l.x), PY(l.y) - 10 * k, 30 * k, 0, TAU); c.fill(); });
     /* the ball's dots, over floor and walls */
-    const B = map.ball && map.ball[0] >= 0 ? map.ball : null, [on, hue] = shine(), dots = B ? seen(on) : 0;
+    const B = map.ball && map.ball[0] >= 0 ? map.ball : null, [on, hue] = shine(), dots = B && !(o && o.plain) ? seen(on) : 0;
     if (dots > .012) DOTS.forEach((d, i) => { const a = d[0] + phase * Math.PI / 20, x = PX(B[0] + Math.cos(a) * d[1] / map.asp * .8), y = PY(B[1] + Math.sin(a) * d[1]); if (x < -9 || x > W + 9 || y < -9 || y > H + 9) return; c.globalAlpha = dots * .85; c.fillStyle = i % 3 ? hue : '#ffffff'; c.beginPath(); c.ellipse(x, y, 6.5 * k * d[2], 4.6 * k * d[2], -a, 0, TAU); c.fill(); });
     c.restore();
     /* the lamps themselves, on top */
-    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = o && o.quiet ? .3 : 1; c.globalCompositeOperation = 'source-over';
     L.forEach((l, i) => { const v = V[i], x = PX(l.x), y = PY(l.y); c.fillStyle = body(v, l.c);
       if (l.k === 's') { const w = (l.up ? 20 : 46) * k, h = (l.up ? 46 : 20) * k; round(x - w / 2, y - h / 2, w, h, 4 * k); }
       else if (l.k === 'w' || l.k === 'e') { c.beginPath(); c.arc(x, y, (l.k === 'w' ? 13 : 7) * k, 0, TAU); c.fill(); }
@@ -878,6 +983,8 @@ const Room = (() => {
       else if (l.k === 'l') { const r = 12.73 * k, X = cl(x, 9 * k, W - 9 * k), Y = cl(y, 9 * k, H - 9 * k); c.beginPath(); c.moveTo(X, Y - r); c.lineTo(X + r, Y); c.lineTo(X, Y + r); c.lineTo(X - r, Y); c.closePath(); c.fill(); }
       else { c.fillStyle = '#2a2c35'; round(x - 6 * k, y - 6 * k, 12 * k, 12 * k, 3 * k); } });
     if (B) { c.lineWidth = 2; c.beginPath(); c.arc(PX(B[0]), PY(B[1]), 10 * k, 0, TAU); if (dots > .012) { c.fillStyle = mix([0x7A, 0x7A, 0x86], WHITE, Math.min(1, dots * 2)); c.fill(); } c.strokeStyle = dots > .012 ? '#ffffff' : '#7a7a86'; c.stroke(); }
+    c.globalAlpha = 1;
+    if (o) { c.restore(); return map.dj; }                                  // the booth and the words are CONTROL's own: it may lie, and they stand upright
     /* the booth, the words, each lamp's DMX address */
     { const d = map.dj, x = PX(d[0]), w = (d[1] - d[0]) * W, q = .030 * H; c.fillStyle = '#3a2f16'; round(x, H - q, w, q + 20, q * .6); c.fillStyle = '#e3b44f'; c.font = '800 ' + Math.max(11, 15 * k) + 'px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('DJ', x + w / 2, H - q * .48); }
     c.fillStyle = '#5c606e'; c.font = '800 ' + Math.max(10, 14 * k) + 'px system-ui'; c.fillText('BACK WALL', W / 2, Math.max(12, 22 * k));
@@ -901,6 +1008,7 @@ const Room = (() => {
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > .0006) { l.ax += dx * q; l.ay += dy * q; l.z += dz * q; if (l.v > 0) other = true; }
     }
     if (shine()[0] > .012) other = true;
+    if (tabNow === 'control') { if (other || dirty) { dirty = false; Ctl.room(drawOn); } return; }   // TRACK_APP_CONTROL_PHONE_R713
     if (++tick % 30 === 0) size();
     if (other || dirty) { dirty = false; draw(); }
     if (t - listAt > 95) { listAt = t; list(); }
@@ -928,9 +1036,572 @@ const Room = (() => {
     if (data.indexOf('TRACKROOMMAP|') === 0) { waits = false; try { setMap(JSON.parse(data.slice(13))); } catch (e) {} }
     else frame(data.split('|'));
   }
-  return {wire, shown, line, lost: () => { waits = false; }, get lamps() { return L; }, get size() { return [W, H]; }};
+  return {wire, shown, line, start, again: () => { dirty = true; start(); }, get asp() { return map ? map.asp : 0; }, lost: () => { waits = false; }, get lamps() { return L; }, get size() { return [W, H]; }};
 })();
 Room.wire();
+const SILENCE = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAA8zbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAdTAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAA0h0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAdTAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAABAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAHUwAAAAAAABAAAAAALAbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAHgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAACa21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAitzdGJsAAAAt3N0c2QAAAAAAAAAAQAAAKdhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAQABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALWF2Y0MBQsAe/+EAFmdCwB7aEJsBEAAAAwAQAAADACDxYuoBAARozjyAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAAAP8AAAD/AAAAGHN0dHMAAAAAAAAAAQAAAB4AAEAAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAA0c3RzYwAAAAAAAAADAAAAAQAAAAEAAAABAAAAEgAAAAMAAAABAAAAEwAAAAEAAAABAAAAjHN0c3oAAAAAAAAAAAAAAB4AAAKbAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAACAc3RjbwAAAAAAAAAcAAAP8AAAEssAABMRAAATWwAAE6EAABPrAAAUNQAAFHsAABTFAAAVDwAAFVUAABWfAAAV5QAAFi8AABZ5AAAW0AAAFxoAABeYAAAXxgAAGBAAABhWAAAYoAAAGOYAABkwAAAZegAAGcAAABoKAAAaVAAACxV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAACAAAAAAAAdTAAAAAAAAAAAAAAAAEBAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAHUwAAAEAAABAAAAAAqNbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAA+gAAHVwBVxAAAAAAALWhkbHIAAAAAAAAAAHNvdW4AAAAAAAAAAAAAAABTb3VuZEhhbmRsZXIAAAAKOG1pbmYAAAAQc21oZAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAJ/HN0YmwAAAB+c3RzZAAAAAAAAAABAAAAbm1wNGEAAAAAAAAAAQAAAAAAAAAAAAEAEAAAAAA+gAAAAAAANmVzZHMAAAAAA4CAgCUAAgAEgICAF0AVAAAAAAAfQAAAAf0FgICABRQIVuUABoCAgAECAAAAFGJ0cnQAAAAAAAAfQAAAAf0AAAAgc3R0cwAAAAAAAAACAAAB1QAABAAAAAABAAADAAAAATBzdHNjAAAAAAAAABgAAAABAAAAHwAAAAEAAAACAAAAEAAAAAEAAAADAAAADwAAAAEAAAAEAAAAEAAAAAEAAAAFAAAADwAAAAEAAAAGAAAAEAAAAAEAAAAIAAAADwAAAAEAAAAJAAAAEAAAAAEAAAALAAAADwAAAAEAAAAMAAAAEAAAAAEAAAANAAAADwAAAAEAAAAOAAAAEAAAAAEAAAAQAAAADwAAAAEAAAARAAAAEAAAAAEAAAASAAAAHQAAAAEAAAATAAAABAAAAAEAAAAUAAAAEAAAAAEAAAAVAAAADwAAAAEAAAAWAAAAEAAAAAEAAAAXAAAADwAAAAEAAAAYAAAAEAAAAAEAAAAaAAAADwAAAAEAAAAbAAAAEAAAAAEAAAAdAAAADwAAAAEAAAdsc3RzegAAAAAAAAAAAAAB1gAAABUAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAVAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAhHN0Y28AAAAAAAAAHQAAD2MAABKLAAAS1QAAExsAABNlAAATqwAAE/UAABQ/AAAUhQAAFM8AABUZAAAVXwAAFakAABXvAAAWOQAAFoMAABbaAAAXJAAAF7YAABfQAAAYGgAAGGAAABiqAAAY8AAAGToAABmEAAAZygAAGhQAABpeAAAAGnNncGQBAAAAcm9sbAAAAAIAAAAB//8AAAAcc2JncAAAAAByb2xsAAAAAQAAAdYAAAABAAAAYnVkdGEAAABabWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAtaWxzdAAAACWpdG9vAAAAHWRhdGEAAAABAAAAAExhdmY2MC4xNi4xMDAAAAAIZnJlZQAACz9tZGF03gIATGF2YzYwLjMxLjEwMgACMEAOARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAACeQYF//913EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDEgbWU9aGV4IHN1Ym1lPTIgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MCBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTAgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9MCB0aHJlYWRzPTIgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIHN0aXRjaGFibGU9MSBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTMwIGtleWludF9taW49MSBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTEwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAABpliIQGv///D0UAAVefJycnXXXXXXXXXXXXgAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZogGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGaQBrwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZpgGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGagBrwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZqgGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmsAa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZrgGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmwAa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGbIBrwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBm0Aa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGbYBrwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBm4Aa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGboBrwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZvAGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAH3gIATGF2YzYwLjMxLjEwMgACMEAOARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZvgGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmgAa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmiAa8IwAAAAGQZpAGvCMAAAABkGaYBrwjAEYIAcBGCAHARggBwEYIAcAAAAGQZqAGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmqAa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZrAGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmuAa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZsAGvCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBmyAa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGbQBrwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAZBm2Aa8IwBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAABkGbgBnwjAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAGQZugGPCMARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH';   // TRACK_APP_CONTROL_PHONE_R713: 30 s of black and silence (the screen stays on)
+/* TRACK_APP_CONTROL_PHONE_R713: CONTROL on the phone. The same two pages as on the desk, with the room itself as the surface.
+   What Wi-Fi does to a hand that plays, and what is done about it (trackphone.cpp is the other end):
+   - everything is sent as the finger lands, never at the lift; each line says when the finger did it, on the app's own clock, so that
+     the app can throw away a hit that is too old and AGAIN can write it down where he played it
+   - it says what it wants (on, off), never "the other one"; every finger that holds has a number, and a line about an older one does nothing
+   - "still held" ten times a second; 600 ms without a word from either side and what was held has let go, on both sides. A finger that is
+     still on the glass then is dead until it lifts: it never starts again by itself
+   - the surface sends 30 places a second at most (a tablet 60), only the newest one, and none while four lines (seven) are still unanswered:
+     no queue of old ones */
+const Ctl = (() => {
+  /* ================= EVERY MEASURE OF THE LAYOUT stands here and nowhere else (r27/src/layout.js, Tobias 12-25 19:3x: the room as big as the glass allows,
+     in the same place on every page). Each gives the room and every key as {id, x, y, w, h} in px of the whole page. k = what sort of key, side = the wall
+     a place is, vert = its word stands up, row = icon beside the word. Page 3 (R714) is in them already ================= */
+  const MEASURES = (() => {
+    const R=Math.round
+    /* the phone. hd = the line on top, tb = the tabs. PHONE's own: `low` can be asked for (fit() takes the one with the bigger room), its column is never under 89 (LIFT and the colours, 42 each), and on 320 px the places are narrower */
+    function phone(pg,W,H,low=H<700){
+      const hd=low?52:66,tb=low?44:54,p=low?6:8,g=low?5:6,x=p,y=hd+p,w=W-2*p,h=H-hd-tb-2*p,K=[]
+      const add=(id,x,y,w,h,o={})=>K.push(Object.assign({id,x:R(x),y:R(y),w:R(x+w)-R(x),h:R(y+h)-R(y)},o)),line=(ids,x,y,w,h,gap,o={})=>{const n=ids.length,q=(w-(n-1)*gap)/n;ids.forEach((id,i)=>add(id,x+i*(q+gap),y,q,h,typeof o==='function'?o(id):o))}
+      const INK=['blue','cyan','green','magenta','orange','red','white','AUTO'],ink=id=>({k:id==='AUTO'?'auto':'ink'}),PAD={k:'pad'},bh=low?42:52
+      /* wide enough: the strip is 48 and the width stops the room. Short: two rows of 40 and the bottom row stay under it, the height stops it, and the width left over is a column */
+      let rw=w-(low?89:48)-g,rh=R(rw*1.6);const under=2*40+g+bh+2*g;if(rh+(low?under:190+g)>h){rh=h-(low?2*40+g+bh+g+g:190+g);rw=R(rh*.625)}
+      const room={x,y,w:rw,h:rh,lying:0},sx=x+rw+g,sw=x+w-sx,uy=y+rh+g,uh=y+h-uy-bh-g,by=y+h-bh
+      if(pg===1){line(['BARS','STROBES','HEADS','LASER'],x,uy,w,low?uh:uh-48-g,g,PAD)
+        if(low){const q=rh-3*g,a=[.20,.16,.24,.40];let yy=y;['WAIT FOR','BALL','AGAIN','WIND UP'].forEach((id,i)=>{add(id,sx,yy,sw,q*a[i],{k:id==='WIND UP'?'pad':id==='AGAIN'?'againt':'tile'});yy+=q*a[i]+g})}
+        else{add('AGAIN',x,by-g-48,w,48,{k:'again'});const q=rh-2*g;add('WAIT FOR',sx,y,sw,q*.29,{k:'tile',vert:1});add('BALL',sx,y+q*.29+g,sw,q*.16,{k:'tile'});add('WIND UP',sx,y+q*.45+2*g,sw,q*.55,{k:'pad',vert:1})}}
+      if(pg===2){const bw=(uh-g)/2,ih=low?0:uh-86-g,cy=low?uy:uy+ih+g,ch=low?uh:86
+        if(low){const lw=R((sw-g)/2+.5);add('LIFT',sx+sw-lw,y,lw,rh,{k:'lift'});const iw=sw-lw-g,q=(rh-7*g)/8;INK.forEach((id,i)=>add(id,sx,y+i*(q+g),iw,q,ink(id)))}
+        else{add('LIFT',sx,y,sw,rh,{k:'lift'});line(INK,x,uy,w,ih,3,ink)}
+        const s=W<340?44:low?47:50,a=W<340?44:low?54:56,L=['CROWD','ROOF','FLIP'];L.forEach((id,i)=>add(id,x+w-(3-i)*s-(2-i)*g,cy,s,ch,{k:'pad',small:1}));const cw=w-3*(s+g),m=cw-2*(a+g),q=(ch-g)/2
+        add('LEFT',x,cy,a,ch,{k:'place',side:'left'});add('BACK',x+a+g,cy,m,q,{k:'place',side:'top',row:1});add('DJ',x+a+g,cy+q+g,m,q,{k:'place',side:'bottom',row:1});add('RIGHT',x+a+m+2*g,cy,a,ch,{k:'place',side:'right'})}
+      if(pg===3){add('NEXT LOOK',sx,y,sw,rh,{k:'next'});const q=(uh-g)/2;line(['ROULETTE','FIRE','BOUNCE','SWING'],x,uy,w,q,g,PAD);line(['SPIN','HARP','LASER'],x,uy+q+g,w,q,g,id=>({k:'pad',on:id==='LASER'}))}
+      const u=(w-2*g)/3.4;add('BLACKOUT',x,by,u,bh,{k:'dark',one:1});add('DARK',x+u+g,by,1.26*u,bh,{k:'dark',one:1});add('PAGE',x+2.26*u+2*g,by,1.14*u,bh,{k:'page'})
+      return{room,keys:K,low,hd,tb,W,H}}
+    /* ==== THE iPAD: the phone's page on a tablet (the shorter side 600 px or more). ====
+       Two columns for the thumbs, 72 wide, from the line on top to the lower edge; the room between them; the tabs only between the columns, so that a thumb in the corner never changes tab.
+       Lying: the room lies, a row of keys under it. Standing: the room stands, and that row's keys go up into the columns. Slots from below, the same in both: BLACKOUT, DARK, then the four that are played. */
+    function pad(pg,W,H,turn='L',up=0){
+      const ly=W>H,big=Math.min(W,H)>=1000,p=8,hd=big?64:ly?52:56,tb=big?56:48,row=ly?(big?72:60):0,C=72,K=[],inner=W-2*(C+2*p),free=H-hd-tb-2*p-(ly?row+2*p:p)
+      let w=inner,h=R(ly?w/1.6:w*1.6);if(h>free){h=free;w=R(ly?h*1.6:h/1.6)}
+      const c=Math.floor((W-w-4*p)/2),room={x:R((W-w)/2),y:hd+p,w,h,lying:ly?1:0,turn},lx=p,rx=W-p-c,y0=hd+p,y1=H-p-up      /* up: the glass's lowest strip is the system's (its swipe): the corners keep out of it */
+      const add=(id,x,y,w,h,o={})=>K.push(Object.assign({id,x:R(x),y:R(y),w:R(x+w)-R(x),h:R(y+h)-R(y)},o)),line=(ids,x,y,w,h,gap,o={})=>{const n=ids.length,k=(w-(n-1)*gap)/n;ids.forEach((id,i)=>add(id,x+i*(k+gap),y,k,h,typeof o==='function'?o(id):o))}
+      const col=(ids,x,y,h,o={})=>ids.forEach((id,i)=>add(id,x,y+i*(h+p),c,h,typeof o==='function'?o(id):o)),INK=['blue','cyan','green','magenta','orange','red','white','AUTO'],ink=id=>({k:id==='AUTO'?'auto':'ink'}),PAD={k:'pad'}
+      /* the slots: k is a key's height, gg the wider gap between the groups (felt in the dark) */
+      const Hc=y1-y0,gg=ly?Math.min(20,Math.max(p,R((Hc-9*66-6*p)/2))):20,k=ly?Math.min(big?84:72,Math.floor((Hc-2*gg-6*p)/9)):72,k4=ly?k:88
+      const yB=y1-k,yD=yB-p-k,y4=yD-gg-4*k4-3*p,y3=y4-gg-3*k-2*p,yM=y1-k                                  /* BLACKOUT, DARK, the four, the three over them, PAGE */
+      add('BLACKOUT',lx,yB,c,k,{k:'dark'});add('DARK',lx,yD,c,k,{k:'dark'});add('PAGE',rx,yM,c,k,{k:'page',col:1})
+      const FOUR=[['BARS','STROBES','HEADS','LASER'],['LEFT','DJ','BACK','RIGHT'],['ROULETTE','FIRE','BOUNCE','SWING']][pg-1],SD=ly?(turn==='L'?{LEFT:'top',DJ:'left',BACK:'right',RIGHT:'bottom'}:{LEFT:'bottom',DJ:'right',BACK:'left',RIGHT:'top'}):(turn==='L'?{LEFT:'left',DJ:'bottom',BACK:'top',RIGHT:'right'}:{LEFT:'right',DJ:'top',BACK:'bottom',RIGHT:'left'})
+      const four=pg===2?(ly?(turn==='L'?FOUR:['RIGHT','BACK','DJ','LEFT']):(turn==='L'?['BACK','LEFT','RIGHT','DJ']:['DJ','RIGHT','LEFT','BACK'])):FOUR;col(four,lx,y4,k4,id=>pg===2?{k:'place',side:SD[id]}:PAD)
+      const rEnd=yM-gg,ry=room.y+h+p                                                                        /* what stands over PAGE ends here */
+      if(ly){const rw=w,rx0=room.x
+        if(pg===1){const s=R(rw*.17);add('AGAIN',rx0,ry,rw-2*(s+p),row,{k:'again'});add('BALL',rx0+rw-2*s-p,ry,s,row,{k:'tile',row:1});add('WAIT FOR',rx0+rw-s,ry,s,row,{k:'tile'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
+        if(pg===2){line(INK,rx0,ry,rw,row,p,ink);col(['CROWD','ROOF','FLIP'],lx,y3,k,PAD);add('LIFT',rx,y0,c,rEnd-y0,{k:'lift'})}
+        if(pg===3){add('NEXT LOOK',rx0,ry,rw,row,{k:'next',flat:1});const n=3;col(['SPIN','HARP','LASER'],rx,rEnd-n*k4-(n-1)*p,k4,id=>({k:'pad',on:id==='LASER'}))}}
+      else{const t=56
+        if(pg===1){col(['WAIT FOR','BALL'],lx,y3+k+p,k,{k:'tile'});add('AGAIN',rx,y3+k+p,c,2*k+p,{k:'againt'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
+        if(pg===2){col(['CROWD','ROOF','FLIP'],lx,y3,k,PAD);const q=Math.min(t,Math.floor((y3-gg-y0-3*p)/4));if(q>=44){col(INK.slice(0,4),lx,y0,q,ink);col(INK.slice(4),rx,y0,q,ink);add('LIFT',rx,y0+4*(q+p)-p+gg,c,rEnd-y0-4*(q+p)+p-gg,{k:'lift'})}else{const L=rEnd-y0,z=Math.min(t,52);col(INK,rx,y0,z,ink);add('LIFT',rx,y0+8*(z+p)-p+gg,c,L-8*(z+p)+p-gg,{k:'lift'})}}
+        if(pg===3){col(['SPIN','HARP','LASER'],lx,y3,k,id=>({k:'pad',on:id==='LASER'}));add('NEXT LOOK',rx,y0,c,rEnd-y0,{k:'next'})}}
+      return{room,keys:K,hd,tb,tabs:{x:room.x,y:H-tb,w,h:tb},W,H,ly,k,k4,c,gg}}
+    /* a phone on its side (he had no picture of it): the room lies between two columns, all the height that is free */
+    function flat(pg,W,H,turn='L'){
+      const hd=44,tb=44,p=6,y0=hd+p,h=H-hd-tb-2*p,w=Math.min(R(h*1.6),W-2*(150+2*p)),rh=R(w/1.6),c=Math.floor((W-w-4*p)/2),room={x:R((W-w)/2),y:y0+R((h-rh)/2),w,h:rh,lying:1,turn},lx=p,rx=W-p-c,K=[]
+      const add=(id,x,y,w,h,o={})=>K.push(Object.assign({id,x:R(x),y:R(y),w:R(x+w)-R(x),h:R(y+h)-R(y)},o)),line=(ids,x,y,w,h,o={})=>{const q=(w-(ids.length-1)*p)/ids.length;ids.forEach((id,i)=>add(id,x+i*(q+p),y,q,h,typeof o==='function'?o(id):o))},b=44,u=h-b-p,yb=y0+h-b
+      line(['BLACKOUT','DARK'],lx,yb,c,b,{k:'dark'});add('PAGE',rx,yb,c,b,{k:'page'})
+      if(pg===1){const q=(u-p)/2,s=(u-3*p)/4;line(['BARS','STROBES'],lx,y0,c,q,{k:'pad'});line(['HEADS','LASER'],lx,y0+q+p,c,q,{k:'pad'});add('AGAIN',rx,y0,c,s*1.1,{k:'again'});line(['BALL','WAIT FOR'],rx,y0+s*1.1+p,c,s,{k:'tile'});add('WIND UP',rx,y0+s*2.1+2*p,c,u-s*2.1-2*p,{k:'pad'})}
+      if(pg===2){const q=(u-3*p)/4,SD=turn==='L'?{LEFT:'top',DJ:'left',BACK:'right',RIGHT:'bottom'}:{LEFT:'bottom',DJ:'right',BACK:'left',RIGHT:'top'},P=id=>({k:'place',side:SD[id]}),T=turn==='L'?['LEFT','DJ','BACK','RIGHT']:['RIGHT','BACK','DJ','LEFT'],lw=44,cw=c-lw-p
+        ;[[T[0]],[T[1],T[2]],[T[3]]].forEach((l,i)=>line(l,lx,y0+i*(q+p),c,q,P));line(['CROWD','ROOF','FLIP'],lx,y0+3*(q+p),c,q,{k:'pad'});add('LIFT',rx+cw+p,y0,lw,u,{k:'lift'});[['blue','cyan'],['green','magenta'],['orange','red'],['white','AUTO']].forEach((l,i)=>line(l,rx,y0+i*(q+p),cw,q,id=>({k:id==='AUTO'?'auto':'ink'})))}
+      return{room,keys:K,low:true,hd,tb,W,H}}
+    return {phone, pad, flat};
+  })();
+  const COL = {blue: '#3060E0', cyan: '#30C0D0', green: '#30C050', magenta: '#D040C0', orange: '#E08030', red: '#E03030', white: '#E8E8E8', yellow: '#E0C83A', purple: '#8A4BE0', pink: '#E0609A', uv: '#6A3AD0'};
+  const col = k => COL[k] || (COLOUR[k] || ['#9AA0A6'])[0], hexOf = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mixc = (a, b, t) => { const x = hexOf(a), y = hexOf(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  const lum = c => { const x = hexOf(c); return (.299 * x[0] + .587 * x[1] + .114 * x[2]) / 255; };
+  const CL = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), FR = v => v - Math.floor(v), now = () => performance.now(), K = v => Math.round(CL(v) * 1000);
+  const GONE = 600, BIG = Math.min(screen.width, screen.height) >= 700, STALE = BIG ? 7 : 4, EVERY = BIG ? 16 : 33;     // a tablet's glass gives 60 to 120 places a second: 60 go out; a phone's: 30
+  const root = $('p-control'), $$ = s => [...root.querySelectorAll(s)];
+  const put = (e, t) => { if (e._h !== t) { e._h = t; e.innerHTML = t; } };
+  const on = () => tabNow === 'control' && !document.hidden;
+  const NAMES = ['LAMPS', 'PLACES'];                           // the pages (page 3 comes with R714)
+  let pg = 1, waitPage = false, lying = false, lay = null, turn = false; try { turn = localStorage.getItem('trackTurn') === '1'; pg = localStorage.getItem('trackCtlPage') === '2' ? 2 : 1; } catch (e) {}
+  const keepIt = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+  /* ---------------- the line to the app ---------------- */
+  const ID = (Math.random().toString(36).slice(2) + 'phonex').slice(0, 6);
+  let sock = null, no = 0, got = 0, heard = 0, ver = 0, J = {}, jAt = 0, off = null, rtt = 0, shown = 0, saidAt = 0, tickAt = 0;
+  let clk = {at: 0, bar: 0, ms: 0, next: '', left: 0}, mov = {at: 0, again: 0, wind: 0, lift: 0, fig: 0, x: -1, y: 0, down: false, page: 1, pool: .12};
+  const out = new Map(); let ways = [];
+  const stats = {sent: 0, lost: 0, slow: 0};
+  function fresh() { sock = ws; out.clear(); got = no; ways = []; off = null; ver = 0; seen = 0; }          // another connection, another run of the app: its clock is measured again
+  function line(what, t) {
+    if (mockOn || !ws || ws.readyState !== 1) return 0;
+    if (ws !== sock) fresh();
+    const p = now(), n = ++no; out.set(n, p); stats.sent++;
+    const when = t > 0 && t <= p && p - t < 1000 ? t : p;
+    ws.send('TRACK|c|' + ID + '|' + n + '|' + (off === null ? '-' : Math.round(when + off)) + '|' + ver + '|' + what);
+    return n;
+  }
+  const waiting = () => no - got;
+  const alive = () => heard > 0 && now() - heard < GONE && ws === sock && !!ws && ws.readyState === 1;
+  const ready = () => alive() && J.r === 1;
+  const app = () => now() + (off || 0);                       // the app's clock, now
+  /* TRACKC|<number>|<ms>|<version>|bar,beatMs,next,beats to it|again,wind,lift,figure,x,y,down,page,pool|events|{the state, when it is another than the page has} */
+  function answer(data) {
+    const p = data.split('|'), n = +p[1], ms = +p[2], t = now(), t0 = out.get(n);
+    if (n > no) return;
+    if (ws !== sock) return;
+    for (const k of out.keys()) if (k <= n) out.delete(k);
+    got = Math.max(got, n); heard = t;
+    if (t0 !== undefined) {
+      rtt = t - t0; ways.push([t, ms - (t0 + t) / 2, rtt]);
+      while (ways.length > 1 && t - ways[0][0] > 20000) ways.shift();
+      if (ways.length > 300) ways.shift();
+      let b = ways[0]; for (const w of ways) if (w[2] <= b[2]) b = w;
+      off = b[1];
+    }
+    const c = p[4].split(','), m = p[5].split(',');
+    clk = {at: ms, bar: +c[0] || 0, ms: +c[1] || 0, next: c[2] || '', left: +c[3] || 0};
+    mov = {at: ms, again: m[0] / 1000 || 0, wind: m[1] / 1000 || 0, lift: m[2] / 1000 || 0, fig: m[3] / 1000 || 0, x: m[4] === undefined || m[4] === '' ? -1 : m[4] / 1000, y: m[5] / 1000 || 0, down: m[6] === '1', page: +m[7] || 1, pool: m[8] / 1000 || .12};
+    if (p[6]) p[6].split(';').forEach(event);
+    const j = p.slice(7).join('|');
+    if (j) { try { J = JSON.parse(j); ver = +p[3]; jAt = ms; settle(); } catch (e) {} }
+    if (root.classList.contains('gone') && on()) gone(false);
+    if (moveWaits) flush();
+    dirty = true;
+  }
+  /* what the finger asked for is shown at once; the app's own word takes over when it comes, or after half a second */
+  const guesses = {};
+  const guess = (k, v) => { guesses[k] = [v, now() + 500]; dirty = true; };
+  const st = k => { const g = guesses[k]; return g && now() < g[1] ? g[0] : J[k] || 0; };
+  function settle() {
+    for (const k in guesses) if ((J[k] || 0) === guesses[k][0]) delete guesses[k];
+    if (waitPage && !(J.wa && J.wa[0]) && now() > waitAt + 700) waitPage = false;
+    if (J.fg) stroke = null;
+    if (drag && drag.done) { const s = spots().find(a => a[0] === drag.n); if (!s || Math.hypot(s[1] - drag.x, s[2] - drag.y) < .02) drag = null; }
+  }
+  /* h:<number>:<what>:<ms it glows>  w:<number>:x:y:x2:y2:ms:<1 from AGAIN>  p:<number>:colour:x:y:reach:ms ; all with when it began */
+  let glow = {}, wave = null, pours = [], fullAt = -9999, seen = 0;
+  function event(s) {
+    const a = s.split(':'), n = +a[1], at = +a[2]; if (n <= seen) return; seen = n;
+    if (a[0] === 'h') { const g = glow[a[3]]; if (!(g && g.own && at < g.at + 260)) glow[a[3]] = {at, ms: +a[4] || 300}; }
+    else if (a[0] === 'w') wave = {x: a[3] / 1000, y: a[4] / 1000, x2: a[5] / 1000, y2: a[6] / 1000, at, ms: +a[7] || 500};
+    else if (a[0] === 'p') { pours = pours.filter(q => !(q.own && q.c === a[3])); pours.push({c: a[3], x: a[4] / 1000, y: a[5] / 1000, r: a[6] / 1000, at, ms: +a[7] || 500}); if (pours.length > 6) pours.shift(); }
+    else if (a[0] === 'f') fullAt = now();
+  }
+  function say() {
+    const h = Object.keys(hold).map(k => k + ':' + hold[k]);
+    saidAt = now(); line('say|' + h.join(','));
+  }
+
+  /* ---------------- nobody there ---------------- */
+  function gone(v) {
+    if (v === root.classList.contains('gone')) return;
+    root.classList.toggle('gone', v);
+    if (v) { goneAt = now(); stats.lost++; drop(true); }
+  }
+  let goneAt = 0;
+  /* every finger lets go: hidden, another tab, no connection. `dead`: no answer comes, the other end lets go by itself; the word goes out all the same */
+  const live_ = new Set();
+  function drop(dead) {
+    [...live_].forEach(f => f(dead));
+    for (const k in hold) delete hold[k];
+    line('off');            // also when nobody answers: a way that only stood still brings what he pressed before it, and this right behind it
+    move = null; moveWaits = false; point = null; stroke = null; drag = null; mine = null; for (const k in guesses) delete guesses[k];
+    dirty = true;
+  }
+
+  /* ---------------- fingers ---------------- */
+  const hold = {};                                            // what is held -> the number of the line that said so
+  const TS = e => e && e.timeStamp > 0 && Math.abs(now() - e.timeStamp) < 1000 ? e.timeStamp : now();
+  /* one finger on one thing. down(e) may refuse (returns false); up(e, lifted on the glass or taken away, dead: nothing may be sent) */
+  function finger(el, o) {
+    let id = null;
+    const end = (e, good, dead) => { if (id === null || e && e.pointerId !== id) return; id = null; live_.delete(kill); el.classList.remove('dn'); o.up && o.up(e, good, dead); dirty = true; };
+    const kill = dead => end(null, false, dead);
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (id !== null || !(o.free || ready())) return;
+      if (o.down && o.down(e) === false) return;
+      id = e.pointerId; live_.add(kill); try { el.setPointerCapture(id); } catch (x) {}
+      if (!o.plain) el.classList.add('dn');
+      dirty = true;
+    });
+    el.addEventListener('pointermove', e => { if (e.pointerId === id && o.move) o.move(e); });
+    el.addEventListener('pointerup', e => end(e, true));
+    ['pointercancel', 'lostpointercapture'].forEach(t => el.addEventListener(t, e => { if (e.pointerId === id) end(e, false); }));
+  }
+  const inside = (el, e, m = 6) => { const r = el.getBoundingClientRect(); return !!e && e.clientX >= r.left - m && e.clientX <= r.right + m && e.clientY >= r.top - m && e.clientY <= r.bottom + m; };
+  const tapOn = (el, f, free) => finger(el, {free, up: (e, good) => { if (good && inside(el, e)) f(e); }});
+
+  /* the pads and the places: a hit at the touch, one a beat while it is held */
+  const key = el => el.dataset.k;                              // (which wall a place's key lies at: fit())
+  $$('.pd').forEach(el => { let k = '', q = 0;
+    finger(el, {down: e => { k = key(el); if (!can(k)) return false; q = line('pad|' + k + '|1', TS(e)); if (!q) return false; hold[k] = q; glow[k] = {at: app(), ms: 380, own: true}; },
+      up: (e, good, dead) => { if (hold[k] === q) delete hold[k]; if (!dead) line('pad|' + k + '|0|' + q); }}); });
+  const laserOff = () => !!(S && S.laser && S.laser.control === false);        // RIG's second key for the animation laser (R712)
+  const can = k => k === 'laser' && laserOff() ? false : (J.o || []).includes(k) || (J.po || []).includes(k);
+
+  /* the surface's own places: x to the right and y to the back wall in the ROOM, whichever way the drawing is turned, and lying or not (lying: the
+     DJ at the left end; the standing drawing a quarter round) */
+  const cs = $('cs'), place = (el, e) => { const r = el.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height, x = lying ? v : u, y = lying ? u : 1 - v, m = 14;
+    return {x: CL(turn ? 1 - x : x), y: CL(turn ? 1 - y : y), out: e.clientX < r.left - m || e.clientX > r.right + m || e.clientY < r.top - m || e.clientY > r.bottom + m}; };
+  const asp = () => Room.asp || .625, DI = (x, y, a, b) => Math.hypot((x - a) * asp(), y - b);
+  /* the newest place only: 30 a second, and none while the way is stopped up (it goes with the next answer) */
+  let move = null, moveAt = 0, moveWaits = false, moveTimer = 0;
+  const go = (what, x, y, q, t) => { move = {what, x, y, q, t}; flush(); };
+  function flush() {
+    if (!move) { moveWaits = false; return; }
+    const left = EVERY - (now() - moveAt);
+    if (waiting() >= STALE) { moveWaits = true; stats.slow++; return; }
+    if (left > 1) { if (!moveTimer) moveTimer = setTimeout(() => { moveTimer = 0; flush(); }, left); return; }
+    const m = move; move = null; moveWaits = false; moveAt = now();
+    line(m.what + '|1|' + K(m.x) + '|' + (m.y === null ? '' : K(m.y) + '|') + m.q, m.t);
+  }
+  const still = () => { move = null; moveWaits = false; };
+
+  /* page 1: the light is where the finger is; a flick throws it on */
+  let mine = null;                                            // his finger as the page sees it: {x, y}
+  let page1, page2;
+  { const el = cs; let q = 0, tr = [], x0 = 0, y0 = 0, chip = null, cx = 0, cy = 0;
+    const begin = e => { const p = place(el, e); q = line('touch|0|' + K(p.x) + '|' + K(p.y), TS(e)); if (!q) return false; hold.touch = q; moveAt = now(); tr = [[TS(e), p.x, p.y]]; x0 = p.x; y0 = p.y; mine = {x: p.x, y: p.y, down: true}; };
+    const add = (e, p) => { const t = TS(e), l = tr[tr.length - 1]; if (l && l[1] === p.x && l[2] === p.y) return false; tr.push([t, p.x, p.y]); while (tr.length > 2 && t - tr[0][0] > 120) tr.shift(); return true; };
+    page1 = {down: e => { chip = chipAt(el, e); cx = e.clientX; cy = e.clientY; return chip ? true : begin(e); },
+      move: e => { if (chip) { if (Math.hypot(e.clientX - cx, e.clientY - cy) < 10) return; chip = null; begin(e); return; } const p = place(el, e); if (!add(e, p)) return; mine = {x: p.x, y: p.y, down: true}; go('touch', p.x, p.y, q, TS(e)); dirty = true; },
+      up: (e, good, dead) => {
+        if (chip) { if (good && !dead) chip.tap(); chip = null; return; }
+        still(); delete hold.touch; const l = tr[tr.length - 1]; mine = null;
+        if (dead) return;
+        if (!good) { line('touch|3|' + K(l[1]) + '|' + K(l[2]) + '|' + q); return; }
+        add(e, place(el, e));
+        const a = tr[0], z = tr[tr.length - 1], dt = Math.max(16, z[0] - a[0]) / 1000, vx = (z[1] - a[1]) / dt, vy = (z[2] - a[2]) / dt, v = Math.hypot(vx, vy);
+        if (TS(e) - z[0] <= 130 && v > .9 && Math.hypot(z[1] - x0, z[2] - y0) > .1) {
+          line('throw|' + K(x0) + '|' + K(y0) + '|' + Math.round(vx * 1000) + '|' + Math.round(vy * 1000) + '|' + (v > 2.2 ? 1 : 0) + '|' + q, TS(e));
+        } else { line('touch|2|' + K(z[1]) + '|' + K(z[2]) + '|' + q, TS(e)); mine = {x: z[1], y: z[2], down: false, till: now() + 250}; }
+      }}; }
+
+  /* page 2: what he does there stays. Let go in the stroke = it runs (DRAW); stand still for two beats = the place is kept (SPOTS);
+     a tap on a dot = the light goes there. The light follows the finger from the moment it is a stroke, or has stood half a beat */
+  let point = null, stroke = null, drag = null, stood = () => {};
+  const spots = () => J.sp || [], beat = () => clk.ms > 0 ? clk.ms : 500;
+  { const el = cs;
+    const dotAt = (x, y) => { const [rw, rh] = roomPx(), R = dotR(rw) * 1.25; let best = null, bd = R; spots().forEach(d => { const q = Math.hypot((d[1] - x) * rw, (d[2] - y) * rh); if (q < bd) { bd = q; best = d; } }); return best; };
+    const light = f => { if (f.q) return; f.q = line('point|0|' + K(f.x) + '|' + K(f.y)); if (f.q) hold.point = f.q; moveAt = now(); };
+    page2 = {down: e => { const p = place(el, e), t = TS(e), d = chipAt(el, e) ? null : dotAt(p.x, p.y); stroke = null;
+        point = {chip: chipAt(el, e), mode: d ? 'dot' : 'maybe', n: d ? d[0] : 0, x: p.x, y: p.y, x0: p.x, y0: p.y, t0: t, tr: [[t, p.x, p.y]], sx: p.x, sy: p.y, st: t, kept: 0, out: false, q: 0}; },
+      move: e => { const f = point, p = place(el, e), t = TS(e); if (!f || f.x === p.x && f.y === p.y && f.out === p.out) return;
+        f.x = p.x; f.y = p.y; f.out = p.out; const far = DI(p.x, p.y, f.x0, f.y0); dirty = true;
+        if (DI(p.x, p.y, f.sx, f.sy) > .028) { f.sx = p.x; f.sy = p.y; f.st = t; }
+        if (f.mode === 'maybe' && far > .045) { f.mode = 'go'; f.tr[0][0] = t - 25; }
+        if (f.mode === 'dot' && (far > .04 || p.out)) f.mode = 'move';
+        if (f.mode === 'go') { if (f.tr.length === 1 && far > .02) f.tr[0][0] = t - 25; (e.getCoalescedEvents ? e.getCoalescedEvents() : []).slice(0, -1).forEach(c => { const q = place(el, c); f.tr.push([TS(c), q.x, q.y]); }); f.tr.push([t, p.x, p.y]);   /* all the glass gave: his line is as fine as he drew it */ if (f.tr.length > 1500) f.tr = f.tr.filter((_, i) => i % 2 === 0); light(f); go('point', p.x, p.y, f.q, t); }
+        if (f.mode === 'move') { if (!p.out) { light(f); go('point', p.x, p.y, f.q, t); drag = {n: f.n, x: p.x, y: p.y}; } } },
+      up: (e, good, dead) => { const f = point; point = null; still(); delete hold.point; if (!f || dead) return;
+        const lift = k => { if (f.q) line('point|' + k + '|' + K(f.x) + '|' + K(f.y) + '|' + f.q); };
+        if (f.mode === 'go') {
+          if (good && !f.kept && lengthOf(f.tr) >= .13) { const n = f.tr.length, by = Math.max(1, n / 200), P = []; for (let i = 0; i < n - 1; i += by) P.push(f.tr[Math.floor(i)]); P.push(f.tr[n - 1]);
+            ver = 0; J.fg = null; line('draw|' + Math.round(TS(e) - f.tr[0][0]) + '|' + P.map(a => K(a[1]) + ',' + K(a[2])).join(';') + '|' + f.q, TS(e)); stroke = {tr: f.tr, till: now() + 700}; }
+          else lift(good ? 2 : 3);
+        } else if (f.mode === 'move') {
+          if (f.out && good) { drag = null; ver = 0; line('drop|' + f.n); lift(2); J.sp = spots().filter(d => d[0] !== f.n); }
+          else { line('move|' + f.n + '|' + K(f.x) + '|' + K(f.y)); lift(2); drag = {n: f.n, x: CL(f.x), y: CL(f.y), done: true, till: now() + 900}; }
+        } else if (!good) return;
+        else if (f.mode === 'dot') { const d = spots().find(a => a[0] === f.n); if (d) spotTap(d); }
+        else if (f.chip) f.chip.tap();
+        else if (J.fg) line(J.fg[2] === 2 ? 'end|DRAW' : 'undraw');   // a tap on the empty floor ends his line on the 1, once more: at once
+      }};
+    /* a finger that stands still sends nothing by itself: half a beat and the light is there, two beats and the place is kept */
+    stood = t => { const f = point; if (!f) return;
+      if (f.mode === 'maybe' && !f.chip && t - f.t0 > .5 * beat()) { f.mode = 'go'; f.sx = f.x; f.sy = f.y; f.st = t; f.tr = [[t, f.x, f.y]]; light(f); }
+      if (f.mode === 'go' && !f.kept && t - f.st >= 2 * beat()) { if (spots().length >= 6) { f.kept = -2; fullAt = now(); } else { f.kept = 1; line('keep|' + K(f.x) + '|' + K(f.y)); } } };
+  }
+  function spotTap(d) { const v = d[3] >= 1 ? 0 : 1, was = d[3]; ver = 0; line(was === 2 ? 'end|SPOT' : 'go|' + d[0] + '|' + v); spots().forEach(a => { if (a === d) a[3] = v ? 1 : was === 1 ? 2 : 0; else if (v) a[3] = 0; }); }
+  /* what runs and has no key on this page: a chip in the room's corner at the back wall, as on the desk (r23/GIVEBACK.md). A tap gives it back
+     on the 1, one more while it blinks at once. It is painted on his sheet, not a key over it: a stroke that begins or runs there is a stroke */
+  let chips = [];
+  function running() {
+    const here = pg === 1 ? ['AGAIN', 'BALL'] : ['CROWD', 'ROOF', 'FLIP', 'LIFT'], d = spots().find(d => d[3] >= 1), end = w => () => { ver = 0; line('end|' + w); };
+    const all = (J.go || []).filter(g => !here.includes(g[0])), a = all.map(g => ({n: g[0] === 'SPOT' && d ? 'SPOT ' + d[0] : g[0], s: g[1], tap: end(g[0])}));
+    if (all.length > 1) a.push({n: 'ALL', all: true, s: all.every(g => g[1] === 2) ? 2 : 1, tap: () => all.forEach(g => end(g[0])())});     // (all that has a chip here; what has a key of its own on this page keeps it)
+    return a;
+  }
+  const chipAt = (el, e) => { const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return chips.find(c => x >= c.x - 3 && x <= c.x + c.w + 3 && y >= c.y - 3 && y <= c.y + c.h + 3) || null; };
+  function drawChips(c, W, H) {
+    chips = running(); c.font = '800 13px system-ui'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.lineCap = 'round'; let x = 6, y = 6; const h = 41;
+    chips.forEach(q => { q.w = Math.ceil(c.measureText(q.n).width) + 45; q.h = h; if (x > 6 && x + q.w > W - 6) { x = 6; y += h + 6; } q.x = x; q.y = y; x += q.w + 6;
+      const out = q.s === 2 && Math.floor((runs() ? barAt() : now() / 500) * 2) % 2; c.globalAlpha = touching() ? .35 : 1; c.fillStyle = q.all ? out ? '#2a2a32' : '#3d3d47' : out ? '#4e4229' : '#e3b44f'; c.beginPath(); c.roundRect(q.x, q.y, q.w, h, 9); c.fill();
+      c.fillStyle = c.strokeStyle = q.all ? '#fff' : out ? '#f6d98a' : '#1a1205'; c.fillText(q.n, q.x + 13, q.y + h / 2 + 1); const X = q.x + q.w - 18, Y = q.y + h / 2; c.lineWidth = 2.2; c.beginPath(); c.moveTo(X - 4.5, Y - 4.5); c.lineTo(X + 4.5, Y + 4.5); c.moveTo(X + 4.5, Y - 4.5); c.lineTo(X - 4.5, Y + 4.5); c.stroke(); });
+    c.globalAlpha = 1;
+    c.textAlign = 'center'; return chips.length > 0;
+  }
+  { let on_ = page1; finger(cs, {plain: true, down: e => { on_ = pg === 1 ? page1 : page2; return on_.down(e); }, move: e => on_.move(e), up: (e, good, dead) => on_.up(e, good, dead)}); }
+  const lengthOf = tr => { let l = 0; for (let i = 1; i < tr.length; i++) l += DI(tr[i][1], tr[i][2], tr[i - 1][1], tr[i - 1][2]); return l; };
+
+  /* LIFT: the height of the finger is the height of the beams */
+  let liftAt = 0;
+  { const el = $('cLift'); let q = 0; const at = e => { const r = el.getBoundingClientRect(), m = .07; return CL((r.bottom - e.clientY) / r.height * (1 + 2 * m) - m); };
+    finger(el, {plain: true, down: e => { liftAt = at(e); q = line('lift|0|' + K(liftAt), TS(e)); if (!q) return false; hold.lift = q; moveAt = now(); },
+      move: e => { const p = at(e); if (p === liftAt) return; liftAt = p; dirty = true; liftGo(q, TS(e)); },
+      up: (e, good, dead) => { clearTimeout(liftTimer); liftTimer = 0; delete hold.lift; if (!dead) line('lift|2|' + K(liftAt) + '|' + q); }}); }
+  let liftTimer = 0, liftSent = 0;                            // (a second hand may be on the surface: it has a place of its own in the queue)
+  function liftGo(q, t) { if (liftTimer) return; const left = EVERY - (now() - liftSent), send = () => { liftTimer = 0; if (!hold.lift) return; if (waiting() >= STALE + 2) { liftTimer = setTimeout(send, 33); return; } liftSent = now(); line('lift|1|' + K(liftAt) + '|' + q, now()); };
+    if (left <= 0) send(); else liftTimer = setTimeout(send, left); }
+
+  /* POUR: a colour is picked up and let go over the room; a plain tap pours it from the DJ */
+  function ink(el, k) { let b = null, mv = false, x0 = 0, y0 = 0; const over = e => { const r = cs.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+    const at = e => { const r = root.getBoundingClientRect(); b.style.left = e.clientX - r.left + 'px'; b.style.top = e.clientY - r.top + 'px'; b.classList.toggle('ov', over(e)); };
+    finger(el, {down: e => { x0 = e.clientX; y0 = e.clientY; mv = false; b = document.createElement('div'); b.className = 'inkd'; b.style.background = col(k); root.appendChild(b); at(e); },
+      move: e => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 12) mv = true; at(e); },
+      up: (e, good, dead) => { b.remove(); b = null; if (!good || dead) return;
+        if (!mv && inside(el, e) && (J.co || []).includes(k)) { line('pourback', TS(e)); ver = 0; J.co = []; return; }     // gold: the room's own colours run out from the DJ
+        let x = .5, y = .02; if (over(e)) { const p = place(cs, e); x = p.x; y = p.y; } else if (mv) return;
+        if (!line('pour|' + k + '|' + K(x) + '|' + K(y), TS(e))) return;
+        const b4 = barAt(), n = clk.ms > 0 ? Math.ceil((b4 + 1.2) / 4) * 4 - b4 : 1; pours.push({c: k, x, y, r: Math.max(...[[0, 0], [1, 0], [0, 1], [1, 1]].map(c => DI(c[0], c[1], x, y))), at: app(), ms: n * beat(), own: true}); }}); }
+
+  const auto = () => { send('colourAuto'); if (S && S.colourMode) send('colourMode|' + S.colourMode); pours = []; };
+
+  /* CROWD, ROOF, FLIP: a tap and it stays till the next tap, a hold and it goes with the finger. Gold and tapped: back on the 1; once more
+     while it blinks: at once */
+  const STAND = {crowd: 'cr', roof: 'ro', flip: 'fl'};
+  $$('.st').forEach(el => stands(el, el.dataset.s, STAND[el.dataset.s]));
+  /* ... and BLACKOUT, beside DARK TO THE 1: it takes the engine's light, what he plays here is lit over it. It works without music too */
+  stands($('cBlack'), 'black', 'bo');
+  function stands(el, s, k) { let q = 0, t0 = 0;
+    finger(el, {free: s === 'black', down: e => { if (!alive() || s === 'roof' && J.rh === 0 || s === 'flip' && st('bo') === 1) return false; t0 = TS(e); if (st(k) >= 1) { q = 0; if (st(k) === 2) { line('end|' + s.toUpperCase(), t0); guess(k, 0); } else { line(s + '|0', t0); guess(k, s === 'black' ? 0 : 2); } return true; } q = line(s + '|1|held', t0); if (!q) return false; hold[s] = q; guess(k, 1); },
+      up: (e, good, dead) => { if (!q) return; if (hold[s] === q) delete hold[s]; if (dead) return; const stay = good && TS(e) - t0 < (J.tap || 440); line(s + '|' + (stay ? '1|stay|' : '0|off|') + q, TS(e)); if (!stay) guess(k, s === 'black' ? 0 : 2); }}); }
+
+  { let q = 0; finger($('cDark'), {down: e => { if (dark() > 0) { q = 0; line('undark', TS(e)); guess('dk', 0); return true; } q = line('dark|1', TS(e)); if (!q) return false; hold.dark = q; const b = barAt(); guess('dk', clk.ms > 0 ? Math.max(1, Math.ceil(Math.ceil((b + .5) / 4) * 4 - b)) : 1); },
+    up: (e, good, dead) => { if (!q) return; if (hold.dark === q) delete hold.dark; if (!dead) line('dark|0|' + q, TS(e)); }}); }
+  { const el = $('cWind'); let q = 0; finger(el, {down: e => { q = line('wind|1', TS(e)); if (!q) return false; hold.wind = q; }, up: (e, good, dead) => { if (hold.wind === q) delete hold.wind; if (!dead) line('wind|0|' + q, TS(e)); }}); }
+  { const el = $('cAgain'); finger(el, {down: e => { const o = !!(J.ag && J.ag[1]); if (!o && !(J.ag && J.ag[0])) return false; line('again|' + (o ? 0 : 1), TS(e)); }}); }
+  tapOn($('cBall'), e => { const v = st('ba') ? 0 : 1; line('ball|' + v, TS(e)); guess('ba', v); });
+  let waitAt = 0;
+  const padsAgain = () => { if (J.wa && J.wa[0] && !J.wa[2]) line('wait|0'); waitPage = false; };
+  tapOn($('cWait'), e => { if (!(J.wa && (J.wa[0] || J.wa[1]))) return; if (waitPage && J.wa[0]) { padsAgain(); return; }     // (an iPad: the key is still there beside its page)
+    if (!J.wa[0]) line('wait|1', TS(e)); waitPage = true; waitAt = now(); });
+  tapOn($('cWcl'), e => { line('waitclear', TS(e)); waitPage = false; });
+  tapOn($('cWpads'), padsAgain, true);
+  tapOn($('cWno'), e => { if (J.wa && J.wa[2]) line('waitone|' + (J.wa[3] ? 0 : 1), TS(e)); });
+  tapOn($('cPage'), () => { pg = pg % NAMES.length + 1; waitPage = false; keepIt('trackCtlPage', pg); dirty = true; fit(); }, true);
+  tapOn($('cTurn'), () => { turn = !turn; keepIt('trackTurn', turn ? '1' : '0'); fit(); }, true);
+  $$('[data-pos]').forEach(el => tapOn(el, () => send('position|' + el.dataset.pos)));
+  $$('[data-spd]').forEach(el => tapOn(el, () => send('speed|' + el.dataset.spd)));
+  /* a touch on this page is the page's alone: no scroll, no zoom, no marking of text, no swipe back from the edge */
+  root.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
+  root.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, {passive: false});
+  ['dblclick', 'contextmenu', 'selectstart'].forEach(t => root.addEventListener(t, e => e.preventDefault(), {passive: false}));
+  // Safari's own two fingers (one of them may lie on the row of tabs): never while CONTROL is up
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => { if (tabNow === 'control') e.preventDefault(); }, {passive: false}));
+
+  /* ---------------- the clock: the bar runs on the page, between two answers ---------------- */
+  const runs = () => clk.ms > 0 && !(S && !S.playing);        // a deck that stands still: so does the bar
+  const ran = at => runs() ? (app() - at) / clk.ms : 0;    // beats since then
+  const barAt = () => { const b = (clk.bar + ran(clk.at)) % 4; return b < 0 ? b + 4 : b; };
+  const down_ = (v, at) => { if (!v) return 0; const b1 = clk.bar + ran(clk.at), b0 = b1 - ran(at); return Math.max(1, v - Math.max(0, Math.floor(b1 + .02) - Math.floor(b0 + .02))); };
+  const dark = () => { const g = guesses.dk; return g && now() < g[1] ? g[0] : down_(J.dk, jAt); };
+  const words = b => b <= 4 ? b + (b === 1 ? ' beat' : ' beats') : Math.ceil(b / 4) + ' bars';
+
+  /* ---------------- the page ---------------- */
+  let dirty = true, wasHue = '', palette = '', stripSig = '', recSig = '';
+  function which() { const w = waitPage && !!(J.wa && J.wa[0] || now() < waitAt + 700); cls($('cw'), 'hid', !w); return w; }     // is WAIT FOR's page up?
+  const safe = n => parseFloat(getComputedStyle($('app'))[n]) || 0;
+  const INKS = ['blue', 'cyan', 'green', 'magenta', 'orange', 'red', 'white'];                                                  // the measures' names for the seven places a colour can lie
+  const SIDES = {left: '<path d="M9 3h12v18H9"/><path d="M4.5 3v18" stroke-width="5" stroke-linecap="butt"/>', right: '<path d="M15 3H3v18h12"/><path d="M19.5 3v18" stroke-width="5" stroke-linecap="butt"/>', top: '<path d="M3 9v12h18V9"/><path d="M3 4.5h18" stroke-width="5" stroke-linecap="butt"/>', bottom: '<path d="M3 15V3h18v12"/><path d="M3 19.5h18" stroke-width="5" stroke-linecap="butt"/>'};
+  /* a phone upright: the page as drawn for the whole glass, or the short glass's (colours, AGAIN and LIFT beside the room), whichever has the bigger room.
+     A real iPhone gets the second: Safari's bars, or the home screen's own strips above and below, take what the first one needs */
+  const tall = (W, H) => { const a = MEASURES.phone(pg, W, H + 54), b = a.low ? null : MEASURES.phone(pg, W, H + 44, true); return a.low ? MEASURES.phone(pg, W, H + 44, true) : b.room.w > a.room.w ? b : a; };
+  /* every key and the room to where MEASURES has them, for the glass as it is now. An iPad: the page has the whole glass, the tabs lie on it under the room */
+  function fit() {
+    const w = which(), app = $('app'), tabs = document.querySelector('.tabs'), W = root.clientWidth; if (!W) return;
+    const free = app.clientHeight - safe('paddingTop') - safe('paddingBottom'), pad = Math.min(W, free) >= 600; cls(app, 'pad', pad); app.style.setProperty('--safe-t', safe('paddingTop') + 'px');
+    const end = turn ? 'R' : 'L', H = root.clientHeight, side = W > free * 1.15, up = Math.max(0, 12 - safe('paddingBottom'));
+    lay = pad ? MEASURES.pad(pg, W, H, end, up) : side ? MEASURES.flat(pg, W, H + 44, end) : tall(W, H); lying = !!lay.room.lying;
+    tabs.style.cssText = pad ? 'left:' + lay.tabs.x + 'px;width:' + lay.tabs.w + 'px;height:' + lay.tabs.h + 'px;bottom:' + safe('paddingBottom') + 'px' : '';
+    [['wide', pad], ['low', !pad && (side || lay.low)], ['flat', !pad && side], ['nar', W < 380], ['xs', W < 340]].forEach(c => cls(root, c[0], c[1]));
+    root.querySelector('.phs').style.height = lay.hd + 'px'; $('cTurn').firstElementChild.style.transform = 'rotate(' + (lying ? turn ? 90 : -90 : turn ? 180 : 0) + 'deg)';
+    const put_ = (e, k) => { e.style.left = k.x + 'px'; e.style.top = k.y - lay.hd + 'px'; e.style.width = k.w + 'px'; e.style.height = k.h + 'px'; }, at = {}; lay.keys.forEach(k => { at[k.id] = k; });
+    put_(cs, lay.room); cls(cs, 'hid', w && !pad); put_($('cw'), pad ? lay.room : {x: 8, y: lay.hd + 8, w: W - 16, h: H - lay.hd - 16}); put($('cWpads'), pad ? 'ROOM' : 'PADS'); $('cw').style.gridTemplateRows = side && !pad ? 'auto 1fr 1fr 1fr 1fr' : '';
+    // turned on a phone: LEFT stays on his left hand and is the ROOM's right (the wall at that side of the drawing), as approved; on an iPad the words are the room's own
+    const SLOT = {LEFT: 'left', BACK: 'top', DJ: 'bottom', RIGHT: 'right'}, OTHER = {left: 'right', right: 'left', back: 'dj', dj: 'back'};
+    $$('#cKeys>.k').forEach(e => { let id = e.dataset.id, k = at[id], word = id; const kind = e.dataset.k;
+      if (e.classList.contains('pl')) { if (!pad && !side && turn) { const o = OTHER[kind].toUpperCase(); k = at[o]; word = kind === 'left' || kind === 'right' ? o : id; } if (k) { const s = k.side || SLOT[k.id]; e.dataset.side = s; put(e.children[1], SIDES[s]); put(e.lastElementChild, word); } }
+      const there = !!k && !(w && !pad) && !(e.classList.contains('ink') && !e.dataset.k); cls(e, 'hid', !there); if (!there) return;
+      put_(e, k); cls(e, 'v', k.vert); cls(e, 'high', k.k === 'againt'); cls(e, 'row', k.row || k.k === 'page' && !k.col || !pad && k.h < 50 && k.w >= 90 && (k.k === 'pad' || k.k === 'tile' || k.k === 'place'));
+      const m = Math.min(k.w, k.h), svg = e.querySelector('svg'), low = lay.low; let f = pad ? k.w < 80 ? 11.5 : k.w < 100 ? 12.5 : 14 : k.w < 60 ? 11 : k.w < 100 ? 12 : 14, s = pad ? Math.min(32, k.h * .4) : m < 50 ? 20 : Math.min(28, m * .46);
+      if (k.k === 'place') s = pad ? 28 : k.row ? 17 : 20; if (k.k === 'ink') s = pad ? 34 : 26; if (k.k === 'lift') { s = Math.min(44, k.w * .66); f = k.w < 62 ? 13 : 18; } if (k.k === 'auto') { s = 15; f = pad ? 13 : 11; }
+      if (k.k === 'page') f = pad ? f + .5 : low ? 11.5 : 12.5; if (k.k === 'dark') f = pad ? f : id === 'DARK' && k.w >= 140 ? 14.5 : k.w < 110 ? 12 : 13.5; if (k.vert) { f = 14; s = 24; }
+      e.style.fontSize = f + 'px'; e.style.letterSpacing = k.w < 60 && !k.vert || pad && k.w < 80 ? '0' : ''; if (svg) svg.style.width = svg.style.height = Math.round(s) + 'px';
+      if (id === 'WIND UP') e.lastElementChild.style.fontSize = Math.min(54, Math.round(k.w * .55)) + 'px'; });
+    dirty = true; Room.again();
+  }
+  function tiles() {                                          // the colours the rig has, in the desk's order
+    const p = (S && S.palette || []).map(String); if (p.join() === palette || !p.length) return; palette = p.join();
+    const dark = k => lum(col(k)) > .45 ? '#101010' : '#fff';
+    $$('.ink,.inka').forEach(e => e.remove());
+    $('cKeys').insertAdjacentHTML('beforeend', p.slice(0, INKS.length).map((k, i) => '<button class="k ink" data-id="' + INKS[i] + '" data-k="' + esc(k) + '" aria-label="' + esc(k) + '" style="--c:' + col(k) + ';--i:' + dark(k) + '"><svg viewBox="0 0 24 24"><path d="M12 2.500c3.600 4.600 6.800 8 6.800 12a6.800 6.800 0 0 1-13.600 0c0-4 3.200-7.400 6.800-12z" fill="currentColor" stroke="none"/></svg></button>').join('') +
+      '<button class="k inka" data-id="AUTO"><svg viewBox="0 0 24 24"><path d="M6.500 16.800A7 7 0 1 0 6 9.200M5 4.500v5.200h5.200"/></svg><span>AUTO</span></button>');
+    $('cCols').innerHTML = p.map(k => '<button class="t bar" data-k="' + esc(k) + '" style="--c:' + col(k) + ';--l:' + mixc(col(k), '#ffffff', .38) + ';--i:' + dark(k) + '">' + esc(k.toUpperCase()) + '</button>').join('');
+    $$('.ink').forEach(e => ink(e, e.dataset.k)); tapOn(root.querySelector('.inka'), auto);
+    [...$('cCols').children].forEach(e => tapOn(e, () => send('colour|' + e.dataset.k))); fit();
+  }
+  /* what stands on the keys: now and then (a state, an answer, a beat, a finger) */
+  function paint() {
+    if (!S) return; tiles();
+    const were = $('cw').classList.contains('hid'), w = which(), alive_ = J.r === 1; if (w === were) fit();       // it has come or gone
+    cls(root, 'idle', !alive_ && !w);
+    const hue = col(J.hu || S.colour || 'blue'); if (hue !== wasHue) { wasHue = hue; root.style.setProperty('--hc', hue); }
+    // the line on top
+    const kind = S.override || S.state || 'normal', pill = $('cPill'); put(pill, S.beats > 0 ? kind.toUpperCase() : '—'); pill.style.background = S.beats > 0 ? SECTION_COL[kind] || SECTION_COL.normal : '#2A2A30'; cls(pill, 'pinned', S.override);
+    const nx = $('cNx'), nk = clk.next, nl = nk ? down_(clk.left, clk.at) : 0;
+    put(nx, !S.show ? 'SHOW IS OFF' : !(S.beats > 0) ? 'NO TRACK' : !S.playing || !clk.ms ? 'DECK STANDS STILL' : nk ? nk.toUpperCase() + ' <small>in</small> ' + words(nl) : 'last section'); nx.style.color = S.show && S.beats > 0 && clk.ms && nk ? SECTION_INK[nk] || SECTION_INK.normal : '#8C8C96';
+    { const mk = sorted(S.markers), n = S.beats, wpx = root.classList.contains('wide') ? $('cStrip').clientWidth : 0, sig = n > 0 ? n + '/' + wpx + JSON.stringify(mk) : ''; if (sig !== stripSig) { stripSig = sig; let h = ''; const all = mk.length && mk[0].b > 1 ? [{b: 1, t: 'normal'}].concat(mk) : mk;
+        if (n > 0) all.forEach((m, i) => { const to = i + 1 < all.length ? all[i + 1].b : n + 1; if (to > m.b) h += '<i style="left:' + 100 * (m.b - 1) / n + '%;width:calc(' + 100 * (to - m.b) / n + '% - 2px);background:' + mixc('#141418', SECTION_COL[m.t] || SECTION_COL.normal, .6) + ';color:' + (SECTION_INK[m.t] || SECTION_INK.normal) + '">' + (wpx * (to - m.b) / n > 70 ? esc(m.t.toUpperCase()) : '') + '</i>'; });
+        $('cStrip').innerHTML = h + '<u></u>'; } const u = $('cStrip').lastElementChild; if (u) { u.style.display = n > 0 ? '' : 'none'; u.style.left = 100 * Math.max(0, S.beat - 1) / Math.max(1, n) + '%'; } }
+    put($('cPage').firstElementChild, NAMES[pg - 1]); [...$('cPage').lastElementChild.children].forEach((d, j) => cls(d, 'on', j === pg - 1));
+    cls($('cTurn'), 'on', turn);
+    $$('.pd').forEach(e => { const k = key(e); cls(e, 'offg', alive_ && !can(k)); if (k === 'laser') { cls(e, 'loff', laserOff()); put(e.lastElementChild, laserOff() ? 'LASER<small>OFF · RIG</small>' : 'LASER'); } });
+    // page 1
+    const wa = J.wa || [0, '', 0, 0], wt = $('cWait'); cls(wt, 'gold', wa[0]); cls(wt, 'dis', !wa[0] && !wa[1]);
+    put(wt.firstElementChild, wa[0] ? wa[2] + ' WAIT' + (wa[2] === 1 ? 'S' : '') + ' <br>' + words(nl).toUpperCase() : 'WAIT FOR ' + (wa[1] ? '<br>' + wa[1].toUpperCase() : ''));
+    const ag = J.ag || [0, 0], a = $('cAgain'); cls(a, 'can', ag[0] && !ag[1]); cls(a, 'on', ag[1]); put(a.firstElementChild, 'AGAIN' + (ag[0] ? '<small>' + ag[0] + (ag[0] > 1 ? ' BARS' : ' BAR') + '</small>' : ''));
+    // what it has heard, as the desk's strip: the four rows are the four pads (page 2: the four places), a stroke lies in the middle, a throw through all
+    const sig = JSON.stringify([J.mk, ag[0]]); if (sig !== recSig) { recSig = sig; const TOP = {bars: 4, strobes: 28, heads: 52, laser: 76, back: 4, left: 28, right: 52, dj: 76}, at = v => 1 + v * 97.6; let h = '';
+      if (ag[0]) { for (let i = 1; i < ag[0] * 4; i++) h += '<s style="left:' + at(i / ag[0] / 4) + '%' + (i % 4 ? '' : ';background:#5A5A66;width:2px') + '"></s>';
+        (J.mk || []).forEach(m => { h += m[1] === 'touch' ? '<i style="left:' + at(m[0]) + '%;top:40%;height:20%;width:' + Math.max(1.5, 97.6 * (m[2] || 0)) + '%"></i>' : m[1] === 'throw' ? '<i style="left:' + at(m[0]) + '%;top:6%;height:88%"></i>' : '<i style="left:' + at(m[0]) + '%;top:' + (TOP[m[1]] === undefined ? 40 : TOP[m[1]]) + '%"></i>'; }); h += '<u></u>'; }
+      a.lastElementChild.innerHTML = h; }
+    const co = J.co || S.overrides || [];
+    $$('.ink,.inka').forEach(e => { const k = e.dataset.k; if (k) { cls(e, 'you', co.includes(k)); cls(e, 'eng', !co.length && (J.hu || S.colour) === k); } else cls(e, 'hand', co.length || S.colourMode); });
+    cls(root.querySelector('[data-s=roof]'), 'offg', J.rh === 0); cls(root.querySelector('[data-s=flip]'), 'offg', st('bo') === 1);   // FLIP turns the engine's lamps: nothing to turn in the black
+    // what waits
+    if (w) { const c = wa[2], t = wa[1].toUpperCase(); put($('cWm'), c ? '<b>' + c + '</b> ' + (wa[3] ? 'FALL ON THE 1' : (c > 1 ? 'WAIT' : 'WAITS') + ' FOR ' + t + ' · ' + words(nl).toUpperCase()) : 'PICK WHAT ' + t + ' GETS · ' + words(nl).toUpperCase());
+      cls($('cWno'), 'dis', !c); cls($('cWno'), 'gold', wa[3]); const ov = S.overrides || [];
+      [...$('cCols').children].forEach(e => { cls(e, 'you', ov.includes(e.dataset.k)); cls(e, 'eng', !ov.length && S.colour === e.dataset.k); });
+      $$('[data-pos]').forEach(e => cls(e, 'gold', S.position === e.dataset.pos)); $$('[data-spd]').forEach(e => { const v = +e.dataset.spd; cls(e, 'pick', v === 0 && S.speed === 0); cls(e, 'blue', v !== 0 && S.speed === v); }); }
+  }
+  /* ... and what moves: every picture */
+  let dotsAt = -1, darkWas = null, raf = 0, movedAt = 0, halfWas = -1;
+  function frame(t) {
+    raf = 0; if (!on()) return; raf = requestAnimationFrame(frame);
+    stood(now());
+    const run = runs(), b = barAt(), i = run ? Math.floor(b + .02) % 4 : -1, half = Math.floor(b * 2);
+    if (i !== dotsAt) { dotsAt = i; [...$('cDots').children].forEach((e, j) => cls(e, 'on', i === j)); dirty = true; }
+    if (half !== halfWas) { halfWas = half; dirty = true; }
+    if (dirty) { dirty = false; paint(); marksDirty = true; }
+    const hot = lum(wasHue || '#3060E0') > .5 ? '#0B0B0E' : '#fff', ap = app();
+    $$('.pd').forEach(e => { if (!e.offsetParent) return; const k = key(e), g = glow[k], x = g ? (ap - g.at) / g.ms : 9; let v = x >= 0 && x < 1.6 ? Math.exp(-2.3 * x) : x < 0 ? 1 : 0; if (hold[k]) v = Math.max(v, .22); if (v < .02) v = 0;
+      if (e._v !== v) { e._v = v; e.firstElementChild.style.opacity = v.toFixed(2); e.style.color = v > .5 ? hot : ''; } });
+    const blink = run ? half % 2 === 0 : Math.floor(t / 250) % 2 === 0;
+    for (const s in STAND) { const v = st(STAND[s]); cls(root.querySelector('[data-s=' + s + ']'), 'on', v === 1 ? (s !== 'flip' || J.fd !== 0 || FR(b * 4) < .5 || !hold.flip) : v === 2 && blink); }
+    cls($('cBlack'), 'on', st('bo') === 1);
+    const ba = st('ba'); cls($('cBall'), 'gold', ba === 2 || ba === 1 && blink);
+    const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, String(d));
+    const wi = J.wi || [0, 0, '']; cls($('cWind'), 'on', wi[0]); if (wi[0]) { const n = down_(wi[1], jAt), p = CL(mov.wind ); $('cWind').firstElementChild.style.transform = 'translateY(' + (p * 88).toFixed(1) + '%)'; put($('cWind').lastElementChild, (wi[2] === 'drop' && hold.wind ? '<small>DROP</small>' : '') + (n > 8 ? Math.ceil(n / 4) + '<small>BARS</small>' : n)); }
+    const ag = J.ag || [0, 0], u = ag[0] ? $('cAgain').querySelector('u') : null; if (u) u.style.left = 1 + 97.6 * FR(mov.again + ran(mov.at) / (ag[0] * 4)) + '%';
+    const ls = J.li || 0, lv = hold.lift ? liftAt : ls ? mov.lift : 0; cls($('cLift'), 'on', hold.lift || ls); $('cLift').firstElementChild.style.height = (lv * 100).toFixed(1) + '%';
+    marks(t);
+  }
+
+  /* ---------------- his own marks on the room: the finger, the line, the places, the ink. They lie on a sheet of their own over the room,
+     so that a finger never waits for the light ---------------- */
+  let marksDirty = true, marksWere = true;
+  const dotR = W => CL(W * .088, 20, 28);
+  const roomPx = () => lying ? [cs.clientHeight, cs.clientWidth] : [cs.clientWidth, cs.clientHeight];            // the room's own width and depth, in px
+  /* a sheet over the whole surface; round(c): drawn as if the room stood (lying: a quarter round, so that all below only knows one way) */
+  const sheet = (cv, W, H) => { const D = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(W * D) || cv.height !== Math.round(H * D)) { cv.width = Math.round(W * D); cv.height = Math.round(H * D); } const c = cv.getContext('2d'); c.setTransform(D, 0, 0, D, 0, 0); return c; };
+  const round = c => { if (lying) c.transform(0, 1, -1, 0, cs.clientWidth, 0); };
+  const touching = () => !!(mine && mine.down || point);
+  function marks(t) { if (marksOf(t) !== false && chips.length + running().length) { drawChips(sheet(cs.lastElementChild, cs.clientWidth, cs.clientHeight), cs.clientWidth, cs.clientHeight); } }
+  function marksOf(t) {
+    const ap = app(), P = pours.filter(p => ap < p.at + p.ms + beat()), W0 = wave && ap < wave.at + wave.ms ? wave : null;
+    const ghost = !mine && mov.x >= 0 && mov.page === 1 && pg === 1, moving = touching() || P.length || W0 || J.fg || stroke || ghost || mine || drag || spots().some(d => d[3] === 2) || now() - fullAt < 1000 || running().length > 0;
+    if (!moving && !marksWere && !marksDirty) return false; marksWere = !!moving; marksDirty = false;
+    const [W, H] = roomPx(); if (!W || !cs.offsetParent) return false;
+    const c = sheet(cs.lastElementChild, cs.clientWidth, cs.clientHeight); c.clearRect(0, 0, cs.clientWidth, cs.clientHeight); round(c);
+    const T = turn, X = x => (T ? 1 - x : x) * W, Y = y => (T ? y : 1 - y) * H, k = CL(W / 348, .6, 1.2), R = dotR(W), hue = wasHue || '#3060E0', b = barAt(), A = asp();
+    c.lineCap = c.lineJoin = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (mine && !mine.down && now() > mine.till) mine = null; if (stroke && now() > stroke.till) stroke = null; if (drag && drag.done && now() > drag.till) drag = null;
+    if (pours.length !== P.length) pours = P;
+    /* the ink: two colours poured within a bar share the room, the line between them is halfway */
+    P.forEach((p, n) => { const x = (ap - p.at) / p.ms, r = CL(x) * p.r * 1.02; c.save();
+      for (const q of P.slice(0, n)) if (Math.abs(q.at - p.at) < 4.6 * beat()) { const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, dx = (p.x - q.x) * A, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1, nx = dx / l, ny = dy / l, V = (u, v) => [X(mx + (nx * u - ny * v) / A), Y(my + ny * u + nx * v)]; c.beginPath(); c.moveTo(...V(0, -3)); c.lineTo(...V(0, 3)); c.lineTo(...V(3, 3)); c.lineTo(...V(3, -3)); c.closePath(); c.clip(); }
+      c.globalAlpha = (x > 1 ? CL(1 - (ap - p.at - p.ms) / beat()) : 1) * .5; c.fillStyle = mixc(col(p.c || J.hu || 'blue'), '#07070a', .22); c.beginPath(); c.ellipse(X(p.x), Y(p.y), Math.max(R, r / A * W), Math.max(R, r * H), 0, 0, 7); c.fill(); c.restore(); });
+    if (pg === 1) {
+      const m = mine || (ghost ? mov : null);
+      if (m) { const q = CL(W * .13, 30, 46), hx = X(m.x), hy = Y(m.y); c.globalAlpha = m.down ? .4 : .2; c.fillStyle = '#fff'; c.fillRect(hx - .5, 0, 1, H); c.fillRect(0, hy - .5, W, 1); c.globalAlpha = m.down ? 1 : .6; c.lineWidth = 9; c.strokeStyle = '#07070a'; c.beginPath(); c.arc(X(m.x), Y(m.y), q, 0, 7); c.stroke(); c.lineWidth = 4.5; c.strokeStyle = '#fff'; c.stroke();
+        c.globalAlpha *= .8; c.fillStyle = hue; c.beginPath(); c.arc(X(m.x), Y(m.y), CL(mov.pool * W / 2, 5, q - 4), 0, 7); c.fill(); c.globalAlpha = 1; }     // as big as the light is on the floor; the ring round it is what a thumb does not cover
+      if (W0) { const x = CL((ap - W0.at) / W0.ms), px = X(W0.x + (W0.x2 - W0.x) * x), py = Y(W0.y + (W0.y2 - W0.y) * x); c.save(); c.translate(px, py); c.rotate(Math.atan2(Y(W0.y2) - Y(W0.y), X(W0.x2) - X(W0.x)) + Math.PI / 2); c.fillStyle = col(J.pa || 'magenta'); c.fillRect(-2000, -11 * k, 4000, 22 * k); c.restore(); }
+      return;
+    }
+    /* his line: white while he draws it, in the room's colour while it runs, a white bead where the first head is */
+    const g = J.fg, trace = (pts, n, closed) => { c.beginPath(); for (let i = 0; i < n; i++) { const [x, y] = pts(i); i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y)); } if (closed) c.closePath(); };
+    if (g) { const p = g[3], n = p.length / 2; c.globalAlpha = g[2] === 2 && Math.floor(b * 4) % 2 ? .35 : 1; trace(i => [p[2 * i] / 1000, p[2 * i + 1] / 1000], n, g[0]); c.lineWidth = 9; c.strokeStyle = '#07070a'; c.stroke(); c.strokeStyle = mixc(hue, '#ffffff', .35); c.lineWidth = 4.5; c.stroke(); c.globalAlpha = 1;
+      const u = figNow() * (g[0] ? n : n - 1), i = Math.min(n - 1, Math.floor(u)), j = g[0] ? (i + 1) % n : Math.min(n - 1, i + 1), f = u - i, bx = p[2 * i] + (p[2 * j] - p[2 * i]) * f, by = p[2 * i + 1] + (p[2 * j + 1] - p[2 * i + 1]) * f; c.fillStyle = '#fff'; c.beginPath(); c.arc(X(bx / 1000), Y(by / 1000), 11 * k, 0, 7); c.fill(); }
+    const f = point, stands = f && f.mode === 'go' && (now() - f.st > .55 * beat() || f.kept), tr = stroke ? stroke.tr : f && f.mode === 'go' && !stands ? f.tr : null;
+    if (tr) { trace(i => [tr[i][1], tr[i][2]], tr.length, false); c.lineWidth = 10; c.strokeStyle = '#07070a'; c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = 5.5 * k; c.stroke(); }
+    if (f && f.mode === 'go' && !stands) { c.fillStyle = hue; c.beginPath(); c.arc(X(f.x), Y(f.y), Math.max(12 * k, (mov.page === 2 ? mov.pool : .12) * W / 2), 0, 7); c.fill(); }
+    spots().forEach(d => { const mv = f && f.mode === 'move' && f.n === d[0], me = drag && drag.n === d[0] ? drag : null, out = mv && f.out, lit = d[3] === 1 || d[3] === 2 && Math.floor(b * 2) % 2 === 0, no_ = now() - fullAt < 1000 && Math.floor(now() / 120) % 2, sx = me ? me.x : d[1], sy = me ? me.y : d[2], x = CL(X(out ? f.x : sx), R + 2, W - R - 2), y = CL(Y(out ? f.y : sy), R + 2, H - R - 2);
+      c.fillStyle = out ? '#3a1a1c' : lit ? '#e3b44f' : no_ ? '#fff' : '#3d3d47'; c.beginPath(); c.arc(x, y, R * (mv ? 1.15 : 1), 0, 7); c.fill(); c.lineWidth = 2.5; c.strokeStyle = lit ? '#07070a' : '#fff'; c.stroke();
+      c.fillStyle = out ? '#e8a0a0' : lit || no_ ? '#1a1205' : '#fff'; c.font = '800 ' + R * 1.05 + 'px system-ui'; c.save(); c.translate(x, y); if (lying) c.rotate(-Math.PI / 2); c.fillText(out ? '×' : d[0], 0, 1); c.restore(); });
+    if (stands) { const x = X(f.x), y = Y(f.y), r = CL(W * .15, 30, 54), q = f.kept > 0 ? 1 : CL((now() - f.st) / (2 * beat())); if (!f.kept) { c.fillStyle = hue; c.beginPath(); c.arc(x, y, r * .62, 0, 7); c.fill(); } c.lineWidth = 7 * k; c.strokeStyle = '#2c2c36'; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); c.strokeStyle = '#fff'; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + q * 2 * Math.PI); c.stroke(); }
+  }
+  /* where the first head is along his line, between two answers: round, or to and fro */
+  let figWas = null;
+  function figNow() { const g = J.fg, step = ran(mov.at) / (g[1] || 8); if (g[0]) return FR(mov.fig + step);
+    if (!figWas || figWas.at !== mov.at) { const up = figWas ? mov.fig === figWas.v ? figWas.up : mov.fig > figWas.v : true; figWas = {at: mov.at, v: mov.fig, up}; }
+    const th = Math.acos(CL(1 - 2 * figWas.v, -1, 1)) / (2 * Math.PI), u = figWas.up ? th + step : 1 - th + step; return .5 - .5 * Math.cos(2 * Math.PI * u); }
+
+  /* ---------------- the room under it all: Room draws it, with the light QLC+ sends now ---------------- */
+  let slow = 0;
+  function room(draw) {                                       // called by Room when the light has changed
+    const [W, H] = roomPx(), w = cs.clientWidth, h = cs.clientHeight; if (!W || !cs.offsetParent) return;
+    const c = sheet(cs.firstElementChild, w, h), t0 = now(), plain = touching() && slow > 12;
+    c.save(); round(c); const dj = draw(c, W, H, {turn, quiet: touching(), plain}); c.restore();
+    /* the booth at its wall, and the words upright whichever way the room lies */
+    const k = H / 900, q = Math.max(16, .036 * H), a = (dj ? dj[0] : .236), b = (dj ? dj[1] : .771), far = turn, p0 = turn ? 1 - b : a, l = b - a;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#3a2f16'; c.beginPath();
+    if (lying) c.roundRect(far ? w - q : -20, p0 * h, q + 20, l * h, 9); else c.roundRect(p0 * w, far ? -20 : h - q, l * w, q + 20, 9); c.fill();
+    const f = Math.max(11, Math.min(15, 15 * k)); c.fillStyle = '#e3b44f'; c.font = '800 ' + f + 'px system-ui'; if (lying) c.fillText('DJ', far ? w - q / 2 : q / 2, (p0 + l / 2) * h); else c.fillText('DJ', (p0 + l / 2) * w, far ? q / 2 : h - q / 2);
+    c.fillStyle = '#7a7e8c'; c.font = '800 ' + Math.max(10, Math.min(14, 14 * k)) + 'px system-ui'; try { c.letterSpacing = '1px'; } catch (e) {}
+    if (lying) { c.save(); c.translate(far ? 13 : w - 13, h / 2); c.rotate(Math.PI / 2); c.fillText('BACK WALL', 0, 0); c.restore(); } else c.fillText('BACK WALL', w / 2, far ? h - 14 : 14);
+    try { c.letterSpacing = '0px'; } catch (e) {}
+    if (!plain) slow = slow * .95 + (now() - t0) * .05;       // the finger comes first: a phone that needs longer draws no light while one is on it
+  }
+
+  /* ---------------- the screen stays on ----------------
+     The browsers' own lock wants https. Without it: a video that plays keeps an iPhone's screen on, but only one with a sound track, not
+     muted, and without "loop" (WebKit, HTMLMediaElement::shouldDisableSleep) - so this one is half a minute of black and silence that jumps back
+     by itself. It may only start under his finger. A quarter of an hour without a touch and it stops: a phone put away goes dark as always */
+  let vid = null, lock = null, wants = false, usedAt = 0;
+  function awake(v) {
+    wants = v && on() && now() - usedAt < 900000;
+    if (!wants) { if (vid && !vid.paused) vid.pause(); if (lock) { lock.release().catch(() => {}); lock = null; } return; }
+    if (navigator.wakeLock && window.isSecureContext) { if (!lock) navigator.wakeLock.request('screen').then(l => { lock = l; l.addEventListener('release', () => { if (lock === l) lock = null; }); if (!wants) awake(false); }).catch(() => {}); return; }
+    if (!vid) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) {}      // his own music goes on
+      vid = document.createElement('video'); vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', ''); vid.setAttribute('x-webkit-airplay', 'deny'); vid.disableRemotePlayback = true; vid.tabIndex = -1; vid.title = 'keeps the screen on';
+      vid.src = SILENCE; vid.addEventListener('timeupdate', () => { if (vid.currentTime > 25) vid.currentTime = 0; }); vid.addEventListener('ended', () => { if (wants) { vid.currentTime = 0; play(); } }); root.appendChild(vid);
+    }
+    if (vid.paused) play();
+  }
+  const play = () => { const p = vid.play(); if (p && p.catch) p.catch(() => {}); };
+  /* the first tap counts, also the one on the tab; and every later one, should the phone have stopped it */
+  ['pointerup', 'touchend', 'click'].forEach(t => document.addEventListener(t, () => { usedAt = now(); if (on()) awake(true); }, true));
+  root.addEventListener('pointerdown', () => { usedAt = now(); }, true);
+
+  /* ---------------- coming and going ---------------- */
+  function open() { shown = usedAt = now(); heard = 0; off = null; ways = []; awake(true); say(); fit(); dirty = true; if (!raf) raf = requestAnimationFrame(frame); }
+  function shut() { drop(false); awake(false); waitPage = false; $('app').classList.remove('pad'); document.querySelector('.tabs').style.cssText = ''; }
+  setInterval(() => {
+    const t = now(), late = t - tickAt > 300; tickAt = t; if (!on() || mockOn) return;
+    const busy_ = Object.keys(hold).length > 0, counts = J.dk > 0 || J.wi && J.wi[0] || J.li || J.ba === 1 || J.fg;
+    if (t - saidAt >= (busy_ || counts ? 95 : 240) && waiting() < 12) say();
+    if (late || t - shown < GONE) return;                     // the page itself stood still: the answers are only not read yet
+    if (!alive()) { gone(true); const s = t - goneAt; put($('cGoneS'), s > 6000 ? 'Is the phone on the same Wi-Fi as the light PC?' : 'What you held has let go. Trying again ...'); }
+    if (wants && t - usedAt > 900000) awake(false);
+  }, 50);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (tabNow === 'control') { drop(false); awake(false); } } else if (tabNow === 'control') { off = null; ways = []; open(); } });
+  addEventListener('pagehide', () => { if (tabNow === 'control') drop(false); });
+  addEventListener('blur', () => { if (tabNow === 'control') drop(false); });
+  addEventListener('resize', () => { if (tabNow === 'control') { fit(); setTimeout(fit, 250); } });
+
+  return {answer, open, shut, room, paint: () => { dirty = true; }, busy: () => live_.size > 0, looks: () => !waitPage, fit,
+    get test() { return {hold, J, clk, mov, off, rtt, waiting: waiting(), stats, awake: vid ? !vid.paused : !!lock, slow, turn, pg, lying, lay, alive: alive(), spots: spots(), bar: barAt(), no, got, chips: chips.map(c => ({n: c.n, x: c.x, y: c.y, w: c.w, h: c.h, s: c.s}))}; }};
+})();
 let groupKeys = '', sectionsBuilt = false, colourKeys = '', lastStageSeen;
 
 const isTrack = () => !!(S && S.upd && S.upd.app === 'TRACK');
@@ -1046,6 +1717,13 @@ function render() {
     const hasRoom = !!S.room;            // TRACK_APP_ROOMLIGHT_R710: it draws itself
     $('roomTab').style.display = hasRoom ? '' : 'none';
   }
+  {   // TRACK_APP_CONTROL_PHONE_R713: the CONTROL tab
+    const has = !!S.control, tb = $('ctlTab'), bar = tb.parentNode;
+    tb.style.display = has ? '' : 'none'; cls(bar, 'six', has); cls(bar, 'nar', has && innerWidth < 380);
+    cls(tb, 'runs', has && tabNow !== 'control' && (S.control.run || S.control.wait));
+    if (!has && tabNow === 'control') tab('live');
+    if (tabNow === 'control') Ctl.paint();
+  }
   {   // TRACK_APP_CACHE_PHONE_R572: the CACHE tab - only when TRACK sends cacheV; a new list: fetch it if open
     const has = S.cacheV !== undefined;
     $('cacheTab').style.display = has ? '' : 'none';
@@ -1146,11 +1824,13 @@ function render() {
     if (has) {
       cls($('ani-auto'), 'on', !A.hand);
       cls($('ani-on'), 'gold', !!A.on);
+      ['ani-on', 'ani-next', 'ani-name'].forEach(i => $(i).style.opacity = A.may === false ? .4 : '');      // TRACK_APP_LASERSWITCH_R712
       const nm = $('ani-name'), waits = !!(A.picked && A.queued);
       cls(nm, 'mine', !!A.picked && !waits); cls(nm, 'waits', waits);
       nm.querySelector('b').textContent = A.prog ? A.prog.toUpperCase() : 'NOT ON STAGE';
       nm.querySelector('small').textContent = waits ? 'your pick for the next ' + String(A.sec || 'section').toUpperCase()   // TRACK_APP_FIX_R565
-        : (A.picked ? 'your pick for this ' + String(A.sec || 'section').toUpperCase() : 'the engine\'s pick - tap for the list');   // TRACK_APP_FIX_R567
+        : A.may === false ? 'switched off - see RIG'
+        : (A.picked ? 'your pick for this ' + String(A.sec || 'section').toUpperCase() : (S.laser && !S.laser.engine ? 'tap for the list' : 'the engine\'s pick - tap for the list'));   // TRACK_APP_FIX_R567
       const list = $('ani-list'), menu = A.menu || [];
       list.style.display = aniOpen ? '' : 'none';
       if (aniOpen) {
@@ -1222,18 +1902,19 @@ function render() {
   }
   // --- RIG
   const groups = S.groups || [];
-  const keys = groups.map(g => g.key + (g.switchOnly ? '!' : '')).join('|');
+  const keys = groups.map(g => g.key + (g.switchOnly ? '!' : '') + (g.ani ? '2' : '')).join('|');
   if (keys !== groupKeys) {
     groupKeys = keys;
     // R472_PHONE_PADS: a drag on a row that goes is over - its slider follows the desk again
     Object.keys(busy).forEach(k => { if (k.indexOf('trim:') === 0) delete busy[k]; });
     // R463_PAGE: a group's name as text, whatever it holds (a " broke the page)
     $('groups').innerHTML = groups.map(g =>
-      '<div class="grp' + (g.switchOnly ? ' switchonly' : '') + '" data-g="' + esc(g.key) + '">' +
+      '<div class="grp' + (g.switchOnly ? ' switchonly' : '') + (g.ani ? ' ani' : '') + '" data-g="' + esc(g.key) + '">' +
       '<button class="gpad" data-pad="' + esc(g.key) + '">' + BOLT + '</button>' +     // R469_PHONE_RIG
       '<div class="fader" data-f="trim:' + esc(g.key) + '"><div class="fill"></div><div class="grip"></div><div class="name"><span class="nm">' +
       esc(g.key.toUpperCase()) + '</span><span class="sub"></span></div><div class="val"></div></div>' +
-      '<button class="tog" data-t="' + esc(g.key) + '"><i></i></button></div>').join('');
+      (g.ani ? '<div class="lkeys"><button class="b" data-l="engine">ENGINE</button><button class="b" data-l="control">CONTROL</button></div></div>' :     // TRACK_APP_LASERSWITCH_R712
+      '<button class="tog" data-t="' + esc(g.key) + '"><i></i></button></div>')).join('');
     $('groups').querySelectorAll('.fader[data-f]').forEach(el => { if (!el.parentNode.classList.contains('switchonly')) wireFader(el); });
   }
   // R469_PHONE_RIG: on stage = the fader in the room's (leading) colour; the next section's mark
@@ -1242,14 +1923,17 @@ function render() {
   groups.forEach(g => {
     const row = $('groups').querySelector('[data-g="' + CSS.escape(g.key) + '"]'); if (!row) return;
     cls(row, 'off', !g.enabled);
-    cls(row.querySelector('.tog'), 'on', g.enabled);
+    if (!g.ani) cls(row.querySelector('.tog'), 'on', g.enabled);
+    // TRACK_APP_LASERSWITCH_R712: ENGINE - may the engine choose it; CONTROL - may he play it by hand. A tap sends what it shall be
+    const L = S.laser || {};
+    if (g.ani) row.querySelectorAll('[data-l]').forEach(b => { cls(b, 'on', !!L[b.dataset.l]); b.dataset.c = 'laser|' + b.dataset.l + '|' + (L[b.dataset.l] ? 0 : 1); });
     const f = row.querySelector('.fader');
     const onStage = g.enabled && (S.cast || []).indexOf(g.key) >= 0;
     const inNext = g.enabled && S.dropMode > 0 && (S.dropSet || []).indexOf(g.key) >= 0;
     cls(row, 'stage', onStage); cls(row, 'next', inNext);
     cls(row, 'eng', S.planBy === 'engine');              // TRACK_APP_PICKBACK_R705: red = his pick, grey = the engine's plan
     // the line under the name: BASE and the next section, as on the desk (dark chips: readable on any colour)
-    const sub = (g.base ? '<i>BASE</i>' : '') + (inNext ? '<b>▶ ' + (g.base ? '' : 'NEXT ') + esc(String(S.plan || '').toUpperCase()) + '</b>' : '');
+    const sub = (g.base ? '<i>BASE</i>' : '') + (g.ani && !inNext ? (!g.enabled ? '<i>OFF</i>' : !L.engine ? '<i>CONTROL ONLY</i>' : '') : '') + (inNext ? '<b>▶ ' + (g.base ? '' : 'NEXT ') + esc(String(S.plan || '').toUpperCase()) + '</b>' : '');
     const se = row.querySelector('.sub'); if (se.innerHTML !== sub) se.innerHTML = sub;
     f.querySelector('.fill').style.background = onStage ? room : '';
     if (g.switchOnly) f.style.background = onStage ? room : '';
@@ -1397,6 +2081,7 @@ function mockApply(cmd) {
     calm: () => S.calm = S.calm > 0 ? 0 : 16, hold: () => S.hold = !S.hold, blackout: () => S.blackout = on, stutter: () => S.stutter = on,
     stutterRate: () => S.stutterRate = +a[1], hit: () => { S.hitKind = +a[1]; if (+a[1] > 0) S.hitLast = +a[1]; }, flash: () => S.flash = on,
     flashc: () => S.flashc = on,   // TRACK_APP_FLASHCOLOUR_R610 (mock)
+    laser: () => { S.laser[a[1]] = a[2] === '1'; S.groups.forEach(g => { if (g.ani) g.enabled = S.laser.engine || S.laser.control; }); },   // TRACK_APP_LASERSWITCH_R712 (mock)
     section: () => S.override = a[1] === S.override ? '' : a[1], colourAuto: () => S.overrides = [],
     colour: () => { const i = S.overrides.indexOf(a[1]); i >= 0 ? S.overrides.splice(i, 1) : S.overrides.push(a[1]); },
     colourMode: () => S.colourMode = S.colourMode === +a[1] ? 0 : +a[1], position: () => S.position = a[1] === S.position ? '' : a[1],
@@ -1424,7 +2109,8 @@ if (q.get('mock')) {
     colour: q.get('colour') || 'blue', overrides: [], colourMode: 1, palette: ['blue', 'cyan', 'green', 'magenta', 'orange', 'red', 'white'], position: '', speed: 0,
     master: 0.8, haze: q.get('nag') ? 0 : 0.4, hazeLimit: 70, hazeAuto: q.get('hazeauto') === '1' /* R484_HZ_PHONE_MOCK_S */, fan: 0.6, hazeNag: +(q.get('nag') || 0),
     groups: [{key: 'Laserbars', enabled: true}, {key: 'Strobes All', enabled: true}, {key: 'Shark Zoom Wash', enabled: true, base: true},
-             {key: 'Animation Laser', enabled: false, switchOnly: true}, {key: 'Mini 4 Eyes', enabled: true}],
+             {key: 'Animation Laser', enabled: !!+(q.get('laser') || 0), switchOnly: true, ani: true}, {key: 'Mini 4 Eyes', enabled: true}],
+    laser: {engine: !!(+(q.get('laser') || 0) & 1), control: !!(+(q.get('laser') || 0) & 2)},   // TRACK_APP_LASERSWITCH_R712: ?laser=0..3
     trims: {'Laserbars': 1, 'Strobes All': 0.5, 'Shark Zoom Wash': 1, 'Animation Laser': 1, 'Mini 4 Eyes': 0.5},
     stage: ['Laserbars', 'Shark Zoom Wash', 'Mini 4 Eyes'],
     cast: ['Shark Zoom Wash', 'Mini 4 Eyes'], dropMode: 1, dropSet: ['Laserbars', 'Shark Zoom Wash'], plan: 'break', planBy: q.get('planby') || 'engine', gflash: [],   // R469_PHONE_RIG, TRACK_APP_PICKBACK_R705

@@ -62,7 +62,7 @@ Item
     function fs(n) { return Math.max(11, Math.round(n * z1)) }
     readonly property int tagH: Math.max(22, Math.round(34 * z1))
     readonly property int tagIn: Math.round(10 * z1)
-    readonly property real tagRoom: card.lineX - light.width - 2 * card.ox          // a name goes up to the LIGHT tag, never under it
+    readonly property real tagRoom: card.lineX - (card.low ? 0 : light.width) - 2 * card.ox          // a name goes up to the LIGHT tag, never under it
 
     // the light goes over to the other song: the tag slides, the one gets dark and the other lights up
     property real over: lightOn
@@ -435,7 +435,7 @@ Item
         id: light
         objectName: "mixLight"
         width: Math.round(lightWord.implicitWidth + 26 * mixer.zt); height: mixer.tagH
-        x: mixer.card.lineX - width + 1
+        x: mixer.card.low ? mixer.card.lineX + 1 : mixer.card.lineX - width + 1
         y: mixer.card.px(mixer.topY + mixer.tagIn + (mixer.endY - mixer.topY - 2 * mixer.tagIn - height) * mixer.over)
         radius: Math.round(7 * mixer.card.u)
         color: mixer.card.cLight

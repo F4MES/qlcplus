@@ -47,7 +47,15 @@ Item
     readonly property bool playing: !!manager && manager.playing === true
     readonly property bool editable: !!manager && manager.roleMode === true
     readonly property bool animate: page ? page.animate : true
-    readonly property bool planOn: page ? page.planShown : false
+    readonly property bool planOn: page && !low ? page.planShown : false
+    // TRACK_APP_CONTROL2_R713: CONTROL stands up over the middle (TrackControlAhead.qml): of the rolling wave only lowW is seen, so the line of now
+    // goes to lowX, PLAN's lane folds away, and nothing here can be touched or changed. The card keeps its size, nothing is painted anew
+    property bool low: false
+    property real lowW: width
+    property real lowX: 0
+    property real lowE: low ? 1 : 0
+    Behavior on lowE { enabled: card.animate; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    onLowChanged: { if (low) drop(); wake() }
     visible: beatCount > 0
 
     // ---------------------------------------------------------------- sizes: the prototype's, drawn at 1920 x 1080
@@ -73,7 +81,8 @@ Item
     readonly property int numH: Math.max(15, Math.round(20 * u))
     readonly property real ribY: px(ribY0 - lift * rowE)
     readonly property real liveH: ribY - 2 - liveY
-    readonly property int lineX: Math.round(470 * u)           // where the music is
+    readonly property int lineX: Math.round(470 * u + (lowX - 470 * u) * lowE)           // where the music is
+    onLineXChanged: wake()
     readonly property real tagMin: Math.max(80, Math.round(98 * u))
     readonly property real bigH: Math.max(36, Math.round(62 * Math.min(u, (ribY0 - liveY) / 130)))
     readonly property real bigU: bigH / 62
@@ -347,7 +356,7 @@ Item
     readonly property real loopMs0: { var dep = gridTick; return loopOn ? manager.waveMs(loopA) : 0 }
     readonly property real loopMs1: { var dep = gridTick; return loopOn ? manager.waveMs(loopB + 1) : 0 }
     readonly property string loopName: { var n = loopOn ? loopB - loopA + 1 : 0; return n % 4 === 0 ? n / 4 + " " + (n === 4 ? qsTr("BAR") : qsTr("BARS")) : n + " " + (n === 1 ? qsTr("BEAT") : qsTr("BEATS")) }
-    readonly property bool loopStands: loopOn && (loopMs1 - loopMs0) * k0 < width - lineX - 60 * u
+    readonly property bool loopStands: loopOn && (loopMs1 - loopMs0) * k0 < (low ? lowW : width) - lineX - 60 * u
 
     function camera(dt, real)
     {
@@ -1594,7 +1603,7 @@ Item
         Rectangle
         {
             readonly property real a: card.px(card.clamp(card.ox + card.camLeft * card.ovK, card.ox - 4, card.width - card.ox))
-            x: a; width: card.px(card.clamp(card.ox + (card.camLeft + card.width / card.camK) * card.ovK, card.ox, card.width - card.ox + 4)) - a
+            x: a; width: card.px(card.clamp(card.ox + (card.camLeft + (card.width + (card.lowW - card.width) * card.lowE) / card.camK) * card.ovK, card.ox, card.width - card.ox + 4)) - a
             y: card.owY - 1; height: card.owH + 3; radius: Math.round(5 * card.u); color: "#24242C"
         }
         TrackWave
@@ -1682,7 +1691,7 @@ Item
         objectName: "waveformInput"
         anchors.fill: undefined
         width: card.width; height: card.ribY + card.ribH + 4
-        enabled: card.seen
+        enabled: card.seen && !card.low
         z: 4
         onPressedAt: (x, y) => card.press(x, y)
         onMovedTo: (x, y) => card.move(x, y)

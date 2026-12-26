@@ -17,6 +17,9 @@
 // button (door), and the line that takes LOOK's first row while something waits for the next section (waitBar). It asks the engine
 // for everything (control*, and nothing of it is remembered here); an engine without them: no button, nothing at all.
 //
+// TRACK_APP_CONTROL2_R713: CONTROL has two pages. This card is LAMPS; PLACES is TrackControlPlaces.qml, and the key with two dots beside the button
+// turns between them. The surface of both is the room itself (TrackControlRoom.qml). An engine without page 2: no key.
+//
 // A finger is this file's own business: each pad follows all its fingers, the surface its first one, and whatever takes
 // them away - the card turned, SETUP, HELP, a list over the page, the window in the back, no track - lets go (cut()).
 // Whatever moves is drawn by one clock (step()), some 28 pictures a second, and only while something moves.
@@ -52,9 +55,31 @@ Item
     readonly property bool waiting: has && engine.controlWaiting === true
     readonly property string waitFor: has ? engine.controlWaitFor : ""
     readonly property int waitCount: has ? engine.controlWaitCount : 0
+    // TRACK_APP_CONTROL2_R713: page 2
+    readonly property bool two: has && engine.controlPlaces !== undefined
+    readonly property int tapMs: two ? engine.controlTapMs : 440               // shorter is a tap: it stays
+    readonly property int crowd: two ? engine.controlCrowdState : 0             // 0 off, 1 on, 2 on its way out
+    readonly property int roof: two ? engine.controlRoofState : 0
+    readonly property int flip: two ? engine.controlFlipState : 0
+    readonly property bool flipped: two && engine.controlFlipped === true       // the lamps are changed over in this beat
+    property bool flipSeen: false                                               // ... they have been, since he asked for it
+    onFlippedChanged: if (flipped) flipSeen = true
+    onFlipChanged: if (flip === 0) flipSeen = false
+    // the spot whose light is on (0 none), and the one that goes out on the 1
+    function spotIn(state) { var l = two ? engine.controlSpots : []; for (var i = 0; i < l.length; i++) if (l[i].state === state) return l[i].n; return 0 }
+    readonly property int spotOn: spotIn(1)
+    readonly property int spotGoes: spotIn(2)
+    // everything of his that goes on by itself, and whether it waits for the beat it is given back on (0 no, 1 it runs, 2 it goes)
+    readonly property var going: two && engine.controlGoing !== undefined ? engine.controlGoing : []
+    function goes(what) { for (var i = 0; i < going.length; i++) if (going[i].what === what) return going[i].state; return 0 }
+    readonly property bool leaves: { for (var i = 0; i < going.length; i++) if (going[i].state === 2) return true; return false }
+    readonly property int line: two && engine.controlFigure.points !== undefined ? engine.controlFigure.state : 0
 
     // ---------------------------------------------------------------- which side is up. Forgotten when the app closes
     property bool up: false                     // the CONTROL card
+    property bool second: false                 // ... its second page: it opens on the one he left
+    readonly property bool twoUp: two && second
+    function leaf() { second = !second; wake(200) }
     property bool back: false                   // it was up when WAIT FOR turned it round: it comes back when that is over
     readonly property bool shown: up && has && !page.helpOpen           // HELP explains LOOK
     readonly property bool waits: waiting && !shown                     // LOOK, with what waits on it
@@ -94,6 +119,11 @@ Item
         var l = []
         if (againOn) l.push(qsTr("AGAIN"))
         if (ball > 0) l.push(qsTr("BALL"))
+        if (crowd === 1) l.push(qsTr("CROWD"))
+        if (roof === 1) l.push(qsTr("ROOF"))
+        if (spotOn > 0) l.push(qsTr("SPOT"))
+        if (line === 1) l.push(qsTr("DRAW"))
+        if (flip === 1) l.push(qsTr("FLIP"))
         if (waiting) l.push(qsTr("WAIT FOR"))
         return l
     }
@@ -102,6 +132,11 @@ Item
         if (waiting) engine.controlWaitClear()              // first: until then the tiles' calls wait too
         if (againOn) engine.controlAgain()
         if (ball > 0) engine.controlBall()
+        if (crowd === 1) engine.controlCrowd(false, false)
+        if (roof === 1) engine.controlRoof(false, false)
+        if (spotOn > 0) engine.controlSpotGo(spotOn, false)
+        if (line === 1) engine.controlDrawStop()
+        if (flip === 1) engine.controlFlip(false, false)
     }
 
     // ---------------------------------------------------------------- the grid: ten columns over LOOK's seven rows
@@ -111,12 +146,57 @@ Item
     readonly property real rowH: page.rowH
     readonly property real ks: page.ks
     readonly property real doorX: page && look ? look.x : 0          // in the page's column
-    readonly property real cardH: page.deckH
+    // TRACK_APP_CONTROL2_R713 (Tobias 12-25 19:45: "goer waveformen lille naar man aabner control ... og control siden saa stikker lidt op over resten"):
+    // open it is so much higher than LOOK, and its top is under the waveform card's row of names (TrackView says how much)
+    property real rise: 0
+    readonly property real lowY: has ? rise : 0                     // where LOOK's card begins
+    readonly property real cardH: page.deckH + lowY
+    property real grown: shown ? 1 : 0
+    Behavior on grown { enabled: control.shown && control.page.animate === true; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    // it comes up from LOOK's height: what is in it stands where it will stand
+    Item
+    {
+        id: stage
+        objectName: "controlStage"
+        width: parent.width; y: Math.round(control.lowY * (1 - control.grown)); height: control.cardH - y
+        clip: control.grown < 1
+        Item { id: stageIn; width: parent.width; height: control.cardH; y: -stage.y }
+    }
     readonly property real col: (width - 2 * pad - 9 * cg) / 10
     function colX(i) { return pad + i * (col + cg) }
     function colW(n) { return n * col + (n - 1) * cg }
     function rowY(i) { return pad + i * (rowH + g) }
     function rowsH(n) { return n * rowH + (n - 1) * g }
+    // ---- WHERE EVERYTHING STANDS (TRACK_APP_CONTROL2_R713; Tobias 12-25: "rummet ... saa stort som muligt paa siden, saa maa knapperne vaere lidt mindre", r27/LAYOUT.md
+    // section 4). The same on every page here, what is a page's own under it (page 2's at the top of TrackControlPlaces.qml), and nowhere else.
+    // The room at the left, as high as the card; beside it a strip exactly as long: a finger's height in it is its height in the room; then the
+    // keys, from below: DARK, the block of what is hit in time, AGAIN, and what is left on top is each page's own
+    readonly property real guard: 10                                // so much of the strip belongs to the room (a finger that misses its wall)
+    readonly property real playH: Math.max(100, Math.round(0.176 * (cardH - 2 * pad)))                 // a row that is played
+    readonly property real darkH: Math.round(0.155 * (cardH - 2 * pad))
+    readonly property rect atFloor: Qt.rect(0, 0, Math.round(0.625 * cardH), cardH)
+    readonly property rect atStrip: Qt.rect(atFloor.width + g, 0, ks > 0.8 ? Math.round(68 * page.kw) : 48, cardH)
+    readonly property real keyX: atStrip.x + atStrip.width + g
+    readonly property real keyW: width - pad - keyX
+    readonly property rect atBlock: Qt.rect(keyX, cardH - pad - darkH - 2 * g - 2 * playH, keyW, 2 * playH + g)
+    readonly property rect atDark: Qt.rect(keyX, atBlock.y + atBlock.height + 18, keyW, darkH + g - 18)       // 18 away from what is played: hit too low it would be dark
+    readonly property real freeH: atBlock.y - g - pad               // over the block
+    readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // page 2's colours and its CROWD, ROOF, FLIP ...
+    readonly property real standH: Math.round(0.30 * (freeH - 2 * g - cg))
+    readonly property real againH: freeH - 2 * g - cg - 2 * inkH - standH                              // ... and AGAIN has the rest, on both pages
+    readonly property rect atAgain: Qt.rect(keyX, atBlock.y - g - againH, keyW, againH)
+    readonly property rect atOwn: Qt.rect(keyX, pad, keyW, atAgain.y - g - pad)
+    // the i'th of n beside each other in r, whole pixels
+    function beside(r, i, n, gap) { var w = (r.width - (n - 1) * gap) / n, a = Math.round(r.x + i * (w + gap)); return Qt.rect(a, r.y, Math.round(r.x + i * (w + gap) + w) - a, r.height) }
+    // page 1's own
+    readonly property rect atWait: Qt.rect(atOwn.x, atOwn.y, atOwn.width, Math.round((atOwn.height - g) / 2))
+    readonly property rect atBall: Qt.rect(atOwn.x, atWait.y + atWait.height + g, atOwn.width, atOwn.height - g - atWait.height)
+    // the pads two and two; the odd one last has the whole row
+    function atPad(i, n)
+    {
+        var rows = n > 2 ? 2 : 1, h = (atBlock.height - (rows - 1) * g) / rows, y = atBlock.y + Math.floor(i / 2) * (h + g)
+        return beside(Qt.rect(atBlock.x, y, atBlock.width, h), i === n - 1 && n % 2 === 1 ? 0 : i % 2, i === n - 1 && n % 2 === 1 ? 1 : 2, cg)
+    }
     readonly property color tone: engine && engine.currentColour ? page.swatch(engine.currentColour) : "#3D86C4"        // the room's, as RIG's faders
     readonly property color partner: engine && engine.flashHue ? page.swatch(engine.flashHue) : tone                    // ... and the look's second one
     readonly property real beatMs: manager && manager.engineTempo > 40 ? 60000 / manager.engineTempo : manager && manager.liveBpm > 40 ? 60000 / manager.liveBpm : 480
@@ -198,144 +278,18 @@ Item
 
     // the half beats: what waits, and the ball on its way, blink on them. On the beat: the new
     property bool half: true
-    readonly property bool blinks: (waits && waitCount > 0) || (live && ball === 1)
+    readonly property bool blinks: (waits && waitCount > 0) || (live && ball === 1) || (live && (leaves || (twoUp && (crowd === 2 || roof === 2 || flip === 1 || spotGoes > 0))))
     onBlinksChanged: half = true
     readonly property int beat: page.currentBeat
     onBeatChanged: if (blinks) { half = true; halves.restart() }
     Timer { id: halves; interval: control.beatMs / 2; repeat: true; running: control.blinks; onTriggered: control.half = !control.half }
 
     // ================================================================ pieces
-    // a word on a tile: gets smaller where it does not fit, never cut
-    component Words: Text
-    {
-        property real room: 100
-        property real px: 14
-        property real air: 0.08
-        width: Math.min(Math.ceil(implicitWidth), Math.max(0, room))
-        fontSizeMode: implicitWidth > room ? Text.HorizontalFit : Text.FixedSize
-        minimumPixelSize: 9
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        textFormat: Text.PlainText
-        color: "#FFFFFF"
-        font.weight: Font.ExtraBold
-        font.pixelSize: px
-        font.letterSpacing: px * air
-        font.wordSpacing: 0.08 * px
-    }
-
-    // the mockup's own small drawings, on 24 x 24
-    component Drawing: Canvas
-    {
-        property string kind: ""
-        property color ink: "#FFFFFF"
-        property real pen: 1.7
-        height: width
-        onKindChanged: requestPaint()
-        onInkChanged: requestPaint()
-        onPenChanged: requestPaint()
-        onPaint:
-        {
-            var c = getContext("2d"); c.reset(); c.scale(width / 24, height / 24)
-            c.strokeStyle = ink; c.lineWidth = pen; c.lineCap = "round"; c.lineJoin = "round"
-            function round(x, y, r) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.stroke() }
-            function draw(d) { c.path = d; c.stroke() }
-            if (kind === "bars") draw("M3 18h18v4H3zM5 15L2 4M10 15L8 2M15 15L16 2M20 15L23 4")
-            else if (kind === "strobes") { draw("M3 2h18v20H3z"); round(8, 7, 2); round(16, 7, 2); round(8, 17, 2); round(16, 17, 2) }
-            else if (kind === "heads") { round(12, 9, 6.5); draw("M4 9v10h16V9M3 22h18") }
-            else if (kind === "laser")
-            {
-                round(12, 12, 2)
-                draw("M12 9C5 -1 18 -1 15 9M15 12c10 -7 10 6 0 3M12 15c7 10 -6 10 -3 0M9 12C-1 19 -1 6 9 9")
-            }
-            else if (kind === "ball") { draw("M12 1.5v3.5"); round(12, 14, 8.5); draw("M3.5 14h17M5 9.5h14M5 18.5h14M12 5.5c-5 5 -5 12 0 17M12 5.5c5 5 5 12 0 17") }
-            else if (kind === "hand")
-            {
-                c.beginPath()
-                c.moveTo(8, 13); c.lineTo(8, 5.2); c.arc(9.7, 5.2, 1.7, Math.PI, 0); c.lineTo(11.4, 11)
-                c.moveTo(11.4, 10.5); c.lineTo(11.4, 3.7); c.arc(13.1, 3.7, 1.7, Math.PI, 0); c.lineTo(14.8, 11)
-                c.moveTo(14.8, 6); c.arc(16.5, 6, 1.7, Math.PI, 0); c.lineTo(18.2, 14.5)
-                c.bezierCurveTo(18.2, 19, 15.5, 21.5, 11.8, 21.5); c.bezierCurveTo(8.5, 21.5, 7, 20, 5.5, 17.3)
-                c.lineTo(3.3, 13.2); c.bezierCurveTo(2.7, 12, 4.4, 10.7, 5.6, 11.9); c.lineTo(8, 14.3)
-                c.stroke()
-            }
-        }
-    }
-
-    // the short line of a control his controller has (TrackView's MidiMark)
-    component Mark: Rectangle
-    {
-        property var of: [ parent ? parent.objectName : "" ]
-        property color ink: "#9DBAD6"
-        readonly property bool on: { if (control.page.midiLearnOn) return false; for (var i = 0; i < of.length; i++) if (control.page.midiOf[of[i]] !== undefined) return true; return false }
-        objectName: on ? "midiMark:" + of[0] : ""
-        x: Math.round(10 * control.ks); y: Math.round(7 * control.ks)
-        width: Math.max(8, Math.round(14 * control.ks)); height: Math.max(2, Math.round(3 * control.ks)); radius: height / 2
-        antialiasing: true
-        color: ink
-        visible: on
-        opacity: 0.75
-    }
-
-    // FINGERS. The mouse, and over it the touch points, as the page's TouchInput - but all the fingers on it count: a second
-    // one is another hit, and it is let go when the last one leaves. A finger is this control's own as long as it is down,
-    // wherever it slides. gone: they were taken away. Once a second it says that it is still there (the engine lets go of
-    // a finger it has not heard of for 3 s)
-    component Fingers: Item
-    {
-        id: fin
-        anchors.fill: parent
-        property bool on: true
-        property bool down: false
-        signal pressed(real x, real y)
-        signal moved(real x, real y)
-        signal released(real x, real y, bool inside)
-        signal gone()
-        signal still()
-        signal next(real x, real y)             // the first one left, and the one that came after it is still there
-        property var ids: []                    // the fingers, in the order they came. The mouse is -1
-        property var at: ({})                   // ... and where each of them is
-        property real px: 0
-        property real py: 0
-        function inside(x, y) { return x >= -4 && y >= -4 && x <= width + 4 && y <= height + 4 }
-        property bool due: false                // gone is still to be said
-        function land(id, x, y) { say(); if (!on || ids.indexOf(id) >= 0) return; ids.push(id); at[id] = [x, y]; if (ids[0] === id) { px = x; py = y } down = true; pressed(x, y) }
-        function slide(id, x, y) { at[id] = [x, y]; if (ids[0] === id && (x !== px || y !== py)) { px = x; py = y; moved(x, y) } }
-        function lift(id, x, y)
-        {
-            var i = ids.indexOf(id)
-            if (i < 0) return
-            ids.splice(i, 1)
-            if (ids.length === 0) { down = false; released(x, y, inside(x, y)) }
-            else if (i === 0) { px = at[ids[0]][0]; py = at[ids[0]][1]; next(px, py) }
-        }
-        function drop() { if (ids.length === 0) return; ids = []; down = false; due = true; Qt.callLater(say) }
-        function say() { if (!due) return; due = false; gone() }
-        onOnChanged: if (!on) drop()
-        onVisibleChanged: if (!visible) drop()
-        Connections { target: control; function onCut() { fin.drop() } }
-        Component.onDestruction: { drop(); say() }
-        Timer { interval: 1000; repeat: true; running: fin.down; onTriggered: fin.still() }
-        MouseArea
-        {
-            anchors.fill: parent
-            preventStealing: true
-            onPressed: (m) => fin.land(-1, m.x, m.y)
-            onPositionChanged: (m) => fin.slide(-1, m.x, m.y)
-            onReleased: (m) => fin.lift(-1, m.x, m.y)
-            onCanceled: fin.drop()
-        }
-        MultiPointTouchArea
-        {
-            anchors.fill: parent
-            mouseEnabled: false
-            maximumTouchPoints: 10
-            onPressed: (pts) => { for (var i = 0; i < pts.length; i++) fin.land(pts[i].pointId, pts[i].x, pts[i].y) }
-            onUpdated: (pts) => { for (var i = 0; i < pts.length; i++) fin.slide(pts[i].pointId, pts[i].x, pts[i].y) }
-            onReleased: (pts) => { for (var i = 0; i < pts.length; i++) fin.lift(pts[i].pointId, pts[i].x, pts[i].y) }
-            onCanceled: (pts) => fin.drop()
-        }
-    }
+    // (in files of their own since both pages have them: TRACK_APP_CONTROL2_R713)
+    component Words: TrackControlWords { }
+    component Drawing: TrackControlDrawing { }
+    component Mark: TrackControlMark { host: control }
+    component Fingers: TrackControlFingers { host: control }
 
     // a tile that is tapped (BALL, WAIT FOR, CLEAR, ON THE 1): the page's look. A screen that bounces sends a tap twice: what
     // comes within 400 ms of the last one is that one
@@ -365,9 +319,10 @@ Item
     Rectangle
     {
         id: card
+        parent: stageIn
         objectName: "controlCard"
         width: parent.width; height: control.cardH
-        visible: control.shown
+        visible: control.shown && !control.twoUp
         enabled: control.live
         opacity: control.page.setupOpen ? 0 : 1
         color: control.page.cCard
@@ -378,7 +333,7 @@ Item
         {
             id: surface
             objectName: "controlSurface"
-            x: control.colX(0); y: control.rowY(0); width: control.colW(4); height: control.rowsH(6)
+            x: control.atFloor.x; y: control.atFloor.y; width: control.atFloor.width; height: control.atFloor.height
             radius: control.page.tileR
             color: "#07070A"
             opacity: control.plays ? 1 : 0.32
@@ -390,8 +345,13 @@ Item
             property real x0: 0
             property real y0: 0
             property bool lifted: false         // it left: a stroke or a throw is being decided
-            function sx(x) { return Math.max(0, Math.min(1, x / width)) }
-            function sy(y) { return Math.max(0, Math.min(1, 1 - y / height)) }
+            property bool walks: false          // the light is with it (not: it is on a chip)
+            property real chipX: 0
+            property real chipY: 0
+            // (TRACK_APP_CONTROL2_R713: it is the room, in its own proportions: a place on the drawing is that place in the room, and beyond a wall
+            // the nearest place on it counts. How fast he goes is told by his finger alone, also where it has left the walls)
+            function sx(x) { return floor.inX(x) }
+            function sy(y) { return floor.inY(y) }
             function put(x, y)
             {
                 var now = Date.now(), l = trace[trace.length - 1]
@@ -413,11 +373,11 @@ Item
                 var a = trace[0], z = trace[trace.length - 1], now = Date.now()
                 var dt = Math.max(16, z[0] - a[0]), mine = z[0] - downAt, real = kept - rest
                 if (kept >= 0 && real > mine + 40) dt *= real / Math.max(16, mine)
-                var vx = (z[1] - a[1]) / dt * 1000, vy = (z[2] - a[2]) / dt * 1000, v = Math.sqrt(vx * vx + vy * vy)
+                var vx = (z[1] - a[1]) / dt * 1000, vy = (z[2] - a[2]) / dt * 1000, v = floor.swing(vx, vy)
                 var still = (rest >= 0 ? rest : now - z[0]) > 130
-                var way = Math.sqrt((z[1] - x0) * (z[1] - x0) + (z[2] - y0) * (z[2] - y0))
+                var way = floor.swing(z[1] - x0, z[2] - y0), ex = Math.max(0, Math.min(1, z[1])), ey = Math.max(0, Math.min(1, z[2]))
                 if (!still && v > 0.9 && way > 0.1) control.engine.controlThrow(x0, y0, vx, vy, v > 2.2)
-                else control.engine.controlTouch(2, z[1], z[2])
+                else control.engine.controlTouch(2, ex, ey)
                 control.read()
                 dot.place(true)
                 control.wake(160)
@@ -426,24 +386,62 @@ Item
             {
                 var a = sx(x), b = sy(y)
                 lifted = false; trace = []; downAt = Date.now(); x0 = a; y0 = b
-                put(a, b)
+                walks = true
+                put(floor.rawX(x), floor.rawY(y))
                 control.engine.controlTouch(phase, a, b)
                 dot.place(true)
             }
             Fingers
             {
                 id: surfFin
-                on: control.plays && !control.page.midiLearnOn
-                onPressed: (x, y) => { if (ids.length === 1) surface.begin(x, y, 0) }       // one finger at a time ...
-                onNext: (x, y) => surface.begin(x, y, 1)                                    // ... he walks with two: the light goes over to the one that is left
+                parent: surfPlace
+                // (a deck that stands still: only a chip can be tapped)
+                on: (control.plays || (chips.count > 0 && !surface.walks)) && !control.page.midiLearnOn
+                onPressed: (x, y) =>                                                        // one finger at a time ...
+                {
+                    if (ids.length > 1) { chips.tap(chips.at(x, y)); return }               // (the other hand on a chip)
+                    surface.walks = false
+                    surface.chipX = x; surface.chipY = y
+                    chips.pressed = chips.at(x, y)
+                    if (chips.pressed === "" && control.plays) surface.begin(x, y, 0)
+                }
+                onNext: (x, y) =>                                                           // ... he walks with two: the light goes over to the one that is left
+                {
+                    var on = surface.walks
+                    chips.pressed = ""
+                    if (control.plays) surface.begin(x, y, on ? 1 : 0)
+                }
                 onMoved: (x, y) =>
                 {
-                    var a = surface.sx(x), b = surface.sy(y)
-                    if (surface.put(a, b)) { control.engine.controlTouch(1, a, b); control.wake(100) }
+                    if (chips.pressed !== "")
+                    {
+                        // a stroke that begins on a chip is still a stroke
+                        if (Math.abs(x - surface.chipX) + Math.abs(y - surface.chipY) < 0.054 * floor.hand1) return
+                        chips.pressed = ""
+                        if (control.plays) surface.begin(surface.chipX, surface.chipY, 0)
+                    }
+                    if (!surface.walks || !surface.put(floor.rawX(x), floor.rawY(y))) return
+                    control.engine.controlTouch(1, surface.sx(x), surface.sy(y))
+                    dot.place(false)                                    // the ring goes with the finger, not with the clock
+                    control.wake(100)
                 }
-                onReleased: (x, y, inside) => { surface.lifted = true; Qt.callLater(surface.decide, -1, -1) }
-                onGone: { surface.lifted = false; control.engine.controlTouch(3, surface.sx(px), surface.sy(py)); control.read(); dot.place(true) }
-                onStill: control.engine.controlTouch(1, surface.sx(px), surface.sy(py))
+                onReleased: (x, y, inside) =>
+                {
+                    var chip = chips.pressed
+                    chips.pressed = ""
+                    if (chip !== "") chips.tap(chip)
+                    else if (surface.walks) { surface.lifted = true; Qt.callLater(surface.decide, -1, -1) }
+                    surface.walks = false
+                }
+                onGone:
+                {
+                    chips.pressed = ""; surface.lifted = false
+                    if (surface.walks) control.engine.controlTouch(3, surface.sx(px), surface.sy(py))
+                    surface.walks = false
+                    control.read()
+                    dot.place(true)
+                }
+                onStill: if (surface.walks) control.engine.controlTouch(1, surface.sx(px), surface.sy(py))
                 // the screen's own clock: it hears of the finger's end after the two above, in the same breath
                 Item
                 {
@@ -459,42 +457,68 @@ Item
                 }
             }
 
-            // ---- what is drawn on it
-            Words
+            // ---- what is drawn on it: the room, with the light that is in it now, and over it what is his
+            TrackControlRoom
             {
-                anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(12 * control.ks)
-                room: surface.width - 8; text: qsTr("BACK WALL"); px: control.page.ts(14); air: 0.2; color: "#4A4A55"
+                id: floor
+                anchors.fill: parent
+                host: control
+                seen: card.visible && control.live && !control.page.midiLearnOn
+                finger: surfFin.down
+                hand: dot.visible
+                pool: control.spot.pool > 0 ? control.spot.pool : 0
+                chips: chips.count > 0
+                // between the pixels a flick had on the low card and as many times more as the room has grown: a big room is drawn on faster too
+                hand1: Math.sqrt(control.rowsH(6) * roomH)
+                marks.hand: dot.visible ? 1 : 0
+                marks.resting: dot.opacity < 1
+                // where the light is, over the whole floor: his finger hides the place itself
+                Rectangle { visible: dot.visible; x: Math.round(dot.u * parent.width) - 1; width: 2; height: parent.height; color: "#FFFFFF"; opacity: 0.16 }
+                Rectangle { visible: dot.visible; y: Math.round((1 - dot.v) * parent.height) - 1; height: 2; width: parent.width; color: "#FFFFFF"; opacity: 0.16 }
+                // a throw's line (below)
+                Rectangle
+                {
+                    id: stripe
+                    objectName: "controlStripe"
+                    property point a: Qt.point(0, 0)
+                    property point b: Qt.point(0, 0)
+                    property double from: 0
+                    property int ms: 0
+                    visible: false
+                    width: 2 * (surface.width + surface.height); height: Math.max(10, Math.round(22 * control.ks))
+                    antialiasing: true
+                    color: control.partner
+                    function place(now)
+                    {
+                        var t = ms > 0 ? (now - from) / ms : 1
+                        visible = t < 1
+                        if (!visible) { ms = 0; return }
+                        x = a.x + (b.x - a.x) * t - width / 2
+                        y = a.y + (b.y - a.y) * t - height / 2
+                    }
+                    Connections { target: control; function onStep(now) { if (stripe.ms > 0) stripe.place(now) } }
+                }
             }
-            Words
-            {
-                anchors.horizontalCenter: parent.horizontalCenter; y: surface.height - height - Math.round(12 * control.ks)
-                room: surface.width - 8; text: qsTr("DJ"); px: control.page.ts(14); air: 0.2; color: "#4A4A55"
-            }
-            Drawing
-            {
-                objectName: "controlHand"
-                anchors.centerIn: parent
-                visible: !dot.visible && !stripe.visible
-                width: Math.round(84 * control.ks)
-                kind: "hand"; ink: "#2B2B35"; pen: 1.4
-            }
-            Rectangle { visible: dot.visible; x: dot.x + dot.width / 2 - 1; width: 2; height: parent.height; color: "#2C2C36" }
-            Rectangle { visible: dot.visible; y: dot.y + dot.height / 2 - 1; height: 2; width: parent.width; color: "#2C2C36" }
-            Rectangle
+            // the light under his finger, and where he left it: TrackRoomMarks draws the ring, this knows where
+            Item
             {
                 id: dot
                 objectName: "controlDot"
+                property real u: 0
+                property real v: 0
                 visible: false
-                width: Math.round(92 * control.ks); height: width; radius: width / 2
-                color: control.tone
+                width: 2 * floor.marks.reach; height: width
+                x: floor.atX(u) - width / 2; y: floor.atY(v) - height / 2
                 function place(now)
                 {
-                    var f = surfFin.down, s = control.spot, there = f || s.x !== undefined
+                    // (page 2's light is page 2's)
+                    var f = surfFin.down && surface.walks, s = control.spot, there = f || (s.x !== undefined && s.page !== 2)
                     visible = there
                     if (!there) return
-                    x = (f ? surface.sx(surfFin.px) : s.x) * surface.width - width / 2
-                    y = (1 - (f ? surface.sy(surfFin.py) : s.y)) * surface.height - height / 2
+                    u = f ? surface.sx(surfFin.px) : s.x
+                    v = f ? surface.sy(surfFin.py) : s.y
                     opacity = f || s.down === true ? 1 : 0.6
+                    floor.marks.finger = Qt.point(u, v)
                 }
                 Connections { target: control; function onStep(now) { dot.place(false) } }
             }
@@ -502,33 +526,11 @@ Item
             function wave(x, y, x2, y2, ms)
             {
                 if (ms <= 0) return
-                stripe.a = Qt.point(x * width, (1 - y) * height); stripe.b = Qt.point(x2 * width, (1 - y2) * height)
+                stripe.a = Qt.point(x * floor.roomW, (1 - y) * floor.roomH); stripe.b = Qt.point(x2 * floor.roomW, (1 - y2) * floor.roomH)
                 stripe.from = Date.now(); stripe.ms = ms
                 stripe.rotation = Math.atan2(stripe.b.y - stripe.a.y, stripe.b.x - stripe.a.x) * 180 / Math.PI + 90
                 stripe.place(stripe.from)
                 control.wake(ms + 60)
-            }
-            Rectangle
-            {
-                id: stripe
-                objectName: "controlStripe"
-                property point a: Qt.point(0, 0)
-                property point b: Qt.point(0, 0)
-                property double from: 0
-                property int ms: 0
-                visible: false
-                width: 2 * (surface.width + surface.height); height: Math.max(12, Math.round(26 * control.ks))
-                antialiasing: true
-                color: control.partner
-                function place(now)
-                {
-                    var t = ms > 0 ? (now - from) / ms : 1
-                    visible = t < 1
-                    if (!visible) { ms = 0; return }
-                    x = a.x + (b.x - a.x) * t - width / 2
-                    y = a.y + (b.y - a.y) * t - height / 2
-                }
-                Connections { target: control; function onStep(now) { if (stripe.ms > 0) stripe.place(now) } }
             }
             Mark { of: [ "control:touch-x", "control:touch-y", "control:throw-away", "control:throw-back", "control:throw-left", "control:throw-right" ] }
 
@@ -564,28 +566,44 @@ Item
             }
         }
 
+        // the finger's place reaches over the gap and WIND UP's first 10 pixels: a finger that aims at the wall never winds the room up
+        Item { id: surfPlace; objectName: "controlSurfacePlace"; z: 2; x: surface.x; y: surface.y; width: control.atStrip.x + control.guard - x; height: surface.height }
+
+        // ------------------------------------------------ what was begun on the other page has no key here (r23/GIVEBACK.md)
+        TrackControlChips
+        {
+            id: chips
+            objectName: "controlChips"
+            host: control
+            keys: [ "AGAIN", "BALL" ]
+            x: surface.x; y: surface.y; width: surface.width; height: surface.height
+            visible: !control.page.midiLearnOn
+            faint: surface.walks
+        }
+
         // ------------------------------------------------ BALL and WAIT FOR, under it
         Tap
         {
             id: ballTile
             objectName: "control:ball"
-            x: control.colX(0); y: control.rowY(6); width: control.colW(2); height: control.rowH
+            x: control.atBall.x; y: control.atBall.y; width: control.atBall.width; height: control.atBall.height
             can: control.plays || (control.ready && control.ball > 0)
-            gold: control.ball === 2 || (control.ball === 1 && control.half)
-            onTapped: control.engine.controlBall()
+            // on its way in and on its way out it blinks; tapped while it goes: at once
+            gold: control.ball > 0 && ((control.ball === 2 && control.goes("BALL") !== 2) || control.half)
+            onTapped: { if (control.goes("BALL") === 2) control.engine.controlEnd("BALL"); else control.engine.controlBall() }
             Row
             {
                 anchors.centerIn: parent
                 spacing: Math.round(9 * control.ks)
                 Drawing { anchors.verticalCenter: parent.verticalCenter; width: Math.max(18, Math.round(24 * control.ks)); kind: "ball"; pen: 2; ink: ballTile.ink }
-                Words { anchors.verticalCenter: parent.verticalCenter; room: ballTile.width - Math.round(50 * control.ks); text: qsTr("BALL"); px: control.page.ts(14); air: control.page.tileAir; font.weight: Font.Bold; color: ballTile.ink }
+                Words { anchors.verticalCenter: parent.verticalCenter; room: ballTile.width - Math.round(50 * control.ks); text: qsTr("BALL"); px: control.page.ts(17); air: control.page.tileAir; font.weight: Font.Bold; color: ballTile.ink }
             }
         }
         Tap
         {
             id: waitTile
             objectName: "control:wait"
-            x: control.colX(2); y: control.rowY(6); width: control.colW(2); height: control.rowH
+            x: control.atWait.x; y: control.atWait.y; width: control.atWait.width; height: control.atWait.height
             can: control.ready && (control.waiting || control.waitFor !== "")
             gold: control.waiting
             // open already: only back to LOOK, where it is chosen
@@ -596,17 +614,35 @@ Item
                 Words
                 {
                     objectName: "controlWaitWords"
-                    anchors.horizontalCenter: parent.horizontalCenter; room: waitTile.width - 8
-                    text: !control.waiting ? qsTr("WAIT FOR") : control.waitCount === 1 ? qsTr("1 WAITS") : qsTr("%1 WAIT").arg(control.waitCount)
-                    px: control.page.ts(13); air: 0.04; font.weight: Font.Bold; color: waitTile.ink
+                    anchors.horizontalCenter: parent.horizontalCenter; room: waitTile.width - 16
+                    text: !control.waiting ? qsTr("WAIT FOR") + (control.page.midiLearnOn || control.waitFor === "" ? "" : " " + control.waitFor.toUpperCase()) : control.waitCount === 1 ? qsTr("1 WAITS") : qsTr("%1 WAIT").arg(control.waitCount)
+                    px: control.page.ts(17); air: 0.04; font.weight: Font.Bold; color: waitTile.ink
                 }
                 Words
                 {
-                    visible: text !== "" && !control.page.midiLearnOn       // LEARN's tag has the upper half
+                    visible: control.waiting && text !== "" && !control.page.midiLearnOn       // LEARN's tag has the upper half
                     anchors.horizontalCenter: parent.horizontalCenter; room: waitTile.width - 8
                     text: !control.waiting ? control.waitFor.toUpperCase() : control.page.controlAhead(control.waitFor).toUpperCase()
-                    px: control.page.ts(13); air: 0.04; font.weight: Font.Bold; color: waitTile.ink
+                    px: control.page.ts(17); air: 0.04; font.weight: Font.Bold; color: waitTile.ink
                 }
+            }
+        }
+
+        // TRACK_APP_LASERSWITCH_R712: the LASER pad is dimmed (controlOn has no "laser") while RIG's CONTROL key for it is off: why
+        Item
+        {
+            objectName: "controlLaserOff"
+            readonly property int at: control.types.indexOf("laser")
+            readonly property rect pad: control.atPad(Math.max(0, at), control.types.length)
+            visible: at >= 0 && control.has && control.engine.aniControlOn === false && !control.page.midiLearnOn
+            z: 1
+            x: pad.x; y: pad.y; width: pad.width; height: pad.height
+            Words
+            {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom; anchors.bottomMargin: Math.max(3, Math.round(4 * control.ks))
+                room: parent.width - 12
+                text: qsTr("LASER OFF \u00B7 RIG"); px: control.page.ts(13); air: 0.04; color: control.page.cSoft
             }
         }
 
@@ -614,209 +650,28 @@ Item
         Repeater
         {
             model: control.types.length
-            Rectangle
+            TrackControlPad
             {
-                id: tile
-                readonly property string type: control.types[index] || ""
                 objectName: "control:" + type
-                readonly property int n: control.types.length
-                readonly property bool can: control.plays && control.typesOn.indexOf(type) >= 0
-                readonly property bool isHeld: padFin.down || control.held.indexOf(type) >= 0
-                // two and two; the odd one last has the whole row
-                readonly property bool wide: index === n - 1 && n % 2 === 1
-                readonly property int row: Math.floor(index / 2)
-                readonly property int tall: n > 2 ? 2 : 4
-                x: control.colX(4 + (index % 2) * 3); width: control.colW(wide ? 6 : 3)
-                y: control.rowY(row * tall); height: control.rowsH(tall)
-                radius: control.page.tileR
-                color: "#2B2B33"
-                opacity: can ? 1 : 0.3
-                property real glow: 0           // how much of the hit is left
-                property double hitAt: 0
-                property int hitMs: 0
-                readonly property bool inked: glow > 0.5 && control.page.lum(control.tone) > 0.5
-                readonly property color ink: inked ? "#0B0B0E" : "#FFFFFF"
-                function fade(now)
-                {
-                    var t = hitMs > 0 ? (now - hitAt) / hitMs : 9
-                    if (t > 1.5) { t = 9; hitMs = 0 }
-                    glow = Math.max(padFin.down ? 0.22 : 0, t < 9 ? Math.pow(10, -Math.max(0, t)) : 0)
-                }
-                Connections
-                {
-                    target: control
-                    function onHit(type, ms) { if (type !== tile.type) return; tile.hitAt = Date.now(); tile.hitMs = Math.max(60, ms); control.wake(1.5 * tile.hitMs + 60) }       // (under his finger it is drawn at once, below)
-                    function onStep(now) { if (tile.glow > 0 || tile.hitMs > 0) tile.fade(now) }
-                }
-                Rectangle { objectName: "controlGlow:" + tile.type; anchors.fill: parent; radius: parent.radius; color: control.tone; opacity: tile.glow; visible: opacity > 0 }
-                Column
-                {
-                    anchors.centerIn: parent
-                    spacing: Math.round(8 * control.ks)
-                    // drawn once in both inks: drawn anew at every hit it would cost a picture more
-                    Item
-                    {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.max(34, Math.round(52 * control.ks)); height: width
-                        Drawing { width: parent.width; kind: tile.type; ink: "#FFFFFF"; opacity: tile.inked ? 0 : 1 }
-                        Drawing { width: parent.width; kind: tile.type; ink: "#0B0B0E"; opacity: tile.inked ? 1 : 0 }
-                    }
-                    Words { anchors.horizontalCenter: parent.horizontalCenter; room: tile.width - 12; text: tile.type.toUpperCase(); px: control.page.ts(19); color: tile.ink }
-                }
-                Rectangle { visible: tile.isHeld && tile.can; anchors.fill: parent; radius: parent.radius; color: "transparent"; border.width: Math.max(3, Math.round(4 * control.ks)); border.color: "#FFFFFF" }
-                Mark { }
-                Fingers
-                {
-                    id: padFin
-                    on: tile.can && !control.page.midiLearnOn
-                    onPressed: (x, y) => { if (ids.length > 1) control.engine.controlPad(tile.type, false); control.engine.controlPad(tile.type, true); tile.fade(Date.now()) }     // a second finger: another hit
-                    onReleased: (x, y, inside) => { control.engine.controlPad(tile.type, false); control.wake(60); tile.fade(Date.now()) }
-                    onGone: { control.engine.controlPad(tile.type, false); tile.fade(Date.now()) }
-                    onStill: control.engine.controlPad(tile.type, true)
-                }
+                host: control
+                type: control.types[index] || ""
+                can: control.plays && control.typesOn.indexOf(type) >= 0
+                readonly property rect at: control.atPad(index, control.types.length)
+                x: at.x; y: at.y; width: at.width; height: at.height
+                iconPx: Math.max(34, Math.round(52 * control.ks)); px: control.page.ts(19); gap: Math.round(8 * control.ks)
             }
         }
 
         // ------------------------------------------------ AGAIN: what it has heard stands in the strip already
-        Rectangle
+        TrackControlAgain
         {
-            id: again
-            objectName: "control:again"
-            readonly property bool can: control.ready && control.againBars > 0
-            readonly property color base: control.againOn ? control.page.cGold : can ? control.page.cPick : control.page.cBtn
-            readonly property color ink: control.againOn ? control.page.cGoldInk : can ? "#FFFFFF" : "#6B6B76"
-            readonly property var marks: control.has && control.shown ? control.engine.controlAgainMarks : []
-            property bool mine: false                       // this press did it
-            property int pressAt: -4
-            x: control.colX(4); y: control.rowY(4); width: control.colW(6); height: control.rowH
-            radius: control.page.tileR
-            color: againFin.down && can ? Qt.lighter(base, 1.25) : base
-            opacity: control.ready ? 1 : 0.32
-            Column
-            {
-                width: Math.round(176 * control.page.kw)
-                anchors.verticalCenter: parent.verticalCenter
-                Words { anchors.horizontalCenter: parent.horizontalCenter; room: parent.width - 12; text: qsTr("AGAIN"); px: control.page.ts(19); color: again.ink }
-                Words
-                {
-                    objectName: "controlAgainBars"
-                    visible: control.againBars > 0
-                    anchors.horizontalCenter: parent.horizontalCenter; room: parent.width - 12
-                    text: control.againBars === 1 ? qsTr("1 BAR") : qsTr("%1 BARS").arg(control.againBars)
-                    px: control.page.ts(12); air: 0; font.weight: Font.DemiBold; color: again.ink; opacity: 0.85
-                }
-            }
-            Rectangle
-            {
-                id: strip
-                objectName: "controlStrip"
-                x: Math.round(176 * control.page.kw); width: parent.width - x - Math.round(12 * control.ks)
-                height: Math.round(0.64 * parent.height); anchors.verticalCenter: parent.verticalCenter
-                radius: Math.round(6 * control.ks)
-                color: "#0C0C10"
-                clip: true
-                function at(t) { return (0.01 + 0.976 * t) * width }
-                readonly property int beats: 4 * control.againBars
-                Repeater
-                {
-                    model: Math.max(0, strip.beats - 1)
-                    Rectangle
-                    {
-                        readonly property bool bar: (index + 1) % 4 === 0
-                        x: Math.round(strip.at((index + 1) / strip.beats)); width: bar ? 2 : 1; height: strip.height
-                        color: bar ? "#5A5A66" : "#2A2A32"
-                    }
-                }
-                Repeater
-                {
-                    model: again.marks.length
-                    Rectangle
-                    {
-                        readonly property var m: again.marks[index] || ({ t: 0, k: "", w: 0 })
-                        readonly property int lane: [ "bars", "strobes", "heads", "laser" ].indexOf(m.k)
-                        x: Math.round(strip.at(m.t))
-                        width: m.k === "touch" ? Math.max(3, Math.round(0.976 * (m.w || 0) * strip.width)) : Math.max(5, Math.round(9 * control.ks))
-                        y: Math.round((lane >= 0 ? 0.04 + 0.24 * lane : m.k === "touch" ? 0.4 : 0.06) * strip.height)
-                        height: Math.round((lane >= 0 ? 0.21 : m.k === "touch" ? 0.2 : 0.88) * strip.height)
-                        radius: 2
-                        color: control.againOn ? control.page.cGold : "#D6D6DC"
-                    }
-                }
-                Rectangle
-                {
-                    id: line
-                    objectName: "controlLine"
-                    visible: control.againBars > 0
-                    width: 3; height: strip.height
-                    color: "#FFFFFF"
-                    // the engine says it a few times a second; between them it runs on by itself, and stands when the music does
-                    function place(now)
-                    {
-                        if (control.againBars < 1) return
-                        var t = control.againAt + Math.min(200, now - control.againSaid) / (4 * control.againBars * control.beatMs)
-                        x = Math.round(strip.at(t - Math.floor(t)))
-                    }
-                    Connections { target: control; function onStep(now) { line.place(now) } }
-                }
-            }
-            Mark { ink: control.againOn ? again.ink : "#9DBAD6" }
-            Fingers
-            {
-                id: againFin
-                on: control.ready && !control.page.midiLearnOn
-                onPressed: (x, y) =>
-                {
-                    if (ids.length > 1 || !again.can || control.page.bounced(again.pressAt)) return
-                    again.mine = true
-                    again.pressAt = control.page.tapTaken()
-                    control.engine.controlAgain()
-                    control.wake(160)
-                }
-                function leave() { if (again.mine) again.pressAt = control.page.tapTaken(); again.mine = false }
-                onReleased: (x, y, inside) => leave()
-                onGone: leave()
-            }
+            host: control
+            seen: card.visible
+            x: control.atAgain.x; y: control.atAgain.y; width: control.atAgain.width; height: control.atAgain.height
         }
 
         // ------------------------------------------------ DARK TO THE 1
-        Rectangle
-        {
-            id: darkTile
-            objectName: "control:dark"
-            readonly property bool on: control.darkBeats > 0
-            property bool mine: false                       // this finger holds it
-            property int upAt: -4
-            x: control.colX(4); y: control.rowY(5); width: control.colW(3); height: control.rowsH(2)
-            radius: control.page.tileR
-            color: on ? "#F2F2F5" : darkFin.down ? "#1A1A1F" : "#08080A"
-            opacity: control.plays ? 1 : 0.32
-            Column
-            {
-                visible: !darkTile.on
-                anchors.centerIn: parent
-                Words { anchors.horizontalCenter: parent.horizontalCenter; room: darkTile.width - 12; text: qsTr("DARK"); px: control.page.ts(20); air: 0.06; height: Math.round(1.2 * px) }
-                Words { anchors.horizontalCenter: parent.horizontalCenter; room: darkTile.width - 12; text: qsTr("TO THE 1"); px: control.page.ts(20); air: 0.06; height: Math.round(1.2 * px) }
-            }
-            Words
-            {
-                objectName: "controlDarkCount"
-                visible: darkTile.on
-                anchors.centerIn: parent; room: darkTile.width
-                text: String(control.darkBeats); px: Math.round(0.9 * control.page.ts(70)); air: -0.02; color: "#0B0B0E"
-            }
-            Mark { ink: darkTile.on ? "#0B0B0E" : "#9DBAD6" }
-            Fingers
-            {
-                id: darkFin
-                on: control.plays && !control.page.midiLearnOn
-                // (a bounce would take the dark away again)
-                onPressed: (x, y) => { if (ids.length > 1 || control.page.bounced(darkTile.upAt)) return; darkTile.mine = true; control.engine.controlDark(true) }
-                function leave() { if (!darkTile.mine) return; darkTile.mine = false; darkTile.upAt = control.page.tapTaken(); control.engine.controlDark(false) }
-                onReleased: (x, y, inside) => leave()
-                onGone: leave()
-                onStill: if (darkTile.mine) control.engine.controlDark(true)
-            }
-        }
+        TrackControlDark { host: control; x: control.atDark.x; y: control.atDark.y; width: control.atDark.width; height: control.atDark.height }
 
         // ------------------------------------------------ WIND UP: the light sinks as the room is pulled in towards the DJ
         Rectangle
@@ -826,7 +681,7 @@ Item
             readonly property bool drop: control.has && control.engine.controlWindTo === "drop"
             readonly property bool inBars: control.windBeats > 8
             property real way: 0                            // never back
-            x: control.colX(7); y: control.rowY(5); width: control.colW(3); height: control.rowsH(2)
+            x: control.atStrip.x; y: control.atStrip.y; width: control.atStrip.width; height: control.atStrip.height
             radius: control.page.tileR
             color: control.windOn ? "#08080A" : "#2B2B33"
             opacity: control.plays ? 1 : 0.32
@@ -847,18 +702,29 @@ Item
                 readonly property color base: control.page.blend(Qt.color("#08080A"), control.tone, 0.58)
                 color: windFin.down ? Qt.lighter(base, 1.25) : base
             }
-            Words { visible: !control.windOn; anchors.centerIn: parent; room: windTile.width - 12; text: qsTr("WIND UP"); px: control.page.ts(20); air: 0.06 }
-            Row
+            Column
+            {
+                visible: !control.windOn
+                anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(18 * control.ks)
+                spacing: Math.round(14 * control.ks)
+                Drawing { anchors.horizontalCenter: parent.horizontalCenter; width: Math.max(30, Math.round(44 * control.ks)); rotation: 180; kind: "lift"; pen: 2; ink: "#9A9AA6" }
+                Column
+                {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    Words { anchors.horizontalCenter: parent.horizontalCenter; room: windTile.width - 6; text: qsTr("WIND"); px: control.page.ts(18); air: 0.05; height: Math.round(1.15 * px) }
+                    Words { anchors.horizontalCenter: parent.horizontalCenter; room: windTile.width - 6; text: qsTr("UP"); px: control.page.ts(18); air: 0.05; height: Math.round(1.15 * px) }
+                }
+            }
+            Column
             {
                 id: windCount
                 objectName: "controlWindCount"
                 visible: control.windOn
                 anchors.centerIn: parent
-                readonly property real px: Math.round(0.9 * control.page.ts(70))
-                spacing: Math.round(0.3 * px)
-                Words { visible: windTile.drop; anchors.verticalCenter: parent.verticalCenter; room: windTile.width / 2; text: qsTr("DROP"); px: Math.max(11, Math.round(0.36 * windCount.px)); air: 0.06 }
-                Words { id: windNumber; room: windTile.width; text: String(Math.max(1, windTile.inBars ? Math.ceil(control.windBeats / 4) : control.windBeats)); px: windCount.px; air: -0.02 }
-                Words { visible: windTile.inBars; anchors.verticalCenter: parent.verticalCenter; room: windTile.width / 2; text: qsTr("BARS"); px: Math.max(11, Math.round(0.36 * windCount.px)); air: 0.06 }
+                readonly property real px: Math.min(Math.round(0.9 * control.page.ts(70)), Math.round(0.72 * windTile.width))
+                Words { visible: windTile.drop; anchors.horizontalCenter: parent.horizontalCenter; room: windTile.width - 6; text: qsTr("DROP"); px: Math.max(12, Math.round(0.36 * windCount.px)); air: 0.06 }
+                Words { id: windNumber; anchors.horizontalCenter: parent.horizontalCenter; room: windTile.width - 4; text: String(Math.max(1, windTile.inBars ? Math.ceil(control.windBeats / 4) : control.windBeats)); px: windCount.px; air: -0.02 }
+                Words { visible: windTile.inBars; anchors.horizontalCenter: parent.horizontalCenter; room: windTile.width - 6; text: qsTr("BARS"); px: Math.max(12, Math.round(0.36 * windCount.px)); air: 0.06 }
             }
             Mark { }
             Fingers
@@ -873,6 +739,20 @@ Item
         }
     }
 
+    // ================================================================ page 2, in this card's place (TRACK_APP_CONTROL2_R713)
+    Loader
+    {
+        id: places
+        parent: stageIn
+        objectName: "controlTwoPlace"
+        width: parent.width; height: control.cardH
+        active: control.two
+        visible: control.shown && control.twoUp
+        enabled: control.live
+        opacity: control.page.setupOpen ? 0 : 1
+        sourceComponent: TrackControlPlaces { host: control }
+    }
+
     // ================================================================ LOOK while something waits: its first row
     Item
     {
@@ -881,7 +761,7 @@ Item
         visible: control.waits
         enabled: !control.page.setupOpen && !control.page.helpOpen
         opacity: control.page.setupOpen ? 0 : 1
-        x: control.pad; y: control.rowY(0); width: control.width - 2 * control.pad; height: control.rowH
+        x: control.pad; y: control.lowY + control.rowY(0); width: control.width - 2 * control.pad; height: control.rowH
         readonly property real nowW: Math.round(1.5 * control.page.autoW)
         readonly property string ahead: control.page.controlAhead(control.waitFor).toUpperCase()
         Tap
@@ -948,7 +828,7 @@ Item
         visible: control.has
         enabled: !control.page.setupOpen && !control.page.helpOpen
         opacity: control.page.setupOpen ? 0 : 1
-        x: 0; width: control.doorW
+        x: 0; width: control.up && control.two ? Math.round(0.6 * control.doorW - control.cg / 2) : control.doorW
         y: control.cardH + Math.round(0.55 * control.page.gapB)
         height: control.page.footH + control.page.gapB - Math.round(0.55 * control.page.gapB) - Math.max(3, Math.round(5 * control.ks))
         radius: control.page.tileR
@@ -966,9 +846,59 @@ Item
                 objectName: "controlDoorText"
                 anchors.verticalCenter: parent.verticalCenter
                 room: door.width - Math.round(60 * control.ks)
-                text: qsTr("CONTROL") + (control.up ? "" : control.againOn ? " \u00B7 " + qsTr("AGAIN") : control.ball > 0 ? " \u00B7 " + qsTr("BALL") : "")
+                readonly property string running: control.two ? control.engine.controlRunning : control.againOn ? qsTr("AGAIN") : control.ball > 0 ? qsTr("BALL") : ""
+                text: qsTr("CONTROL") + (control.up || running === "" ? "" : " \u00B7 " + running)
                 px: control.page.ts(16); air: 0.14; color: door.ink
             }
+        }
+    }
+    // TRACK_APP_CONTROL2_R713: the key that turns the page, with two dots as HEADS / BARS / LASER has three. It names the page that is up
+    Rectangle
+    {
+        id: leafKey
+        objectName: "controlPage"
+        visible: door.visible && control.up && control.two
+        enabled: door.enabled
+        opacity: door.opacity
+        x: Math.round(0.6 * control.doorW + control.cg / 2); width: control.doorW - x
+        y: door.y; height: door.height; radius: door.radius
+        property int tappedAt: -4
+        color: leafFin.down ? Qt.lighter(control.page.cBtn, 1.3) : control.page.cBtn
+        Row
+        {
+            anchors.centerIn: parent
+            spacing: Math.round(14 * control.ks)
+            Words
+            {
+                objectName: "controlPageText"
+                anchors.verticalCenter: parent.verticalCenter
+                room: leafKey.width - leafDots.width - parent.spacing - 10
+                text: control.twoUp ? qsTr("PLACES") : qsTr("LAMPS")
+                px: control.page.ts(15); air: 0.1; color: control.page.cInk
+            }
+            Row
+            {
+                id: leafDots
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Math.max(5, Math.round(8 * control.ks))
+                Repeater
+                {
+                    model: 2
+                    Rectangle { width: Math.max(8, Math.round(11 * control.ks)); height: width; radius: width / 2; color: (index === 1) === control.twoUp ? "#FFFFFF" : "#4C4C57" }
+                }
+            }
+        }
+    }
+    Item
+    {
+        id: leafPlace
+        visible: leafKey.visible; enabled: leafKey.enabled
+        x: door.width + 1; width: control.doorW + 4 - x
+        y: doorPlace.y; height: doorPlace.height
+        Fingers
+        {
+            id: leafFin
+            onReleased: (x, y, inside) => { if (!inside || control.page.bounced(leafKey.tappedAt)) return; Qt.callLater(control.leaf); leafKey.tappedAt = control.page.tapTaken() }
         }
     }
     // the finger's place: the whole height of the line, and the card's edge over it. (Not inside the button: Qt looks for a
@@ -977,7 +907,7 @@ Item
     {
         id: doorPlace
         visible: door.visible; enabled: door.enabled
-        x: 0; width: door.width + 4
+        x: 0; width: door.width + (leafKey.visible ? 1 : 4)
         y: control.cardH - Math.round(control.pad / 2); height: control.height - y
         Fingers
         {
@@ -990,8 +920,8 @@ Item
     {
         if (!has) return false
         var p = from.mapToItem(doorPlace, x, y)
-        if (p.x < 0 || p.y < 0 || p.x > doorPlace.width || p.y > doorPlace.height) return false
-        Qt.callLater(turn)
+        if (p.x < 0 || p.y < 0 || p.x > control.doorW + 4 || p.y > doorPlace.height) return false
+        Qt.callLater(leafKey.visible && p.x > doorPlace.width ? leaf : turn)
         return true
     }
 }

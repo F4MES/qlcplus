@@ -217,7 +217,9 @@ Rectangle
     // which one runs (solo) and what comes after it (soloUntil). An engine without it: no row, ALL AUTO has the whole of it.
     // As one string: the engine says its list again now and then, and the same list must not build the tiles anew
     readonly property string soloHas: trackEngine && trackEngine.soloTypes ? trackEngine.soloTypes.join("|") : ""
-    readonly property string soloNow: trackEngine && trackEngine.solo ? trackEngine.solo : ""
+    // TRACK_APP_SOLO_R712 (Tobias 12-25: more than one lamp type at a time): every tile is its own on and off, soloOn has those
+    // that are on ("|" between them, as soloHas). An engine that knows one at a time: that one
+    readonly property string soloNow: !trackEngine ? "" : trackEngine.soloOn && trackEngine.soloOn.length > 0 ? trackEngine.soloOn.join("|") : trackEngine.solo ? trackEngine.solo : ""
     readonly property string soloCan: trackEngine && trackEngine.soloReady ? "|" + trackEngine.soloReady.join("|") + "|" : ""
     property int soloAt: -4
     property string soloLast: ""
@@ -1927,11 +1929,22 @@ Rectangle
                 stripFrom: rail.x + railLeft.x + planToggle.width
                 stripTo: rail.x + verdictTools.x + verdictTools.width - thumbRow.width
                 covered: trackViewRoot.setupOpen || trackViewRoot.helpOpen || hazeWarn.visible || oldShowDialog.visible
+                low: controlCard.shown; lowW: trackViewRoot.rigW; lowX: Math.round(trackViewRoot.rigW / 4)          // TRACK_APP_CONTROL2_R713
                 onTouched: { verdictTools.blaming = 0; trackViewRoot.planCardOpen = false }
                 onMixUpChanged: if (mixUp) trackViewRoot.planShut(600)       // TRACK_APP_MIXVIEW_R704: it waited for the card; never both
             }
             // where the empty page's box stands
-            Item { id: waveSpot; x: Math.round(12 * trackViewRoot.ks); width: parent.width - 2 * x; height: parent.height - trackViewRoot.railH }
+            // (TRACK_APP_CONTROL2_R713: with CONTROL up it is the part over RIG)
+            Item { id: waveSpot; x: Math.round(12 * trackViewRoot.ks); y: controlCard.shown ? waveDeck.liveY + trackViewRoot.gapB : 0
+                   width: (controlCard.shown ? trackViewRoot.rigW : parent.width) - 2 * x; height: parent.height - trackViewRoot.railH - y }
+            TrackControlAhead
+            {
+                id: waveAhead
+                anchors.fill: parent
+                z: 3                        // over the wave, beside the rail
+                page: trackViewRoot; deck: waveDeck; on: controlCard.shown
+                rigW: trackViewRoot.rigW; liveW: trackViewRoot.liveW; railH: trackViewRoot.railH
+            }
 
             // R452_EMPTY (Tobias 10-14, mockup C/D/E: "Waiting for track data ... paenere
             // ... en lille guide ... start Beat-link-trigger ... system-tray ... genstarte
@@ -2289,7 +2302,7 @@ Rectangle
                     // R445_DROP_HIT: right of PLAN / UNDO (it lay over them,
                     // centred), centred only when the rail has no buttons
                     readonly property real leftEdge: railLeft.visible ? railLeft.x + railLeft.width + Math.round(16 * trackViewRoot.ks) : 0
-                    readonly property real room: railLeft.visible ? verdictTools.x - Math.round(16 * trackViewRoot.ks) - leftEdge
+                    readonly property real room: railLeft.visible ? (controlCard.shown ? trackViewRoot.rigW : verdictTools.x) - Math.round(16 * trackViewRoot.ks) - leftEdge
                                                                   : rail.width - Math.round(760 * trackViewRoot.ks)
                     x: railLeft.visible ? leftEdge : (rail.width - width) / 2
                     anchors.verticalCenter: parent.verticalCenter
@@ -2433,6 +2446,7 @@ Rectangle
                     Row
                     {
                         id: blameRow
+                        parent: controlCard.shown ? blameOver : verdictTools        // TRACK_APP_CONTROL2_R713
                         anchors.right: parent.right
                         spacing: Math.round(6 * trackViewRoot.ks)
                         visible: verdictTools.blaming !== 0
@@ -2657,6 +2671,8 @@ Rectangle
                         property bool off: !md.enabled
                         property bool lit: !off && rigCard.litNow.indexOf(md.key) >= 0
                         property bool switchOnly: md.switchOnly === true
+                        // TRACK_APP_LASERSWITCH_R712: the animation laser has two keys where the others have the switch and the fader
+                        readonly property bool ani: md.ani === true
                         property real trim: rigCard.allTrims[md.key] !== undefined ? rigCard.allTrims[md.key] : 1.0
                         // R431_DROP_PICK: in the next section   // R431B_DROP_OFF
                         property bool inDrop: !off && rigCard.plan.indexOf(md.key) >= 0
@@ -2726,7 +2742,8 @@ Rectangle
                             height: parent.height
                             opacity: grp.off ? 0.5 : 1
                             name: grp.md.key
-                            note: grp.off ? qsTr("off tonight") : grp.md.base ? qsTr("base") + (grp.changed !== "" ? " \u00B7 " + grp.changed : "") : grp.changed
+                            note: grp.ani ? (grp.off ? qsTr("off") : grp.changed !== "" ? grp.changed : grp.md.engine ? "" : qsTr("control only"))
+                                  : grp.off ? qsTr("off tonight") : grp.md.base ? qsTr("base") + (grp.changed !== "" ? " \u00B7 " + grp.changed : "") : grp.changed
                             lit: grp.lit
                             next: grp.inDrop
                             his: trackViewRoot.nextHis !== "" && !rigCard.nonePicked && !grp.off
@@ -2739,6 +2756,7 @@ Rectangle
                         Item
                         {
                             id: grpSwitchCell
+                            visible: !grp.ani
                             x: grp.width - trackViewRoot.trimW - trackViewRoot.cg - width
                             width: trackViewRoot.swW
                             height: parent.height
@@ -2815,8 +2833,8 @@ Rectangle
                         // ON / OFF in the faders' column: a full fader or an empty one, and no grip
                         Rectangle
                         {
-                            objectName: grp.switchOnly ? "groupTrim:" + grp.md.key : ""
-                            visible: grp.switchOnly
+                            objectName: grp.switchOnly && !grp.ani ? "groupTrim:" + grp.md.key : ""
+                            visible: grp.switchOnly && !grp.ani
                             x: grp.width - width
                             width: trackViewRoot.trimW
                             height: grp.height
@@ -2845,6 +2863,49 @@ Rectangle
                                 anchors.topMargin: -grp.reach; anchors.bottomMargin: -grp.reach
                                 enabled: grp.switchOnly
                                 onReleasedAt: (x, y, inside) => { if (inside && trackEngine) trackEngine.setGroupEnabled(grp.md.key, grp.off) }
+                            }
+                        }
+                        // TRACK_APP_LASERSWITCH_R712 (Tobias 12-25: "en motor off og en control off"): ENGINE = the engine may choose
+                        // it, CONTROL = he may play it by hand. Green = on; both are off when the program is opened
+                        Repeater
+                        {
+                            model: grp.ani ? [ "laserEngine", "laserControl" ] : []
+                            Rectangle
+                            {
+                                id: laserKey
+                                objectName: modelData
+                                readonly property bool on: index === 0 ? grp.md.engine === true : grp.md.control === true
+                                readonly property color base: on ? "#24402B" : trackViewRoot.cBtn
+                                x: grpSwitchCell.x + index * (width + trackViewRoot.cg)
+                                width: Math.floor((grp.width - grpSwitchCell.x - trackViewRoot.cg) / 2)
+                                height: grp.height
+                                radius: trackViewRoot.tileR
+                                color: laserKeyIn.down ? Qt.lighter(base, 1.3) : base
+                                scale: laserKeyIn.down ? 0.97 : 1.0
+                                Behavior on color { enabled: trackViewRoot.animate; ColorAnimation { duration: 120 } }
+                                Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
+                                TileText
+                                {
+                                    anchors.centerIn: parent
+                                    room: laserKey.width - 6
+                                    text: index === 0 ? qsTr("ENGINE") : qsTr("CONTROL")
+                                    color: laserKey.on ? trackViewRoot.cGreen : "#8E8E98"
+                                    px: trackViewRoot.ts(14)
+                                }
+                                MidiMark { ink: laserKey.on ? trackViewRoot.cGreen : "#9DBAD6" }
+                                // the row's height and half the gaps, as the switches
+                                TouchInput
+                                {
+                                    id: laserKeyIn
+                                    anchors.leftMargin: -trackViewRoot.cg / 2; anchors.rightMargin: -trackViewRoot.cg / 2
+                                    anchors.topMargin: -grp.reach; anchors.bottomMargin: -grp.reach
+                                    onReleasedAt: (x, y, inside) =>
+                                    {
+                                        if (!inside || !trackEngine) return
+                                        if (index === 0) trackEngine.setAniEngine(!trackEngine.aniEngineOn)
+                                        else trackEngine.setAniControl(!trackEngine.aniControlOn)
+                                    }
+                                }
                             }
                         }
                     }
@@ -2893,7 +2954,7 @@ Rectangle
                 }
 
                 // TRACK_APP_SOLO_R707: the rest of row 0. The tile that runs is gold and says until when; a tap on it ends it, a tap
-                // on another takes that one instead. No track, SHOW OFF or the lamps switched off on RIG: dimmed
+                // on another one adds that (TRACK_APP_SOLO_R712). No track, SHOW OFF or the lamps switched off on RIG: dimmed
                 Item
                 {
                     id: soloRow
@@ -2921,7 +2982,7 @@ Rectangle
                             width: soloRow.tileW; height: trackViewRoot.rowH
                             text: modelData.toUpperCase()
                             tone: trackViewRoot.cGold; ink: trackViewRoot.cGoldInk
-                            active: trackViewRoot.soloNow === modelData
+                            active: ("|" + trackViewRoot.soloNow + "|").indexOf("|" + modelData + "|") >= 0
                             // (a SECTION he holds by hand has no next one: SOLO goes on for as long as he holds it)
                             second: !active ? "" : soloRow.until !== "" ? qsTr("until %1").arg(soloRow.until.toUpperCase())
                                     : trackViewRoot.sectionHand ? qsTr("while %1").arg(trackManager.overrideState.toUpperCase()) : qsTr("until the end")
@@ -3173,6 +3234,7 @@ Rectangle
                     visible: trackViewRoot.trackApp && trackViewRoot.posPage === "laser"
                              && !!trackManager && !!trackEngine && trackManager.roleMode
                     readonly property real cw: lookCard.cell(5)
+                    readonly property bool may: !trackEngine || trackEngine.aniHandOn !== false      // TRACK_APP_LASERSWITCH_R712: one of RIG's two switches is on
                     AutoTile
                     {
                         objectName: "aniAuto"
@@ -3185,6 +3247,7 @@ Rectangle
                         objectName: "ani:on"
                         x: lookCard.cX; y: deck.rowY(3); width: parent.cw; height: trackViewRoot.rowH
                         text: qsTr("ON"); tone: trackViewRoot.cGold
+                        enabled: parent.may
                         active: !!trackEngine && trackEngine.aniOn
                         onTapped: trackEngine.aniOn = !trackEngine.aniOn
                     }
@@ -3198,6 +3261,7 @@ Rectangle
                         readonly property color base: mine ? trackViewRoot.cGold : trackViewRoot.cBtn
                         x: lookCard.cellX(1, 5); y: deck.rowY(3)
                         width: 3 * parent.cw + 2 * lookCard.cg; height: trackViewRoot.rowH
+                        enabled: parent.may; opacity: enabled ? 1 : 0.45
                         radius: trackViewRoot.tileR
                         color: aniNameInput.down ? Qt.lighter(base, 1.3) : base
                         scale: aniNameInput.down ? 0.97 : 1.0
@@ -3220,8 +3284,10 @@ Rectangle
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 room: aniName.width - Math.round(20 * trackViewRoot.ks)
                                 text: !trackEngine ? ""
+                                      : !aniName.enabled ? qsTr("switched off \u00B7 RIG")
                                       : aniName.waits ? qsTr("your pick \u00B7 next %1").arg(trackEngine.aniSection !== "" ? trackEngine.aniSection : qsTr("section"))
-                                      : aniName.mine ? qsTr("your pick \u00B7 now") : qsTr("engine's pick \u00B7 tap for the list")
+                                      : aniName.mine ? qsTr("your pick \u00B7 now") : trackEngine.aniEngineOn === false ? qsTr("tap for the list")
+                                      : qsTr("engine's pick \u00B7 tap for the list")
                                 color: aniName.mine ? "#3A2A08" : trackViewRoot.cMute
                                 px: trackViewRoot.ts(12); air: 0; font.weight: Font.DemiBold
                             }
@@ -3234,6 +3300,7 @@ Rectangle
                         objectName: "ani:next"
                         x: lookCard.cellX(4, 5); y: deck.rowY(3); width: parent.cw; height: trackViewRoot.rowH
                         text: qsTr("NEXT")
+                        enabled: parent.may
                         onTapped: trackEngine.aniStep(1)
                     }
                 }
@@ -3512,6 +3579,13 @@ Rectangle
                     objectName: "blackout"
                     property bool armed: false          // this press is the one holding it
                     property bool on: trackEngine ? trackEngine.blackout : false
+                    // TRACK_APP_CONTROL_R712: a finger holds it, or it stands: CONTROL's landings let go of one that stands
+                    function put(on, held)
+                    {
+                        if (!trackEngine) return
+                        if (trackEngine.controlBlackout !== undefined) trackEngine.controlBlackout(on, held)
+                        else trackEngine.blackout = on
+                    }
                     x: liveCard.inX; y: liveCard.lowY; width: liveCard.inW; height: liveCard.lowH   // TRACK_APP_LIVEB_R625: the whole width
                     radius: trackViewRoot.tileR
                     readonly property color ink: on ? "#FFFFFF" : "#E6E6EA"
@@ -3534,23 +3608,24 @@ Rectangle
                         onPressedAt: (x, y) =>
                         {
                             if (!trackEngine) return
-                            if (trackEngine.blackout) { trackEngine.blackout = false; blackoutTile.armed = false }
-                            else { trackEngine.blackout = true; blackoutTile.armed = true }
+                            if (trackEngine.blackout) { blackoutTile.put(false, false); blackoutTile.armed = false }
+                            else { blackoutTile.put(true, true); blackoutTile.armed = true }
                         }
                         onReleasedAt: (x, y, inside) =>
                         {
                             if (!trackEngine || !blackoutTile.armed) return
                             blackoutTile.armed = false
                             // released ON the button: a momentary hold, let go; off it: latched
-                            if (inside) trackEngine.blackout = false
+                            if (inside) blackoutTile.put(false, false)
+                            else blackoutTile.put(true, false)
                         }
                         onCanceled:
                         {
-                            if (blackoutTile.armed && trackEngine) trackEngine.blackout = false
+                            if (blackoutTile.armed) blackoutTile.put(false, false)
                             blackoutTile.armed = false
                         }
                         // R544_BOGONE_V2: the page torn down with the finger still down - no release comes (as r199's FLASH)
-                        Component.onDestruction: if (blackoutTile.armed && trackEngine) trackEngine.blackout = false
+                        Component.onDestruction: if (blackoutTile.armed) blackoutTile.put(false, false)
                     }
                 }
 
@@ -3883,7 +3958,26 @@ Rectangle
         popup: oldShowDialog.visible || hazeWarn.visible
         visible: deck.visible
         x: trackViewRoot.mx + lookCard.x; width: lookCard.width
-        y: trackViewRoot.height - height; height: trackViewRoot.deckH + trackViewRoot.gapB + trackViewRoot.footH
+        // TRACK_APP_CONTROL2_R713: open it stands up over the waveform, to under its row of names
+        rise: Math.max(0, waveCard.height - waveDeck.liveY)
+        y: trackViewRoot.height - height; height: cardH + trackViewRoot.gapB + trackViewRoot.footH
+    }
+
+    // TRACK_APP_CONTROL2_R713: the thumbs' list, at its own place, while CONTROL stands up over the strip
+    Item
+    {
+        id: blameOver
+        objectName: "blameOver"
+        visible: controlCard.shown && verdictTools.blaming !== 0
+        x: trackViewRoot.mx; width: controlCard.x - x + controlCard.width + trackViewRoot.gapB + trackViewRoot.liveW - Math.round(10 * trackViewRoot.ks)
+        height: rail.bh; y: controlCard.y + controlCard.lowY - trackViewRoot.gapB - 1 - Math.round((trackViewRoot.railH + height) / 2)
+        Rectangle
+        {
+            anchors.right: parent.right; anchors.rightMargin: -Math.round(10 * trackViewRoot.ks)
+            width: blameRow.width + 2 * Math.round(10 * trackViewRoot.ks); height: trackViewRoot.railH; anchors.verticalCenter: parent.verticalCenter
+            radius: Math.round(14 * trackViewRoot.ks); color: "#111115"
+            MouseArea { anchors.fill: parent }
+        }
     }
 
     // TRACK_APP_UI_R561: LASER's list - the rig's laser programmes, his lab looks first; a tap picks one (with ON:
@@ -4731,21 +4825,23 @@ Rectangle
             readonly property real nameX: rigCard.inX + trackViewRoot.padW + trackViewRoot.cg
             readonly property real swX: rigCard.inX + rigCard.inW - trackViewRoot.trimW - trackViewRoot.cg - trackViewRoot.swW
             readonly property real trimX: rigCard.inX + rigCard.inW - trackViewRoot.trimW
+            // TRACK_APP_LASERSWITCH_R712: the animation laser's row (0: there is none)
+            readonly property int laserRow: { for (var i = 0; i < rigCard.groupRows.length && i < 5; i++) if (rigCard.groupRows[i].ani === true) return 2 + i; return 0 }
             model: [
                 { k: "master", r: 0, x: rigCard.inX, w: rigCard.inW,       a: "", n: qsTr("MASTER DIMMER"), t: qsTr("all the light at once") },
                 { k: "next",   r: 1, x: rigCard.inX, w: swX - rigCard.inX - trackViewRoot.cg, a: "", n: qsTr("THE NEXT SECTION"), t: qsTr("and its lamps, below") },
                 { k: "picks",  r: 1, x: swX, w: rigCard.inX + rigCard.inW - swX, a: "", n: "", t: qsTr("green: the engine picks - gold: you did, tap to give it back") },
                 { k: "name",   r: 2, x: nameX, w: swX - trackViewRoot.cg - nameX, a: "", n: "", t: qsTr("tap: in or out of the next section") },
-                { k: "switch", r: 3, x: trimX, w: trackViewRoot.trimW,     a: "\u25C0", n: "", t: qsTr("on or off, all night") },
-                { k: "fader",  r: 4, x: trimX, w: trackViewRoot.trimW,     a: "", n: "", t: qsTr("how bright") },
+                { k: "switch", r: laserRow === 3 ? 2 : 3, x: trimX, w: trackViewRoot.trimW,     a: "\u25C0", n: "", t: qsTr("on or off, all night") },
+                { k: "fader",  r: laserRow === 4 ? 5 : 4, x: trimX, w: trackViewRoot.trimW,     a: "", n: "", t: qsTr("how bright") },
                 { k: "flash",  r: 5, x: nameX, w: swX - trackViewRoot.cg - nameX, a: "\u25C0", n: "", t: qsTr("hold: flash it") }
-            ]
+            ].concat(laserRow > 0 ? [ { k: "laser", r: laserRow, x: swX, w: rigCard.inX + rigCard.inW - swX, a: "", n: "", t: qsTr("ENGINE: it picks the laser itself  \u00B7  CONTROL: you play it. Off at start") } ] : [])
             HelpOn
             {
                 objectName: "helpDj:rig:" + modelData.k
                 visible: modelData.k === "master" || rigCard.rows > 0        // no rig loaded: MASTER stands alone
                 card: rigCard; at: modelData.x; wide: modelData.w; row: modelData.r
-                arrow: modelData.a; head: modelData.n; body: modelData.t; lines: modelData.k === "picks" ? 3 : 2
+                arrow: modelData.a; head: modelData.n; body: modelData.t; lines: modelData.k === "picks" || modelData.k === "laser" ? 3 : 2
                 tone: modelData.k === "picks" ? trackViewRoot.cGold : "transparent"
             }
         }
@@ -4756,7 +4852,7 @@ Rectangle
         {
             model: [
                 { k: "all",     r: 0, n: 1, x: lookCard.inX, w: soloRow.types.length > 0 ? lookCard.labW + lookCard.cg + lookCard.autoW : lookCard.inW, h: qsTr("ALL AUTO"), t: qsTr("gives it all back, SPEED and your lamps too") },
-                { k: "solo",    r: 0, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("SOLO"), t: qsTr("one lamp type alone until the next section  \u00B7  tap again: off") },
+                { k: "solo",    r: 0, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("SOLO"), t: qsTr("only these lamps until the next section, one type or more  \u00B7  tap again: off") },
                 { k: "energy",  r: 1, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("ENERGY"), t: qsTr("how wild the show is: up for the peak, down to calm the room") },
                 { k: "green",   r: 2, n: 1, x: lookCard.autoX, w: lookCard.autoW, h: "", t: qsTr("green: the lights have it") },
                 { k: "section", r: 2, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("SECTION"), t: qsTr("force one right now  \u00B7  BREAK: the strobe lamps rest") },
@@ -4787,7 +4883,7 @@ Rectangle
             visible: controlCard.has
             x: controlCard.doorX; width: controlCard.doorW
             y: helpOverlay.deckY + trackViewRoot.deckH + Math.round(0.4 * trackViewRoot.gapB); height: helpOverlay.height - y
-            head: qsTr("CONTROL"); body: qsTr("play the light with your fingers")
+            head: qsTr("CONTROL"); body: controlCard.two ? qsTr("play the light by hand: LAMPS, PLACES") : qsTr("play the light with your fingers")
             px: trackViewRoot.ts(12); headSpacing: 0.04
         }
         // <<< R707 HELP LOOK -------------------------------------------------------------------------------------------
@@ -5096,7 +5192,7 @@ Rectangle
         function onWidthChanged() { midiScanLater.restart() }
         function onHeightChanged() { midiScanLater.restart() }
     }
-    Connections { target: controlCard; function onShownChanged() { midiScanLater.restart() } function onWaitsChanged() { midiScanLater.restart() } }      // TRACK_APP_CONTROL_R711
+    Connections { target: controlCard; function onShownChanged() { midiScanLater.restart() } function onWaitsChanged() { midiScanLater.restart() } function onTwoUpChanged() { midiScanLater.restart() } }      // TRACK_APP_CONTROL_R711
     Item
     {
         id: midiLayer
@@ -5144,7 +5240,20 @@ Rectangle
         Rectangle
         {
             visible: midiLayer.learning && trackViewRoot.midiRects.length > 0
-            y: midiLayer.bannerH; width: parent.width; height: Math.max(0, midiLayer.deckY - y)
+            y: midiLayer.bannerH; width: controlCard.shown ? controlCard.x : parent.width; height: Math.max(0, midiLayer.deckY - y)
+            color: "#000000"; opacity: 0.45
+        }
+        // (TRACK_APP_CONTROL2_R713: CONTROL stands up through it, and all of that can be learned)
+        Rectangle
+        {
+            visible: midiLayer.learning && trackViewRoot.midiRects.length > 0 && controlCard.shown
+            x: controlCard.x + controlCard.width; y: midiLayer.bannerH; width: parent.width - x; height: Math.max(0, midiLayer.deckY - y)
+            color: "#000000"; opacity: 0.45
+        }
+        Rectangle
+        {
+            visible: midiLayer.learning && trackViewRoot.midiRects.length > 0 && controlCard.shown
+            x: controlCard.x; y: midiLayer.bannerH; width: controlCard.width; height: Math.max(0, controlCard.y - y - trackViewRoot.gapB / 2)
             color: "#000000"; opacity: 0.45
         }
         readonly property real deckY: trackViewRoot.midiRects.length > 0 ? deck.mapToItem(midiLayer, 0, 0).y - trackViewRoot.gapB / 2 : 0
