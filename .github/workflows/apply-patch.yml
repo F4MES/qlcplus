@@ -10,6 +10,9 @@ name: Apply patch (cloud)
 #   ```patch-meta          base: <sha of track-app it was made against>   mode: check | apply
 #   ```commit-message      the whole commit message (first line = subject with the R-number)
 #   ```diff-gz-b64         `git diff | gzip -9 | base64`
+#   or, instead of the last one, the diff as plain text that anybody can read in the issue (TRACK_APP_APPLYTEXT, 12-26):
+#   =====DIFF-TEXT=====    `git diff`, line by line, up to the line =====DIFF-END=====
+#   patch-meta then has    sha256: <of the diff>   and may have   build: no   (one of several parts: the last one builds)
 # mode: check only tries the diff and answers; apply commits, pushes and builds.
 # The body is read from the event file, never pasted into a shell line.
 
@@ -40,15 +43,16 @@ jobs:
         id: read
         run: |
           python3 - <<'EOF'
-          import base64, gzip, json, os, re, sys
+          import base64, gzip, hashlib, json, os, re, sys
           ev = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8"))
           body = (ev["issue"].get("body") or "").replace("\r\n", "\n")
           def block(tag):
               m = re.search(r"```" + re.escape(tag) + r"[ \t]*\n(.*?)\n```", body, re.S)
               return m.group(1) if m else None
           meta, msg, data = block("patch-meta"), block("commit-message"), block("diff-gz-b64")
-          if meta is None or data is None:
-              sys.exit("missing patch-meta or diff-gz-b64 block")
+          text = re.search(r"^=====DIFF-TEXT=====\n(.*?)^=====DIFF-END=====[ \t]*$", body, re.S | re.M)
+          if meta is None or (data is None) == (text is None):
+              sys.exit("missing patch-meta, or not exactly one diff (diff-gz-b64 or DIFF-TEXT)")
           kv = dict(re.findall(r"^\s*(\w+)\s*:\s*(\S+)\s*$", meta, re.M))
           base = kv.get("base", "")
           mode = kv.get("mode", "check")
@@ -56,11 +60,17 @@ jobs:
               sys.exit("bad patch-meta: mode check|apply and a hex base are required")
           if mode == "apply" and not (msg or "").strip():
               sys.exit("mode apply needs a commit-message block")
-          raw = gzip.decompress(base64.b64decode(re.sub(r"\s+", "", data)))
+          if text is not None:
+              raw = text.group(1).encode("utf-8")
+              if hashlib.sha256(raw).hexdigest() != kv.get("sha256", ""):
+                  sys.exit("the diff's text is not what was sent (sha256)")
+          else:
+              raw = gzip.decompress(base64.b64decode(re.sub(r"\s+", "", data)))
+          build = "no" if kv.get("build", "yes") == "no" else "yes"
           open("/tmp/round.diff", "wb").write(raw)
           open("/tmp/round.msg", "w", encoding="utf-8").write((msg or "").strip() + "\n")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"base={base}\nmode={mode}\n")
+              out.write(f"base={base}\nmode={mode}\nbuild={build}\n")
           print(f"mode {mode}, base {base}, diff {len(raw)} bytes")
           EOF
 
@@ -82,14 +92,17 @@ jobs:
         if: ${{ steps.read.outputs.mode == 'apply' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ steps.read.outputs.build }}
         run: |
           set -e
           git apply --index /tmp/round.diff
           git -c user.name="F4MES" -c user.email="F4MES@users.noreply.github.com" commit -q -F /tmp/round.msg
           git push origin HEAD:track-app
           git rev-parse HEAD > /tmp/round.sha
-          gh workflow run build.yml --ref track-app
-          echo "pushed $(cat /tmp/round.sha) and started build.yml"
+          if [ "$BUILD" = "yes" ]; then
+            gh workflow run build.yml --ref track-app
+          fi
+          echo "pushed $(cat /tmp/round.sha), build: $BUILD"
 
       - name: Answer on the issue
         if: ${{ always() }}
@@ -97,13 +110,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUM: ${{ github.event.issue.number }}
           MODE: ${{ steps.read.outputs.mode }}
+          BUILD: ${{ steps.read.outputs.build }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           STATUS: ${{ job.status }}
         run: |
           if [ "$STATUS" != "success" ]; then
             gh issue comment "$NUM" --body "FAILED ($MODE) - $RUN"
           elif [ "$MODE" = "apply" ]; then
-            gh issue comment "$NUM" --body "APPLIED $(cat /tmp/round.sha) on track-app, build.yml started - $RUN"
+            gh issue comment "$NUM" --body "APPLIED $(cat /tmp/round.sha) on track-app, build: $BUILD - $RUN"
             gh issue close "$NUM"
           else
             gh issue comment "$NUM" --body "CHECK OK against $(git rev-parse HEAD) - $RUN"
