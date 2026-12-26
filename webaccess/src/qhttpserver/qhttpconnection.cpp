@@ -68,6 +68,7 @@ QHttpConnection::QHttpConnection(QTcpSocket *socket, QObject *parent)
     connect(socket, SIGNAL(disconnected()), this, SLOT(socketDisconnected()));
     connect(socket, SIGNAL(bytesWritten(qint64)), this, SLOT(updateWriteCount(qint64)));
     connect(socket, &QObject::destroyed, this, [this](QObject *) { m_socket = nullptr; });
+    socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);   // TRACK_APP_CONTROL_PHONE_R713: each answer to the phone at once
 
     qDebug() << "HTTP connection created!";
 }
