@@ -1481,7 +1481,8 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
     if (m_lift.on && chopped == false)
     {
         const qreal v = quiet() || stalled(now) ? 1.0 : 0.8 + 0.2 * std::exp(-3.0 * in);
-        const qreal bars = qBound(0.0, (m_lift.q - CONTROL_LIFT_JOIN) / 0.12, 1.0);
+        const qreal breath = m_lift.down ? qBound(0.0, (barsLeft(at) - CONTROL_BARS_HOMES) / CONTROL_BARS_BREATH - 0.1, 1.0) : 1.0;     // TRACK_APP_FIX_R716
+        const qreal bars = breath * qBound(0.0, (m_lift.q - CONTROL_LIFT_JOIN) / 0.12, 1.0);
         for (Lamp &p : m_lamps)
         {
             if (p.kind == Heads && e->r493DiscoHolds(p.fixture) == false)
@@ -1966,8 +1967,13 @@ qreal TrackControl::barsLeft(qreal at) const
     // TRACK_APP_HANDS_R714: beats to the 1 that gives the bars back to the engine: the last of ROOF and LIFT has been let go of, and
     // nothing of page 3 holds them. No such 1: far off
     const qreal none = 1000.0;
-    if (bars3() || (m_roof.on && m_roof.off < 0.0) || (m_lift.on && m_lift.down) || (m_roof.on == false && m_lift.on == false))
+    // TRACK_APP_FIX_R716: LIFT under his finger too, when a drop comes: it is over on its first beat (top2())
+    const bool drops = m_lift.on && m_lift.down && isDrop(m_next) && m_toNext > 0 && empty() == false && stalled(e->m_clock.elapsed()) == false;
+    if (bars3() || (m_roof.on && m_roof.off < 0.0 && (drops == false || m_roof.held)) || (m_lift.on && m_lift.down && drops == false)
+        || (m_roof.on == false && m_lift.on == false))
         return none;
+    if (drops)
+        return m_beats + m_toNext - at;
     qreal end = m_lift.on ? qreal(m_lift.end) : 0.0;
     if (m_roof.on)
     {

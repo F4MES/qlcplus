@@ -207,6 +207,7 @@ public:
     bool over() const { return m_over; }                 // CONTROL has the room: the engine's own flashed masks step aside
     bool holds(const QString &group) const { return m_holds.contains(group); }     // ... this group's lamps: no dark mask on top
     qreal rest(const QString &group) const { return m_rest.value(group, 1.0); }    // ... and how far the engine's flashed look is down
+    void barsLow(const QString &group);                  // TRACK_APP_FIX_R716: ENERGY came down past 60 %, and these bars may not stand where they do
     void turning(QSet<quint32> *heads) const;            // the heads his finger turns (and the ball's): the engine's easing keeps off them
 
 private:

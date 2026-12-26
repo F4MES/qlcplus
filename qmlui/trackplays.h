@@ -142,7 +142,7 @@ public:
         }
         TrackHandVec d;
         double most = 0.0;
-        if (fast > 0.35)
+        if (fast > 0.35 || r < 1e-3)                             // (TRACK_APP_FIX_R716: ... or no lean at all: there is only the way his finger goes)
         {
             d = trackHandTimes(f.speed, 1.0 / fast);             // a push: that way, as far as it was hard
             most = trackHandClamp(20.0 + fast * 24.0, 20.0, SWING_MOST);
@@ -611,6 +611,20 @@ public:
         }
         if (m_chord >= 0.0 && s.b - m_chord > HARP_CHORD)
             stop();
+    }
+    /** TRACK_APP_FIX_R716: the 1 he waits for begins a section: what he plucked rings on it all the same */
+    bool section(TrackHandStage &s, bool held) override
+    {
+        if (held)
+            return false;
+        if (m_on && m_at >= 0.0)
+        {
+            m_at = std::min(m_at, s.b);
+            tick(s);
+            return true;
+        }
+        stop();
+        return false;
     }
     void light(const TrackHandStage &s, TrackHandFrame &f) override
     {

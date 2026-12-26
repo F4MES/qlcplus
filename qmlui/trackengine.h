@@ -3355,6 +3355,7 @@ public:
     bool r711Over() const;                       // CONTROL has the room: the engine's own flashed pictures step aside
     bool r711Holds(const QString &group) const;  // ... these lamps: no dark mask, no eye picture on top of his light
     qreal r711Rest(const QString &group) const;  // ... and how far down the engine's light on them is
+    void r716Dark(const QString &key);       // TRACK_APP_FIX_R716: all the engine has lit on these bars goes out, now
     void r711Mirrors(const QString &group, quint32 aim);
     static bool r711Banned(const QString &colour);
     static QStringList r711Pairs(const QString &colour);

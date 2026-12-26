@@ -96,7 +96,8 @@ public:
         p.v = trackHandClamp(v);
         if (phase == Down)
         {
-            drop(id);
+            if (has(id))                 // TRACK_APP_FIX_R716: nobody said that it was lifted: what it held is let go of first
+                finger(std::string(), id, Cancel, 0.0, 0.0);
             TrackHand *of = play(key);
             if (of == nullptr || (stage.still && of->tool() == false))
                 return;
@@ -163,6 +164,11 @@ public:
     bool has(int id) const
     {
         return std::any_of(m_fingers.begin(), m_fingers.end(), [id](const Finger &n) { return n.id == id; });
+    }
+    /** TRACK_APP_FIX_R716: ... and it holds something. (Its play may have ended by itself: the finger is there, and plays nothing) */
+    bool holds(int id) const
+    {
+        return std::any_of(m_fingers.begin(), m_fingers.end(), [id](const Finger &n) { return n.id == id && n.play != nullptr; });
     }
     /** how far this place is from where that finger is, room lengths (9: there is no such finger) */
     double from(int id, double u, double v) const

@@ -361,6 +361,20 @@ TrackEngine::TrackEngine(Doc *doc, QObject *parent)
             connect(m_doc->masterTimer(), SIGNAL(functionStopped(quint32)),
                     this, SLOT(slotFunctionStopped(quint32)), Qt::QueuedConnection);
         connect(m_doc, SIGNAL(cleared()), this, SLOT(slotDocChanged()));
+        connect(m_doc, &Doc::clearing, this, [this]() {
+            // TRACK_APP_FIX_R716: another show file is about to take this one's place, and every function is deleted. One that is
+            // flashed (all of CONTROL's light is) stands in the timer's list of sources, takes itself out on the tick after it is
+            // let go of, and would be read there when it is gone
+            MasterTimer *timer = m_doc != nullptr ? m_doc->masterTimer() : nullptr;
+            if (timer == nullptr)
+                return;                  // (the program ends)
+            if (m_control != nullptr)
+                m_control->stop(QStringLiteral("stop"));
+            const QList<Function *> all = m_doc->functions();
+            for (Function *f : all)
+                if (Scene *scene = qobject_cast<Scene *>(f))
+                    timer->unregisterDMXSource(scene);
+        });
         connect(m_doc, SIGNAL(functionRemoved(quint32)), this, SLOT(slotDocChanged()));
         connect(m_doc, &Doc::functionRemoved, this, [this](quint32) {
             if (m_r712Heads != nullptr)
@@ -567,6 +581,8 @@ void TrackEngine::slotDocChanged()
         m_fadeAttr.clear();
         m_fadeLevel.clear();
         m_r703Left.clear();              // TRACK_APP_LEAVE_R703
+        if (m_r712Heads != nullptr)
+            m_r712Heads->build(QList<quint32>());        // TRACK_APP_FIX_R716: the heads are gone, their layer lets go now
     }
     if (m_docTimer.isActive() == false)
         m_docTimer.start();
@@ -27233,6 +27249,8 @@ void TrackEngine::laserFaderCheck(qreal slider)
         const TrackGroup &g = m_groups.value(key);
         if (g.lasers == false || g.patternDevice)
             continue;
+        if (fader < 0.60 && m_control != nullptr)
+            m_control->barsLow(key);         // TRACK_APP_FIX_R716: what his hand has lit on them goes with it
         // a figure: nothing moves under 40 %
         if (fader < 0.40 && m_active.contains("efx:" + key))
         {
@@ -45779,6 +45797,8 @@ void TrackEngine::r712Ensure()
             return;
         }
     }
+    if (m_r712Heads != nullptr)
+        m_r712Heads->build(QList<quint32>());            // TRACK_APP_FIX_R716: no such group (any more): the layer lets go
 }
 
 QByteArray TrackEngine::r712Aim(const QString &key, quint32 fid, int *prog) const

@@ -379,6 +379,7 @@ void TrackControl::handMoves(const QString &key, int id, int phase, qreal x, qre
         if (play == nullptr || handBegins(play) == false)
         {
             h->heard.remove(id);
+            h->set.finger(std::string(), id, TrackHandSet::Cancel, 0.0, 0.0);        // TRACK_APP_FIX_R716: ... and what it held is let go of
             return;                              // (its moves mean nothing until it is put down again)
         }
         h->heard.insert(id, now);
@@ -539,11 +540,12 @@ bool TrackControl::handKnob(const QString &what, qreal v)
     const qint64 now = e->m_clock.elapsed();
     Hands *h = hands();
     v = qBound(0.0, v, 1.0);
-    auto run = [&](const QString &key, int id, qreal x, qreal y) { handMoves(key, id, h->heard.contains(id) ? 1 : 0, x, y); };
+    auto run = [&](const QString &key, int id, qreal x, qreal y) { handMoves(key, id, h->heard.contains(id) && h->set.holds(id) ? 1 : 0, x, y); };
+    // (TRACK_APP_FIX_R716, holds(): it can not be lifted. What it played has ended by itself: the next turn of it begins anew)
     if (what == QLatin1String("hand-two"))
     {
         const qreal side = CONTROL_HANDS_KNOB_WALL * v;
-        const int phase = h->heard.contains(HAND_KNOB_TWO) ? 1 : 0;
+        const int phase = h->heard.contains(HAND_KNOB_TWO) && h->set.holds(HAND_KNOB_TWO) ? 1 : 0;
         handMoves(QStringLiteral("TWO FINGERS"), HAND_KNOB_TWO, phase, 0.5 - side, 0.5);
         handMoves(QStringLiteral("TWO FINGERS"), HAND_KNOB_TWO + 1, phase, 0.5 + side, 0.5);
     }

@@ -2382,6 +2382,16 @@ void TrackControl::stop(const QString &why)
                 gone->unFlash(doc->masterTimer());
         });
     }
+    // TRACK_APP_FIX_R716: LIFT, ROOF, LASER or HARP have the bars' mirrors, up to 24 units off, and give them back here (letGo()): a
+    // move, as when a figure stops (TrackEngine::release(), idle()). So the engine's own light on these bars, which rested under his
+    // and would be back now or fade out over a bar, goes out first. Where the track plays on (LAST TRACK, a lab) it is back when they stand
+    const QSet<QString> mirrored = m_barsMine;
+    for (const QString &group : mirrored)
+    {
+        e->r716Dark(group);
+        if (why == QLatin1String("show"))
+            e->m_darkUntil.insert(group, qMax(e->m_darkUntil.value(group, -1), e->m_lastBeat + 2));
+    }
     stop2(why);                              // TRACK_APP_CONTROL2_R713
     pullOff();                               // TRACK_APP_NEXT_R714
     m_pullHas = false;
@@ -2436,6 +2446,24 @@ void TrackControl::mirrors(const QString &group, quint32 aim)
             lampOff(lamp);
 }
 
+void TrackControl::barsLow(const QString &group)
+{
+    // TRACK_APP_FIX_R716: his hand took ENERGY down past 60 %, and the engine lifts the mirrors (laserFaderCheck()). tooLow() reads
+    // the slider of the last beat: until the next one his light stood on beams that are under home now. Dark until the motors have
+    // had the time (safe()). Those CONTROL holds itself are at home or over it
+    if (e->m_doc == nullptr || lamps() == false || m_barsMine.contains(group))
+        return;
+    const int under = underHome(group);
+    const quint32 his = e->r552HomeFor(group);
+    if (under == NoHome || under <= 0 || (his != Function::invalidId() && qAbs(under - underHome(group, his)) <= 1))
+        return;                              // (his own BARS aim: they may stand there)
+    m_mirrors[group].lowMs = e->m_clock.elapsed();
+    if (m_awake)
+        for (Lamp &lamp : m_lamps)
+            if (lamp.kind == Bars && lamp.group == group && lamp.levelOn)
+                lampOff(lamp);
+}
+
 /* =====================================================================
  *  The frame
  * ===================================================================== */
@@ -2487,6 +2515,10 @@ void TrackControl::letGo()
 {
     // everything of CONTROL off the DMX: the room is exactly what the engine draws
     m_timer.stop();
+    if (e->m_doc != nullptr && m_awake)      // TRACK_APP_FIX_R716: the bars' light goes before their mirrors do
+        for (Lamp &lamp : m_lamps)
+            if (lamp.kind == Bars)
+                lampOff(lamp);
     off2();                                  // TRACK_APP_CONTROL2_R713
     zoomsOff();
     turnsOff(true);
@@ -3312,6 +3344,14 @@ QList<QStringList> TrackEngine::controlMidiTargets()
 bool TrackEngine::r711Over() const { return m_control != nullptr && m_control->over(); }
 bool TrackEngine::r711Holds(const QString &group) const { return m_control != nullptr && m_control->holds(group); }
 qreal TrackEngine::r711Rest(const QString &group) const { return m_control != nullptr ? m_control->rest(group) : 1.0; }
+void TrackEngine::r716Dark(const QString &key)
+{
+    stopSlot(QStringLiteral("col:") + key, true);
+    for (int i = 0; i < m_groups.value(key).parts.count(); i++)
+        stopSlot(partSlot(key, i), true);
+    stopSlot(QStringLiteral("mot:") + key, true);
+    stopSlot(QStringLiteral("echo:") + key, true);
+}
 void TrackEngine::r711Mirrors(const QString &group, quint32 aim) { if (m_control != nullptr) m_control->mirrors(group, aim); }
 int TrackEngine::colourMode() const { return m_control != nullptr ? m_control->mode(m_colourMode) : m_colourMode; }
 QString TrackEngine::positionMode() const { return m_control != nullptr ? m_control->heads(m_positionMode) : m_positionMode; }

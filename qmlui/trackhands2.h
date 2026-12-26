@@ -132,6 +132,8 @@ public:
             if (h.at > m_seen + 1e-6 && h.at <= s.b + 1e-6 && s.b - h.at < 0.5)
                 s.ring(spot(h.p), h.burst ? 1.2 : 0.8);
         m_seen = s.b;
+        if (m_off < 0.0 && m_balls.empty())
+            m_off = s.next1(0.25);                           // TRACK_APP_FIX_R716: a section took the last of them
         if (m_off >= 0.0 && s.b >= m_off - 1e-6 && m_balls.empty())
         {
             s.land = TrackHandStage::OwnLanding;
