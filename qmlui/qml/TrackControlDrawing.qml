@@ -71,6 +71,23 @@ Canvas
             c.bezierCurveTo(5.2, 10.5, 8.4, 7.1, 12, 2.5); c.closePath(); c.fillStyle = ink; c.fill()
         }
         else if (kind === "cross") draw("M5 5L19 19M19 5L5 19")
+        // TRACK_APP_HANDS_R714: page 3's keys
+        else if (kind.length > 4 && kind.substring(0, 4) === "hand")
+        {
+            var full = function(x, y, r) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = ink; c.fill() }, k = kind.substring(4), i
+            if (k === "SWING") { draw("M4 3h16M12 3L6 16"); round(5.2, 18, 2.6); c.globalAlpha = 0.45; draw("M12 3l6 13"); round(18.8, 18, 2.6) }
+            else if (k === "BOUNCE") { draw("M3 5v14M21 5v14M4 17L20 11L8 5"); full(6.8, 4.6, 3) }
+            else if (k === "SPIN") { round(12, 12, 9); full(12, 12, 2.4); draw("M12 7.4V3M6.5 12a5.5 5.5 0 0 1 2 -4.2M17.5 12a5.5 5.5 0 0 1 -2 4.2") }
+            else if (k === "ROULETTE")
+            {
+                for (i = 1; i < 12; i++) full(12 + 9 * Math.sin(i * Math.PI / 6), 12 - 9 * Math.cos(i * Math.PI / 6), 1.7)
+                full(12, 3, 3.4); draw("M12 9v4.5M9.8 11.6L12 13.8l2.2 -2.2")
+            }
+            else if (k === "HARP") { draw("M3 6h18M3 10h18M3 14h18M3 18h18"); c.lineWidth = 2.6; draw("M12 3c2 3 -2 5 0 9s-1 6 0 9") }
+            else if (k === "FIRE") draw("M12 21.5c-4 0 -6.6 -2.7 -6.6 -6.3 0 -3.9 3.2 -5.6 3.6 -9.7C11.8 7 13 9.2 13 11.3c1 -.7 1.5 -1.7 1.6 -3 2.5 1.9 4 4.3 4 7 0 3.6 -2.6 6.2 -6.6 6.2z")
+            else if (k === "LASER") { draw("M3.5 4v16M3.5 6h16M3.5 10.7h11.5M3.5 15.3h7.5M3.5 20h3.5"); full(20, 6, 2.2); full(15.5, 10.7, 2.2); full(11.5, 15.3, 2.2); full(7.5, 20, 2.2) }
+        }
+        else if (kind === "down") draw("M5 9l7 7 7 -7")
         else if (kind === "again") draw("M6.5 16.8A7 7 0 1 0 6 9.2M5 4.5v5.2h5.2")
         else if (kind === "loop") draw("M12 12c-2.5 -4 -4.5 -5.5 -6.5 -5.5a5.5 5.5 0 0 0 0 11C10 17.5 14 6.5 18.5 6.5a5.5 5.5 0 0 1 0 11c-2 0 -4 -1.5 -6.5 -5.5z")
     }

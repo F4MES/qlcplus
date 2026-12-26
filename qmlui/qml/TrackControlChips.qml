@@ -35,20 +35,46 @@ Item
     // a chip keeps its place as long as it is there: one that goes does not push the others in under his finger. One row along the back
     // wall from the left, all of one width; what has no room there stands in a second one
     property var places: []
+    property var words: []                      // TRACK_APP_HANDS_R714: whose place it is, also when that one has gone: its width stays
     readonly property int count: list.length
     onListChanged:
     {
         var now = list.map(c => c.what), p = places.map(w => now.indexOf(w) >= 0 ? w : "")
         for (var i = 0; i < now.length; i++)
-            if (p.indexOf(now[i]) < 0) { var free = p.indexOf(""); if (free < 0) p.push(now[i]); else p[free] = now[i] }
+            if (p.indexOf(now[i]) < 0)
+            {
+                var free = -1
+                for (var k = 0; k < p.length && free < 0; k++) if (p[k] === "" && (words[k] === now[i] || wide(words[k]) === wide(now[i]))) free = k
+                if (free < 0) p.push(now[i]); else p[free] = now[i]
+            }
         while (p.length > 0 && p[p.length - 1] === "") p.pop()
+        words = p.map((w, k) => w !== "" ? w : words[k])
         places = p
     }
     function stateOf(what) { for (var i = 0; i < list.length; i++) if (list[i].what === what) return list[i].state; return 0 }
     readonly property real chipH: Math.max(40, Math.round(44 * host.ks))
     readonly property real edge: Math.max(5, Math.round(7 * host.ks))
     readonly property real chipW: Math.ceil(widest.advanceWidth) + Math.round(20 * host.ks) + Math.round(6 * host.ks) + Math.max(11, Math.round(14 * host.ks)) + 4
-    readonly property int row: Math.max(1, Math.floor((width - 2 * edge + 5) / (chipW + 5)))
+    // (the words of page 3 are longer; the others share one width)
+    readonly property var long_: ({ "TWO FINGERS": m1.advanceWidth, "ROULETTE": m2.advanceWidth, "BOUNCE": m3.advanceWidth })
+    function wide(word) { var w = long_[word]; return w === undefined ? chipW : Math.max(chipW, Math.ceil(chipW - widest.advanceWidth + w)) }
+    component Long: TextMetrics { font.family: sample.font.family; font.weight: sample.font.weight; font.pixelSize: sample.font.pixelSize; font.letterSpacing: sample.font.letterSpacing }
+    Long { id: m1; text: "TWO FINGERS" }
+    Long { id: m2; text: "ROULETTE" }
+    Long { id: m3; text: "BOUNCE" }
+    // where the index'th stands: one row along the back wall from the left, then the next
+    function spot(index)
+    {
+        var x = edge, y = edge
+        for (var i = 0; i <= index && i < words.length; i++)
+        {
+            var w = wide(words[i])
+            if (x > edge && x + w > width - edge) { x = edge; y += chipH + 5 }
+            if (i === index) break
+            x += w + 5
+        }
+        return Qt.point(x, y)
+    }
     TextMetrics { id: widest; font.family: sample.font.family; font.weight: sample.font.weight; font.pixelSize: sample.font.pixelSize; font.letterSpacing: sample.font.letterSpacing; text: "CROWD" }
     TrackControlWords { id: sample; visible: false; room: 200; text: "CROWD"; px: chips.host.page.ts(13); air: 0.04 }
     /** the word of the chip at this place, "" = none */
@@ -83,9 +109,9 @@ Item
             readonly property color ink: all ? "#FFFFFF" : lit ? chips.host.page.cGoldInk : "#F6D98A"
             objectName: "controlChip:" + what
             visible: what !== ""
-            width: chips.chipW; height: chips.chipH
-            x: chips.edge + (index % chips.row) * (chips.chipW + 5)
-            y: chips.edge + Math.floor(index / chips.row) * (chips.chipH + 5)
+            readonly property point spot: chips.spot(index)
+            width: chips.wide(what); height: chips.chipH
+            x: spot.x; y: spot.y
             radius: chips.host.page.tileR
             readonly property color base: all ? chips.host.page.cPick : lit ? chips.host.page.cGold : "#4E4229"
             color: chips.pressed === what && what !== "" ? Qt.lighter(base, 1.25) : base

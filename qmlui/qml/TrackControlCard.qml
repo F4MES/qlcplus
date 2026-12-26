@@ -20,6 +20,9 @@
 // TRACK_APP_CONTROL2_R713: CONTROL has two pages. This card is LAMPS; PLACES is TrackControlPlaces.qml, and the key with two dots beside the button
 // turns between them. The surface of both is the room itself (TrackControlRoom.qml). An engine without page 2: no key.
 //
+// TRACK_APP_HANDS_R714: and a third, HANDS (TrackControlHands.qml), and TWO FINGERS in the room of all three (TrackControlTwo.qml). An engine
+// without page 3: two dots, and a second finger does nothing.
+//
 // A finger is this file's own business: each pad follows all its fingers, the surface its first one, and whatever takes
 // them away - the card turned, SETUP, HELP, a list over the page, the window in the back, no track - lets go (cut()).
 // Whatever moves is drawn by one clock (step()), some 28 pictures a second, and only while something moves.
@@ -74,12 +77,23 @@ Item
     function goes(what) { for (var i = 0; i < going.length; i++) if (going[i].what === what) return going[i].state; return 0 }
     readonly property bool leaves: { for (var i = 0; i < going.length; i++) if (going[i].state === 2) return true; return false }
     readonly property int line: two && engine.controlFigure.points !== undefined ? engine.controlFigure.state : 0
+    // TRACK_APP_HANDS_R714: page 3
+    readonly property bool three: two && engine.controlKeys !== undefined && engine.controlKeys.length > 0
+    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP" ]
 
     // ---------------------------------------------------------------- which side is up. Forgotten when the app closes
     property bool up: false                     // the CONTROL card
     property bool second: false                 // ... its second page: it opens on the one he left
-    readonly property bool twoUp: two && second
-    function leaf() { second = !second; wake(200) }
+    property bool third: false                  // ... its third (TRACK_APP_HANDS_R714)
+    readonly property bool threeUp: three && third
+    readonly property bool twoUp: two && second && !threeUp
+    function leaf()
+    {
+        if (threeUp) { second = false; third = false }
+        else if (twoUp && three) third = true
+        else second = !second
+        wake(200)
+    }
     property bool back: false                   // it was up when WAIT FOR turned it round: it comes back when that is over
     readonly property bool shown: up && has && !page.helpOpen           // HELP explains LOOK
     readonly property bool waits: waiting && !shown                     // LOOK, with what waits on it
@@ -124,6 +138,7 @@ Item
         if (spotOn > 0) l.push(qsTr("SPOT"))
         if (line === 1) l.push(qsTr("DRAW"))
         if (flip === 1) l.push(qsTr("FLIP"))
+        if (three) for (var i = 0; i < handWords.length; i++) if (goes(handWords[i]) === 1) l.push(handWords[i])       // TRACK_APP_HANDS_R714
         if (waiting) l.push(qsTr("WAIT FOR"))
         return l
     }
@@ -137,6 +152,11 @@ Item
         if (spotOn > 0) engine.controlSpotGo(spotOn, false)
         if (line === 1) engine.controlDrawStop()
         if (flip === 1) engine.controlFlip(false, false)
+        if (three)                                          // TRACK_APP_HANDS_R714: what runs, and the key
+        {
+            for (var i = 0; i < handWords.length; i++) if (goes(handWords[i]) === 1) engine.controlEnd(handWords[i])
+            if (engine.controlKey !== "") engine.controlChoose("")
+        }
     }
 
     // ---------------------------------------------------------------- the grid: ten columns over LOOK's seven rows
@@ -203,7 +223,8 @@ Item
 
     // ---------------------------------------------------------------- fingers taken away
     signal cut()
-    onPlaysChanged: if (!plays) cut()
+    property bool stops: false                  // TRACK_APP_HANDS_R714: it is only the deck that stops: LASER needs no beat, its fingers stay
+    onPlaysChanged: if (!plays) { stops = true; cut(); stops = false }
     readonly property bool inFront: Window.active
     onInFrontChanged: if (!inFront) cut()
     readonly property int overs: (popup ? 1 : 0) + (page.savedRecentOpen ? 1 : 0) + (page.planCardOpen ? 1 : 0) + (page.bltGuideOpen ? 1 : 0) + (page.midiLearnOn ? 1 : 0) + (page.aniListOpen ? 1 : 0)
@@ -322,7 +343,7 @@ Item
         parent: stageIn
         objectName: "controlCard"
         width: parent.width; height: control.cardH
-        visible: control.shown && !control.twoUp
+        visible: control.shown && !control.twoUp && !control.threeUp
         enabled: control.live
         opacity: control.page.setupOpen ? 0 : 1
         color: control.page.cCard
@@ -407,6 +428,7 @@ Item
                 }
                 onNext: (x, y) =>                                                           // ... he walks with two: the light goes over to the one that is left
                 {
+                    if (both.has) return                                                    // (but for TWO FINGERS: that one does nothing more)
                     var on = surface.walks
                     chips.pressed = ""
                     if (control.plays) surface.begin(x, y, on ? 1 : 0)
@@ -455,6 +477,15 @@ Item
                         }
                     }
                 }
+            }
+
+            // TRACK_APP_HANDS_R714: a second finger, and all the heads stand between the two. No throw comes of it
+            TrackControlTwo
+            {
+                id: both
+                host: control; fin: surfFin; floor: floor; chips: chips
+                first: surface.walks
+                onBegins: { surface.walks = false; surface.lifted = false; surface.trace = []; chips.pressed = ""; dot.place(true) }
             }
 
             // ---- what is drawn on it: the room, with the light that is in it now, and over it what is his
@@ -753,6 +784,20 @@ Item
         sourceComponent: TrackControlPlaces { host: control }
     }
 
+    // ================================================================ page 3, in this card's place (TRACK_APP_HANDS_R714)
+    Loader
+    {
+        id: hands
+        parent: stageIn
+        objectName: "controlThreePlace"
+        width: parent.width; height: control.cardH
+        active: control.three
+        visible: control.shown && control.threeUp
+        enabled: control.live
+        opacity: control.page.setupOpen ? 0 : 1
+        sourceComponent: TrackControlHands { host: control }
+    }
+
     // ================================================================ LOOK while something waits: its first row
     Item
     {
@@ -873,7 +918,7 @@ Item
                 objectName: "controlPageText"
                 anchors.verticalCenter: parent.verticalCenter
                 room: leafKey.width - leafDots.width - parent.spacing - 10
-                text: control.twoUp ? qsTr("PLACES") : qsTr("LAMPS")
+                text: control.threeUp ? qsTr("HANDS") : control.twoUp ? qsTr("PLACES") : qsTr("LAMPS")
                 px: control.page.ts(15); air: 0.1; color: control.page.cInk
             }
             Row
@@ -883,8 +928,8 @@ Item
                 spacing: Math.max(5, Math.round(8 * control.ks))
                 Repeater
                 {
-                    model: 2
-                    Rectangle { width: Math.max(8, Math.round(11 * control.ks)); height: width; radius: width / 2; color: (index === 1) === control.twoUp ? "#FFFFFF" : "#4C4C57" }
+                    model: control.three ? 3 : 2
+                    Rectangle { width: Math.max(8, Math.round(11 * control.ks)); height: width; radius: width / 2; color: index === (control.threeUp ? 2 : control.twoUp ? 1 : 0) ? "#FFFFFF" : "#4C4C57" }
                 }
             }
         }

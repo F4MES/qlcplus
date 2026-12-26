@@ -309,6 +309,10 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 /* the phone hears nothing from the light PC: over the controls, so that he does not play on a dead phone */
 #p-control .cgone{position:absolute;left:0;right:0;top:0;bottom:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 20px;text-align:center;background:rgba(42,20,22,.93);color:#FFB4B4;font-weight:800;font-size:26px;letter-spacing:.06em}#p-control.gone .cgone{display:flex}#p-control .cgone small{font-weight:600;font-size:15px;line-height:1.4;letter-spacing:0;color:#E0B0B0;max-width:300px}
 #p-control video{position:absolute;right:0;top:0;width:2px;height:2px;pointer-events:none}
+/* TRACK_APP_CONTROL_PHONE3_R714: page 3, HANDS. Gold = chosen, or it runs; the dark dot: this one is chosen, and another one runs too */
+#p-control .hk svg{stroke-width:1.9}#p-control .hk.on{background:var(--gold);color:#1A1205}#p-control .hk.on.dn{filter:none}#p-control .no3{visibility:hidden;pointer-events:none}
+#p-control .hk.me::after{content:"";position:absolute;right:8px;top:8px;width:11px;height:11px;border-radius:50%;background:#1A1205}
+#p-control .nlk{background:#08080A}#p-control .nlk canvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}#p-control .nlk.offg{opacity:.35}
 </style>
 </head>
 <body>
@@ -378,9 +382,12 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
         <button class="k t" id="cWait" data-id="WAIT FOR" data-p="1"><span></span></button>
         <button class="k big wind" id="cWind" data-id="WIND UP" data-p="1"><i class="fl2"></i><span class="two">WIND UP</span><span class="cnt"></span></button>
         <div class="k lift" id="cLift" data-id="LIFT" data-p="2"><i class="fl"></i><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg><span>LIFT</span></div>
-        <button class="k t bo" id="cBlack" data-id="BLACKOUT" data-p="12"><span>BLACKOUT</span></button>
-        <button class="k t dk" id="cDark" data-id="DARK" data-p="12"><span class="two">DARK TO THE&nbsp;1</span><span class="cnt"></span></button>
-        <button class="k t pgk" id="cPage" data-id="PAGE" data-p="12"><span>LAMPS</span><b><i></i><i></i></b></button>
+        <!-- TRACK_APP_CONTROL_PHONE3_R714: page 3, HANDS -->
+        <button class="k hk" data-id="ROULETTE" data-p="3" data-h="ROULETTE"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray=".1 4.6" stroke-width="3.4"/><circle cx="12" cy="3" r="2.6" fill="currentColor"/><path d="M12 9v4.5M9.8 11.6 12 13.8l2.2-2.2"/></svg><span>ROULETTE</span></button><button class="k hk" data-id="FIRE" data-p="3" data-h="FIRE"><svg viewBox="0 0 24 24"><path d="M12 21.5c-4 0-6.6-2.7-6.6-6.3 0-3.9 3.2-5.6 3.6-9.7C11.800 7 13 9.200 13 11.300c1-.7 1.500-1.700 1.600-3 2.500 1.900 4 4.300 4 7 0 3.600-2.600 6.200-6.600 6.200Z"/></svg><span>FIRE</span></button><button class="k hk" data-id="BOUNCE" data-p="3" data-h="BOUNCE"><svg viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M4 17 20 11 8 5"/><circle cx="6.8" cy="4.6" r="2.2" fill="currentColor"/></svg><span>BOUNCE</span></button><button class="k hk" data-id="SWING" data-p="3" data-h="SWING"><svg viewBox="0 0 24 24"><path d="M12 3v0M4 3h16M12 3 6 16"/><circle cx="5.2" cy="18" r="2.6"/><path d="M12 3l6 13" opacity=".45"/><circle cx="18.8" cy="18" r="2.6" opacity=".45"/></svg><span>SWING</span></button><button class="k hk" data-id="SPIN" data-p="3" data-h="SPIN"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 7.4V3M6.5 12a5.5 5.5 0 0 1 2-4.2M17.5 12a5.5 5.5 0 0 1-2 4.2"/></svg><span>SPIN</span></button><button class="k hk" data-id="HARP" data-p="3" data-h="HARP"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M12 3c2 3-2 5 0 9s-1 6 0 9" stroke-width="2.6"/></svg><span>HARP</span></button><button class="k hk" data-id="LASER" data-p="3" data-h="LASER"><svg viewBox="0 0 24 24"><path d="M3.500 4v16M3.500 6h16M3.500 10.700h11.500M3.500 15.300h7.500M3.500 20h3.500"/><circle cx="20" cy="6" r="1.500" fill="currentColor"/><circle cx="15.500" cy="10.700" r="1.500" fill="currentColor"/><circle cx="11.500" cy="15.300" r="1.500" fill="currentColor"/><circle cx="7.500" cy="20" r="1.500" fill="currentColor"/></svg><span>LASER</span></button>
+        <div class="k nlk" id="cNext" data-id="NEXT LOOK" data-p="3"><canvas></canvas></div>
+        <button class="k t bo" id="cBlack" data-id="BLACKOUT" data-p="123"><span>BLACKOUT</span></button>
+        <button class="k t dk" id="cDark" data-id="DARK" data-p="123"><span class="two">DARK TO THE&nbsp;1</span><span class="cnt"></span></button>
+        <button class="k t pgk" id="cPage" data-id="PAGE" data-p="123"><span>LAMPS</span><b><i></i><i></i><i class="hid"></i></b></button>
         <div class="phw hid" id="cw">
           <div class="wm" id="cWm"></div>
           <div class="cells ccols" id="cCols"></div>
@@ -491,6 +498,7 @@ function onLine(data) {
   }
   if (typeof data === 'string' && data.indexOf('TRACKROOM') === 0) { Room.line(data); return; }   // TRACK_APP_ROOMLIGHT_R710
   if (typeof data === 'string' && data.indexOf('TRACKC|') === 0) { Ctl.answer(data); return; }   // TRACK_APP_CONTROL_PHONE_R713
+  if (typeof data === 'string' && data.indexOf('TRACKCG|') === 0) { Ctl.places(data); return; }   // TRACK_APP_CONTROL_PHONE3_R714: where the laser bars' beams go
   if (typeof data !== 'string' || data.indexOf('TRACKSTATE|') !== 0) return;
   lastState = Date.now();
   offline(false);
@@ -1008,7 +1016,7 @@ const Room = (() => {
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > .0006) { l.ax += dx * q; l.ay += dy * q; l.z += dz * q; if (l.v > 0) other = true; }
     }
     if (shine()[0] > .012) other = true;
-    if (tabNow === 'control') { if (other || dirty) { dirty = false; Ctl.room(drawOn); } return; }   // TRACK_APP_CONTROL_PHONE_R713
+    if (tabNow === 'control') { if (other || dirty) dirty = Ctl.room(drawOn) === false; return; }   // TRACK_APP_CONTROL_PHONE_R713
     if (++tick % 30 === 0) size();
     if (other || dirty) { dirty = false; draw(); }
     if (t - listAt > 95) { listAt = t; list(); }
@@ -1107,6 +1115,7 @@ const Ctl = (() => {
       if(pg===1){const q=(u-p)/2,s=(u-3*p)/4;line(['BARS','STROBES'],lx,y0,c,q,{k:'pad'});line(['HEADS','LASER'],lx,y0+q+p,c,q,{k:'pad'});add('AGAIN',rx,y0,c,s*1.1,{k:'again'});line(['BALL','WAIT FOR'],rx,y0+s*1.1+p,c,s,{k:'tile'});add('WIND UP',rx,y0+s*2.1+2*p,c,u-s*2.1-2*p,{k:'pad'})}
       if(pg===2){const q=(u-3*p)/4,SD=turn==='L'?{LEFT:'top',DJ:'left',BACK:'right',RIGHT:'bottom'}:{LEFT:'bottom',DJ:'right',BACK:'left',RIGHT:'top'},P=id=>({k:'place',side:SD[id]}),T=turn==='L'?['LEFT','DJ','BACK','RIGHT']:['RIGHT','BACK','DJ','LEFT'],lw=44,cw=c-lw-p
         ;[[T[0]],[T[1],T[2]],[T[3]]].forEach((l,i)=>line(l,lx,y0+i*(q+p),c,q,P));line(['CROWD','ROOF','FLIP'],lx,y0+3*(q+p),c,q,{k:'pad'});add('LIFT',rx+cw+p,y0,lw,u,{k:'lift'});[['blue','cyan'],['green','magenta'],['orange','red'],['white','AUTO']].forEach((l,i)=>line(l,rx,y0+i*(q+p),cw,q,id=>({k:id==='AUTO'?'auto':'ink'})))}
+      if(pg===3){const q=(u-p)/2,lw=44,cw=c-lw-p;line(['ROULETTE','FIRE'],lx,y0,c,q,{k:'pad'});line(['BOUNCE','SWING'],lx,y0+q+p,c,q,{k:'pad'});['SPIN','HARP','LASER'].forEach((id,i)=>add(id,rx,y0+i*((u-2*p)/3+p),cw,(u-2*p)/3,{k:'pad'}));add('NEXT LOOK',rx+cw+p,y0,lw,u,{k:'next'})}
       return{room,keys:K,low:true,hd,tb,W,H}}
     return {phone, pad, flat};
   })();
@@ -1119,8 +1128,8 @@ const Ctl = (() => {
   const root = $('p-control'), $$ = s => [...root.querySelectorAll(s)];
   const put = (e, t) => { if (e._h !== t) { e._h = t; e.innerHTML = t; } };
   const on = () => tabNow === 'control' && !document.hidden;
-  const NAMES = ['LAMPS', 'PLACES'];                           // the pages (page 3 comes with R714)
-  let pg = 1, waitPage = false, lying = false, lay = null, turn = false; try { turn = localStorage.getItem('trackTurn') === '1'; pg = localStorage.getItem('trackCtlPage') === '2' ? 2 : 1; } catch (e) {}
+  const NAMES = ['LAMPS', 'PLACES', 'HANDS'];                           // the pages (page 3 comes with R714)
+  let pg = 1, waitPage = false, lying = false, lay = null, turn = false; try { turn = localStorage.getItem('trackTurn') === '1'; pg = Math.max(1, Math.min(3, +localStorage.getItem('trackCtlPage') || 1)); } catch (e) {}
   const keepIt = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
   /* ---------------- the line to the app ---------------- */
@@ -1160,10 +1169,12 @@ const Ctl = (() => {
     clk = {at: ms, bar: +c[0] || 0, ms: +c[1] || 0, next: c[2] || '', left: +c[3] || 0};
     mov = {at: ms, again: m[0] / 1000 || 0, wind: m[1] / 1000 || 0, lift: m[2] / 1000 || 0, fig: m[3] / 1000 || 0, x: m[4] === undefined || m[4] === '' ? -1 : m[4] / 1000, y: m[5] / 1000 || 0, down: m[6] === '1', page: +m[7] || 1, pool: m[8] / 1000 || .12};
     if (p[6]) p[6].split(';').forEach(event);
+    P3.mov(m[9], ms);
     const j = p.slice(7).join('|');
     if (j) { try { J = JSON.parse(j); ver = +p[3]; jAt = ms; settle(); } catch (e) {} }
     if (root.classList.contains('gone') && on()) gone(false);
     if (moveWaits) flush();
+    P3.flush();
     dirty = true;
   }
   /* what the finger asked for is shown at once; the app's own word takes over when it comes, or after half a second */
@@ -1184,6 +1195,7 @@ const Ctl = (() => {
     else if (a[0] === 'w') wave = {x: a[3] / 1000, y: a[4] / 1000, x2: a[5] / 1000, y2: a[6] / 1000, at, ms: +a[7] || 500};
     else if (a[0] === 'p') { pours = pours.filter(q => !(q.own && q.c === a[3])); pours.push({c: a[3], x: a[4] / 1000, y: a[5] / 1000, r: a[6] / 1000, at, ms: +a[7] || 500}); if (pours.length > 6) pours.shift(); }
     else if (a[0] === 'f') fullAt = now();
+    else if (a[0] === 'b') P3.burst(a);
   }
   function say() {
     const h = Object.keys(hold).map(k => k + ':' + hold[k]);
@@ -1270,7 +1282,7 @@ const Ctl = (() => {
         if (!good) { line('touch|3|' + K(l[1]) + '|' + K(l[2]) + '|' + q); return; }
         add(e, place(el, e));
         const a = tr[0], z = tr[tr.length - 1], dt = Math.max(16, z[0] - a[0]) / 1000, vx = (z[1] - a[1]) / dt, vy = (z[2] - a[2]) / dt, v = Math.hypot(vx, vy);
-        if (TS(e) - z[0] <= 130 && v > .9 && Math.hypot(z[1] - x0, z[2] - y0) > .1) {
+        if (!P3.calm() && TS(e) - z[0] <= 130 && v > .9 && Math.hypot(z[1] - x0, z[2] - y0) > .1) {
           line('throw|' + K(x0) + '|' + K(y0) + '|' + Math.round(vx * 1000) + '|' + Math.round(vy * 1000) + '|' + (v > 2.2 ? 1 : 0) + '|' + q, TS(e));
         } else { line('touch|2|' + K(z[1]) + '|' + K(z[2]) + '|' + q, TS(e)); mine = {x: z[1], y: z[2], down: false, till: now() + 250}; }
       }}; }
@@ -1315,7 +1327,7 @@ const Ctl = (() => {
      on the 1, one more while it blinks at once. It is painted on his sheet, not a key over it: a stroke that begins or runs there is a stroke */
   let chips = [];
   function running() {
-    const here = pg === 1 ? ['AGAIN', 'BALL'] : ['CROWD', 'ROOF', 'FLIP', 'LIFT'], d = spots().find(d => d[3] >= 1), end = w => () => { ver = 0; line('end|' + w); };
+    const here = pg === 3 ? P3.KEYS : pg === 1 ? ['AGAIN', 'BALL'] : ['CROWD', 'ROOF', 'FLIP', 'LIFT'], d = spots().find(d => d[3] >= 1), end = w => () => { ver = 0; line('end|' + w); };
     const all = (J.go || []).filter(g => !here.includes(g[0])), a = all.map(g => ({n: g[0] === 'SPOT' && d ? 'SPOT ' + d[0] : g[0], s: g[1], tap: end(g[0])}));
     if (all.length > 1) a.push({n: 'ALL', all: true, s: all.every(g => g[1] === 2) ? 2 : 1, tap: () => all.forEach(g => end(g[0])())});     // (all that has a chip here; what has a key of its own on this page keeps it)
     return a;
@@ -1329,7 +1341,207 @@ const Ctl = (() => {
     c.globalAlpha = 1;
     c.textAlign = 'center'; return chips.length > 0;
   }
-  { let on_ = page1; finger(cs, {plain: true, down: e => { on_ = pg === 1 ? page1 : page2; return on_.down(e); }, move: e => on_.move(e), up: (e, good, dead) => on_.up(e, good, dead)}); }
+  /* ================= TRACK_APP_CONTROL_PHONE3_R714: page 3, HANDS (r25/BRIEF.md, the mockup r24/src9: "Alt er godkendt"), and the room for more than one finger =================
+     A key is what his finger IS in the room: ROULETTE FIRE BOUNCE SWING SPIN HARP LASER. With none chosen one finger is page 1's TOUCH and two are TWO FINGERS, on every page.
+     - each finger has a role from the moment it lands until it is off: a chip's, page 1's or 2's own finger, one of the two, a play's hand, or dead (one of the two that is left
+       over, a finger that was let go of for him). A tap on a key changes nothing for a finger that is down already
+     - LASER is live: every point the glass gave goes over, 60 lines a second, all fingers in one line; the way stopped up = they wait together and go with the next answer. The
+       four beams nearest to his finger are drawn here at once; the light itself comes with the room's drawing
+     - what runs comes with each answer (trackphone3.cpp movingHands()) and glides between two of them */
+  const P3 = (() => {
+    const KEYS = ['ROULETTE', 'FIRE', 'BOUNCE', 'SWING', 'SPIN', 'HARP', 'LASER'], WHOLE = {LASER: 1, HARP: 1, FIRE: 1}, QUICK = 16, TAU = 2 * Math.PI;
+    const has = () => !!(J.hk && J.hk.length), chosen = () => st('kc') || '', goes = w => { const g = (J.go || []).find(a => a[0] === w); return g ? g[1] : 0; }, lit = w => (J.hn || []).includes(w);
+    let geo = null, geoAt = -9999, geoOf = null, none = false, came_ = true;
+
+    /* ---------------- his fingers in the room ---------------- */
+    const F = new Map(); let pair = null;                       // pointer -> finger; the two of TWO FINGERS {a, c, q}
+    const of = r => [...F.values()].filter(f => f.role === r), spot = f => place(cs, {clientX: f.x, clientY: f.y}), pt = p => K(p.x) + ',' + K(p.y), xy = f => { const p = spot(f); return K(p.x) + '|' + K(p.y); };
+    /* page 1's or 2's own finger is taken from it without a word (the pair takes over from it): no throw, no line, no tap on a dot */
+    const leave = () => { still(); delete hold.touch; delete hold.point; mine = point = stroke = null; if (drag && !drag.done) drag = null; };
+    function start(f, w, e) {                                    // a play's hand
+      if (!lit(w)) return false;
+      const taken = of('hand').map(h => h.slot); let s = 0; while (taken.includes(s)) s++; if (s > 9) return false;
+      const p = pt(spot(f)), q = line('hand|0|' + s + '|' + w + '|' + p, TS(e)); if (!q) return false;
+      Object.assign(f, {role: 'hand', w, slot: s, q, way: [], was: p}); hold['h' + s] = q; sentAt = now(); return true; }
+    function single(f, e) { f.on = pg === 2 ? page2 : page1; calm = pg === 3; if (f.on.down(e) === false) return false; f.role = 'one'; return true; }
+    let calm = false;                                            // on page 3 one finger is TOUCH, but it throws nothing
+    const near = f => Math.hypot(f.x - f.x0, f.y - f.y0) < 10;
+    function begin(f, e, chips_) {
+      const key = pg === 3 ? chosen() : '', one = of('one')[0], c = chips_ && (key || F.size) ? chipAt(cs, e) : null;
+      if (c) { f.role = 'chip'; f.chip = c; return true; }
+      if (key) return start(f, key, e);
+      if (pair) return false;                                    // a third finger is nothing
+      if (!one) return single(f, e);
+      if (!has()) return false;
+      if (one.chip0 && near(one)) { leave(); one.role = 'chip'; one.chip = one.chip0; return single(f, e); }     // the first one is only about to tap a chip
+      const q = line('two|0|' + xy(one) + '|' + xy(f), TS(e)); if (!q) return false;
+      leave(); one.role = f.role = 'two'; pair = {a: one, c: f, q}; hold.two = q; sentAt = now(); return true; }
+    cs.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (F.has(e.pointerId) || !ready()) return;
+      const f = {id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: TS(e), role: 'dead', chip0: chipAt(cs, e)};
+      if (!begin(f, e, true)) return;
+      f.kill = dead => end(f, null, false, dead); F.set(f.id, f); live_.add(f.kill); try { cs.setPointerCapture(f.id); } catch (x) {}
+      dirty = true; });
+    cs.addEventListener('pointermove', e => { const f = F.get(e.pointerId); if (!f) return;
+      f.x = e.clientX; f.y = e.clientY; f.t = TS(e);
+      if (f.role === 'one') f.on.move(e);
+      else if (f.role === 'chip') { if (!near(f)) { F.delete(f.id); const ok = begin(f, e, false); F.set(f.id, f); if (!ok) f.role = 'dead'; } }     // a stroke that begins on a chip is a stroke
+      else if (f.role === 'two') { moved.add('two'); pump(); }
+      else if (f.role === 'hand') { go(f, e); moved.add(f); pump(); }
+      dirty = true; });
+    /* every place the glass gave since the last picture, not only this one */
+    function go(f, e) { const r = cs.getBoundingClientRect(), el = {getBoundingClientRect: () => r}, all = WHOLE[f.w] && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      (all.length ? all : [e]).forEach(c => { const p = pt(place(el, c)); if (p !== f.was) { f.was = p; f.way.push(p); } }); }
+    function end(f, e, good, dead) {
+      if (!F.delete(f.id)) return; live_.delete(f.kill); moved.delete(f); dirty = true;
+      if (f.role === 'one') f.on.up(e, good, dead);
+      else if (f.role === 'chip') { if (good && !dead) f.chip.tap(); }
+      else if (f.role === 'two') { const p = pair; pair = null; moved.delete('two'); delete hold.two; (p.a === f ? p.c : p.a).role = 'dead';     // the other one is forgotten until it is off as well
+        if (e) { f.x = e.clientX; f.y = e.clientY; } if (!dead) line(good ? 'two|2|' + xy(p.a) + '|' + xy(p.c) + '|' + p.q : 'two|3|' + p.q, TS(e)); }
+      else if (f.role === 'hand') { delete hold['h' + f.slot]; if (dead) return; if (good && e) go(f, e);
+        line(good ? 'hand|2|' + f.slot + '|' + (f.way.length ? less(f, 200) : f.was) + '|' + f.q : 'hand|3|' + f.slot + '|' + f.q, TS(e)); } }
+    cs.addEventListener('pointerup', e => { const f = F.get(e.pointerId); if (f) end(f, e, true); });
+    ['pointercancel', 'lostpointercapture'].forEach(t => cs.addEventListener(t, e => { const f = F.get(e.pointerId); if (f) end(f, null, false); }));
+
+    /* what has moved goes together, in one line for all hands: 60 a second for what follows the finger place by place */
+    const moved = new Set(); let sentAt = 0, timer = 0, stuck = false; const sum = {lines: 0, points: 0};
+    /* a way that was stopped up for long: thinned evenly, the last place always in it (the app lights what lies between two places) */
+    const less = (f, most) => { const w = f.way; if (!WHOLE[f.w]) return w[w.length - 1]; if (w.length <= most) return w.join(';'); const s = w.length / most, a = []; for (let i = 1; i <= most; i++) a.push(w[Math.min(w.length, Math.round(i * s)) - 1]); return a.join(';'); };
+    function pump() {
+      if (!moved.size) { stuck = false; return; }
+      const hands = [...moved].filter(f => f.way && f.way.length), every = hands.some(f => WHOLE[f.w]) ? QUICK : EVERY, left = every - (now() - sentAt);
+      if (waiting() >= STALE + 1) { stuck = true; stats.slow++; return; }
+      if (left > 1.5) { if (!timer) timer = setTimeout(() => { timer = 0; pump(); }, left); return; }
+      stuck = false; sentAt = now();
+      if (hands.length) { const most = Math.min(200, Math.floor(800 / hands.length)), t = Math.max(...hands.map(f => f.t)); hands.forEach(f => { sum.points += WHOLE[f.w] ? Math.min(most, f.way.length) : 1; });
+        sum.lines++; line('hand|1|' + hands.map(f => f.slot + ':' + f.q + ':' + less(f, most)).join('/'), t); hands.forEach(f => { f.way = []; }); }
+      if (moved.has('two') && pair) line('two|1|' + xy(pair.a) + '|' + xy(pair.c) + '|' + pair.q, Math.max(pair.a.t, pair.c.t));
+      if (moved.has('next') && pull) line('next|1|' + K(pull.y) + '|' + pull.q, pull.t);
+      moved.clear(); }
+
+    /* ---------------- the keys: a tap chooses, a tap on gold gives the room back on the 1, one more while it blinks: at once (r23/GIVEBACK.md) ---------------- */
+    const hkeys = $$('.hk');
+    hkeys.forEach(el => { const w = el.dataset.h; finger(el, {down: e => { if (!lit(w) && chosen() !== w && !goes(w)) return false; const t = TS(e); none = false;
+      if (chosen() === w) { of('hand').filter(f => f.w === w).forEach(f => { f.kill(false); }); line('key||' + (w === 'LASER' ? '' : w), t); guess('kc', 0); }
+      else if (goes(w)) line('key|-|' + w, t);
+      else { line('key|' + w + '|', t); guess('kc', w); } }}); });
+
+    /* ---------------- NEXT LOOK: the strip beside the room. The height of his finger is the height in the ROOM ---------------- */
+    const strip = $('cNext'); let pull = null, look = null, stripIs = '';
+    /* ... but on a phone on its side, where the room lies and the strip stands: there it is a room of its own, the DJ at its lower end */
+    const alone = () => lying && strip.clientHeight > strip.clientWidth, along = e => { if (!alone()) return place(cs, e).y; const r = strip.getBoundingClientRect(); return CL(1 - (e.clientY - r.top) / r.height); };
+    finger(strip, {plain: true, down: e => { if (!J.nl) return false; const y = along(e), q = line('next|0|' + K(y), TS(e)); if (!q) return false; hold.next = q; const n = is.N; pull = {q, y, t: TS(e), from: n && n.s === 'hand' ? n.from : y < .5 ? 0 : 1}; sentAt = now(); },
+      move: e => { if (!pull) return; pull.y = along(e); pull.t = TS(e); moved.add('next'); pump(); },
+      up: (e, good, dead) => { const p = pull; pull = null; moved.delete('next'); delete hold.next; if (p && !dead) line(good ? 'next|2|' + K(e ? along(e) : p.y) + '|' + p.q : 'next|3|' + p.q, TS(e)); }});
+    const lineNow = () => pull || at_().N || null;
+    function drawStrip() {
+      if (!strip.offsetParent) return; if (J.nl) look = J.nl;
+      const n = lineNow(), l = look, W = strip.clientWidth, H = strip.clientHeight, flat = W > H, sig = [W, H, turn, n ? Math.round(n.y * 1500) + '/' + n.from : '', J.nl ? 1 : 0, l && l.join()].join('|'); if (sig === stripIs) return; stripIs = sig;
+      const c = sheet(strip.firstElementChild, W, H), L = flat ? W : H, B = flat ? H : W; c.clearRect(0, 0, W, H); if (flat) c.transform(0, 1, 1, 0, 0, 0);       // drawn as if it stood: along = down
+      const box = (hue, other, a, b, al) => { if (b - a < 1) return; c.globalAlpha = al; const two = other && other !== hue, m = B - 12; c.fillStyle = col(hue); c.fillRect(6, a, two ? m / 2 - 1 : m, b - a); if (two) { c.fillStyle = col(other); c.fillRect(6 + m / 2 + 1, a, m / 2 - 1, b - a); } c.globalAlpha = 1; };
+      if (n && l) { const r = cs.getBoundingClientRect(), s = strip.getBoundingClientRect(), own = alone(), up = own ? false : lying ? !turn : turn, v = up ? n.y : 1 - n.y, y = CL(own ? v * L : lying ? r.left - s.left + v * r.width : r.top - s.top + v * r.height, 3, L - 3), top = up ? n.from === 0 : n.from === 1;
+        box(...(top ? [l[0], l[1]] : [l[3], l[4]]), 0, y - 3, top ? 1 : .28); box(...(top ? [l[3], l[4]] : [l[0], l[1]]), y + 3, L, top ? .28 : 1); c.fillStyle = '#fff'; c.fillRect(0, y - 3, B, 6); return; }
+      if (l && J.nl) { box(l[0], l[1], 6, 16, 1); box(l[0], l[1], L - 16, L - 6, 1); }
+      c.strokeStyle = '#8c8c96'; c.lineWidth = 2.4; c.lineCap = c.lineJoin = 'round'; for (const d of [1, -1]) { const y = d > 0 ? 34 - 8 : L - 26; c.beginPath(); c.moveTo(B / 2 - 7, y - 4 * d); c.lineTo(B / 2, y + 4 * d); c.lineTo(B / 2 + 7, y - 4 * d); c.stroke(); }
+      const D = Math.min(2, devicePixelRatio || 1); c.setTransform(D, 0, 0, D, 0, 0); c.translate(W / 2, H / 2); if (!flat) c.rotate(-Math.PI / 2); c.fillStyle = '#e9e9ee'; c.font = '800 ' + (B > 60 ? 16 : 14) + 'px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; try { c.letterSpacing = '1px'; } catch (x) {} c.fillText('NEXT LOOK', 0, 0); try { c.letterSpacing = '0px'; } catch (x) {} }
+
+    /* ---------------- what runs, as the app says it. Between two answers it glides ---------------- */
+    let was = {at: 0}, is = {at: 0}, bursts = [];
+    const TH = v => v / 1000;
+    function read(s, at) {
+      const o = {at}; if (s) s.split(';').forEach(q => { const w = q[0], a = q.slice(2).split(' '), n = a.map(Number);
+        if (w === 'T') o.T = {s: a[0], v: n.slice(1).map(TH)};
+        else if (w === 'S') o.S = {v: [TH(n[0]), TH(n[1])], held: n[2]};
+        else if (w === 'R') o.R = {s: a[0], x: TH(n[1]), y: TH(n[2]), told: n[3], left: TH(n[4]), g: a.length > 5 ? [TH(n[5]), TH(n[6])] : null};
+        else if (w === 'F') o.F = {v: [TH(n[0]), TH(n[1]), TH(n[2])], full: n[3], down: n[4]};
+        else if (w === 'H') o.H = {lit: a[0] || '', sw: a[1] || ''};
+        else if (w === 'L') o.L = {lit: a[0] || ''};
+        else if (w === 'P') o.P = {s: a[0], a: TH(n[1]), rate: TH(n[2]), left: TH(n[3])};
+        else if (w === 'N') o.N = {y: TH(n[0]), from: n[1], s: a[2], left: TH(n[3])};
+        else if (w === 'B') o.B = q.slice(2).split('~').filter(b => b).map(b => { const a = b.split(' '), n = a.map(Number), hand = a[0] === 'h', at = hand ? 9 : 5, way = []; for (let i = at; i + 1 < n.length; i += 2) way.push([TH(n[i]), TH(n[i + 1])]);
+          return {hand, n: n[1], colour: n[2], x: TH(n[3]), y: TH(n[4]), x0: TH(n[5]), y0: TH(n[6]), pull: TH(n[7]), soft: n[8], way}; }); });
+      return o; }
+    function mov9(s, at) { if (at < is.at) was = is = {at: 0}; const n = read(s, at); if (at > is.at) was = is; is = n; }
+    function at_() {
+      const d = Math.max(1, is.at - was.at), lag = Math.min(80, d), u = CL((app() - lag - was.at) / d), M = (a, b) => a + (b - a) * u, L = (a, b) => a && b && a.length === b.length ? a.map((v, i) => M(v, b[i])) : b, o = Object.assign({}, is);
+      if (d > 400) return o;
+      if (o.T && was.T) o.T = {s: is.T.s, v: L(was.T.v, is.T.v)};
+      if (o.S && was.S) o.S = {v: L(was.S.v, is.S.v), held: is.S.held};
+      if (o.F && was.F) o.F = Object.assign({}, is.F, {v: L(was.F.v, is.F.v)});
+      if (o.P && was.P) { const w = is.P.a - was.P.a; o.P = Object.assign({}, is.P, {a: was.P.a + (FR(w / TAU + .5) * TAU - Math.PI) * u}); }
+      if (o.N && was.N) o.N = Object.assign({}, is.N, {y: M(was.N.y, is.N.y)});
+      if (o.B && was.B) o.B = is.B.map(b => { const a = was.B.find(q => q.n === b.n); return a && a.hand === b.hand ? Object.assign({}, b, {x: M(a.x, b.x), y: M(a.y, b.y), way: a.way.length === b.way.length ? b.way.map((p, i) => [M(a.way[i][0], p[0]), M(a.way[i][1], p[1])]) : b.way}) : b; });
+      return o; }
+    const running3 = () => !!(is.T || is.S || is.R || is.F || is.H || is.P || is.B || is.N);
+
+    /* the thin lines of the 48 beams, and those that are plucked or under a finger */
+    const HEAT = ['#3a0602', '#8a1406', '#e03010', '#ff7a1a', '#ffc04a', '#ffecc0'], heat = t => { t = CL(t) * 5; const i = Math.min(4, Math.floor(t)); return mixc(HEAT[i], HEAT[i + 1], t - i); };
+    const under = y => { const S = geo.st, n = S.length; let i = 0; while (i < n - 4 && y > (S[i][0] + S[i + 4][0]) / 2) i++; return i; };       // the first of the four nearest
+    /* his marks: thin and white, on top of the light, as in the mockup. The sheet stands (round()); X, Y: a place in px, W, H the room */
+    function marks3(c, X, Y, W, H) {
+      const o = at_(), k = H / 520, A = asp(), ap = app(), b = barAt(), key = pg === 3 ? chosen() : '', P = p => [X(p[0]), Y(p[1])], C = [.5, .5], hands = of('hand');
+      const ring = (p, r, w = 2.5, a = 1, f) => { c.globalAlpha = a; c.lineWidth = w; c.strokeStyle = '#fff'; c.beginPath(); c.arc(...P(p), Math.max(0, r), 0, 7); if (f) { c.fillStyle = f; c.fill(); } if (w) c.stroke(); c.globalAlpha = 1; };
+      const path = (pts, w = 2, a = 1, dash) => { c.globalAlpha = a; c.lineWidth = w; c.strokeStyle = '#fff'; c.setLineDash(dash || []); c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(...P(p)) : c.moveTo(...P(p))); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; };
+      const off = (p, u, v) => [p[0] + u / A, p[1] + v];            // so many room lengths from there
+      if (geo && (o.H || (pg === 3 && (key === 'HARP' || key === 'LASER')) || hands.some(f => f.w === 'LASER'))) {
+        const S = geo.st, lines = (n, w, a) => { c.globalAlpha = a; c.strokeStyle = '#fff'; c.lineWidth = w; c.beginPath(); n.forEach(i => { const s = S[i]; if (s) { c.moveTo(X(s[1]), Y(s[0])); c.lineTo(X(s[2]), Y(s[0])); } }); c.stroke(); c.globalAlpha = 1; };
+        lines(S.map((_, i) => i), 1, hands.length && !o.H ? .14 : .26);
+        if (o.H) S.forEach((s, i) => { const v = +o.H.lit[i] || 0, sw = (+o.H.sw[i] || 0) / 9 * 5 * k; if (!v && sw <= .3) return; c.globalAlpha = v ? sw > .3 || v === 2 ? .9 : .35 : .4; c.strokeStyle = '#fff'; c.lineWidth = v ? 1.6 : 1; const x0 = X(s[1]), x1 = X(s[2]), y = Y(s[0]); c.beginPath(); c.moveTo(x0, y); c.quadraticCurveTo((x0 + x1) / 2, y + Math.sin(ap * .094 + i) * sw * 2, x1, y); c.stroke(); c.globalAlpha = 1; });
+        hands.forEach(f => { const y = spot(f).y; if (f.w === 'LASER') { const i = under(y); lines([i, i + 1, i + 2, i + 3], 1.6, .8); } });
+        if (key === 'LASER' && !hands.length) { path([[.56, .20], [.56, .68]], 3, .6); for (const [y, s] of [[.20, 1], [.68, -1]]) path([off([.56, y], -.022, s * .024), [.56, y], off([.56, y], .022, s * .024)], 3, .6); }
+      }
+      hands.forEach(f => { if (f.w !== 'BOUNCE' && f.w !== 'FIRE') { const p = spot(f); ring([p.x, p.y], 20 * k, 2.5, f.w === 'LASER' ? .9 : .5); } });
+      /* SWING */
+      if (o.S || key === 'SWING') { const p = o.S ? o.S.v : C; if (o.S) path([C, p], 3, .8); ring(C, 4 * k, 2, .5); ring(p, 17 * k, 3, o.S ? 1 : .45, o.S ? 'rgba(255,255,255,.25)' : null); }
+      /* BOUNCE */
+      if (o.B) o.B.forEach(q => { const own = q.hand && hands.filter(f => f.w === 'BOUNCE'), f = own && own.length === 1 && o.B.filter(z => z.hand).length === 1 ? own[0] : null, s = f ? spot(f) : null, p = s ? [s.x, s.y] : [q.x, q.y];
+        if (q.hand) { const du = (q.x0 - p[0]) * A, dv = q.y0 - p[1], l = Math.hypot(du, dv); if (l > .03) { const nu = -dv / l * .05, nv = du / l * .05; path([off([q.x0, q.y0], nu, nv), p, off([q.x0, q.y0], -nu, -nv)], 4, .95); if (q.way.length > 1) path(q.way, 2.5, .55, [2, 9]); } ring(p, 15 * k, 0, 1, '#fff'); }
+        else { q.way.slice(0, -1).forEach((t, i, all) => { const j = all.length - i; ring(t, 13 * k * (1 - j * .08), 0, .32 * (1 - j / 7), '#fff'); }); ring(p, 13 * k, 0, 1, '#fff'); } });
+      else if (key === 'BOUNCE') ring(C, 13 * k, 2.5, .45);
+      /* SPIN: the record, its two arms */
+      if (o.P || key === 'SPIN') { const s = o.P, R = .27, t = s ? s.a : -Math.PI / 2, u = Math.cos(t), v = Math.sin(t), arm = m => [off(C, m * u * .05, m * v * .05), off(C, m * u * R, m * v * R)]; ring(C, R * H, 2, s ? .55 : .32); ring(C, 5 * k, 2, .7); path(arm(1), 5, s ? 1 : .4); if (s) path(arm(-1), 3, .5); }
+      /* ROULETTE */
+      if (o.R || key === 'ROULETTE') { const r = o.R; if (geo) geo.ri.forEach(p => ring(p, 5 * k, 1.6, r ? .35 : .5)); if (r) { if (r.s === 'win') ring(r.g || [r.x, r.y], 24 * k, 3.5); else { if (!(r.s === 'run' && r.left < 1)) ring([r.x, r.y], 13 * k, 3.5); if (r.g) ring(r.g, 18 * k, 2, .8); } } }
+      /* FIRE: how hot it is, round the finger */
+      if (o.F) { const f = hands.find(f => f.w === 'FIRE'), s = f ? spot(f) : null, p = s ? [s.x, s.y] : o.F.v, q = o.F.v[2], hot = heat(.25 + .75 * q); ring(p, 26 * k, 5, .25); c.lineWidth = 5; c.strokeStyle = o.F.full ? '#fff' : hot; c.beginPath(); c.arc(...P(p), 26 * k, -Math.PI / 2, -Math.PI / 2 + TAU * q); c.stroke(); ring(p, 13 * k, 0, 1, hot); }
+      else if (key === 'FIRE') { path([off(C, -.09, 0), off(C, .09, 0)], 2.5, .45); for (const s of [-1, 1]) path([off(C, s * .065, -.022), off(C, s * .09, 0), off(C, s * .065, .022)], 2.5, .45); }
+      /* TWO FINGERS: the seven between them. Under his own fingers at once */
+      const T = o.T; if (pair) { const a = spot(pair.a), z = spot(pair.c), e = [[a.x, a.y], [z.x, z.y]]; path(e, 3, .9); for (let i = 0; i < 7; i++) ring([a.x + (z.x - a.x) * i / 6, a.y + (z.y - a.y) * i / 6], 4 * k, 0, 1, '#fff'); e.forEach(p => ring(p, 20 * k, 3)); }
+      else if (T && T.s === 'wait') ring(T.v, 14 * k, 3.5);
+      else if (T && T.s !== 'burst') { const v = T.v, e = [[v[0], v[1]], [v[2], v[3]]]; path(e, 3, .9); for (let i = 4; i + 1 < v.length; i += 2) ring([v[i], v[i + 1]], 4 * k, 0, 1, '#fff'); e.forEach(p => ring(p, 20 * k, 3, .5)); }
+      else if (pg === 3 && !key && !running3() && !mine && !F.size) for (const s of [-1, 1]) ring(off(C, s * .12, -s * .07), 15 * k, 2.5, .4);
+      /* a ring that runs out: a ball on a wall, a burst, the wheel has stopped, the bang */
+      bursts.forEach(q => { const x = (ap - q.at) / q.ms; if (x < 0 || x > 1) return; const R = q.w === 'BOUNCE' ? 80 * k : q.w === 'ROULETTE' ? 114 * k : .95 * H; ring([q.x, q.y], 10 * k + (R - 10 * k) * x, 5 * (1 - x) + .2, 1 - x); });
+      /* NEXT: where the two looks meet */
+      const n = lineNow(); if (n) { c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(0, Y(n.y)); c.lineTo(W, Y(n.y)); c.stroke(); }
+    }
+
+    /* ---------------- the page round it ---------------- */
+    function paint3() {
+      const two = has() ? 3 : 2, i = $('cPage').lastElementChild.children[2]; if (i) cls(i, 'hid', two < 3); if (pg > two && J.r !== undefined) { pg = 1; fit(); }
+      hkeys.forEach(e => { const w = e.dataset.h, k = J.hk || []; cls(e, 'no3', !k.includes(w)); cls(e, 'offg', !lit(w) || !runs() && w !== 'LASER'); });
+      cls(strip, 'no3', J.nl === undefined); cls(strip, 'offg', !J.nl && !lineNow()); }
+    function frame3(blink) {
+      const key = chosen(); if (pg === 3) { const on = KEYS.map(w => { const g = goes(w); return g === 2 ? blink ? 1 : 0 : g || w === key ? 1 : 0; });
+        hkeys.forEach(e => { const w = e.dataset.h, i = KEYS.indexOf(w); cls(e, 'on', on[i]); cls(e, 'me', w === key && KEYS.some(v => v !== w && goes(v))); }); drawStrip(); }
+      const ap = app(); if (bursts.length) bursts = bursts.filter(b => ap < b.at + b.ms); }
+    /* page 3 opens with no key chosen (the desk's as well: there is one for both) */
+    const came = () => { if (pg === 3) { none = true; geoOf = null; tick3(); } };
+    function tick3() {
+      if (pg !== 3 || !alive()) return;
+      if (none && has()) { none = false; line('key||'); guess('kc', 0); }
+      if (has() && geoOf !== sock && now() - geoAt > 700) { geoAt = now(); line('geo'); } }
+    function places(data) { try { const g = JSON.parse(data.slice(8)), d = a => a.map(v => v / 10000); geo = {st: g.st.map(d), ri: g.ri.map(d)}; if (geo.st.length < 5) geo.st = []; geoOf = sock; dirty = true; } catch (e) {} }
+    return {KEYS, came, tick: tick3, paint: paint3, frame: frame3, marks: marks3, mov: mov9, places, pages: () => has() ? 3 : 2, calm: () => calm,
+      flush: () => { if (stuck) pump(); },
+      burst: a => { bursts.push({w: a[3], x: a[4] / 1000, y: a[5] / 1000, at: +a[2], ms: +a[6] || 500}); if (bursts.length > 12) bursts.shift(); },
+      on: () => !!pair || of('hand').length > 0,                 // a finger of page 3's is on the room
+      tool: () => !mine && !point && !pair && of('hand').every(f => f.w === 'LASER'),       // ... only LASER's: the room plays on, and so does its drawing
+      moves: () => F.size > 0 || !!pull || running3() || bursts.length > 0,
+      fast: () => running3() && (pg === 3 || !!is.T),            // something moves by itself: twenty answers a second instead of ten
+      since: () => sentAt,
+      get test() { return {roles: [...F.values()].map(f => f.role + (f.w ? ' ' + f.w : '')), pair: !!pair, tool: !mine && !point && !pair && of('hand').every(f => f.w === 'LASER'), key: chosen(), geo: geo && [geo.st.length, geo.ri.length], st: geo && geo.st.map(s => s[0]), is, now: at_(), bursts: bursts.length, pull, sum, look}; }};
+  })();
   const lengthOf = tr => { let l = 0; for (let i = 1; i < tr.length; i++) l += DI(tr[i][1], tr[i][2], tr[i - 1][1], tr[i - 1][2]); return l; };
 
   /* LIFT: the height of the finger is the height of the beams */
@@ -1377,7 +1589,7 @@ const Ctl = (() => {
   tapOn($('cWcl'), e => { line('waitclear', TS(e)); waitPage = false; });
   tapOn($('cWpads'), padsAgain, true);
   tapOn($('cWno'), e => { if (J.wa && J.wa[2]) line('waitone|' + (J.wa[3] ? 0 : 1), TS(e)); });
-  tapOn($('cPage'), () => { pg = pg % NAMES.length + 1; waitPage = false; keepIt('trackCtlPage', pg); dirty = true; fit(); }, true);
+  tapOn($('cPage'), () => { pg = pg % P3.pages() + 1; waitPage = false; keepIt('trackCtlPage', pg); dirty = true; fit(); P3.came(); }, true);
   tapOn($('cTurn'), () => { turn = !turn; keepIt('trackTurn', turn ? '1' : '0'); fit(); }, true);
   $$('[data-pos]').forEach(el => tapOn(el, () => send('position|' + el.dataset.pos)));
   $$('[data-spd]').forEach(el => tapOn(el, () => send('speed|' + el.dataset.spd)));
@@ -1420,7 +1632,7 @@ const Ctl = (() => {
     const SLOT = {LEFT: 'left', BACK: 'top', DJ: 'bottom', RIGHT: 'right'}, OTHER = {left: 'right', right: 'left', back: 'dj', dj: 'back'};
     $$('#cKeys>.k').forEach(e => { let id = e.dataset.id, k = at[id], word = id; const kind = e.dataset.k;
       if (e.classList.contains('pl')) { if (!pad && !side && turn) { const o = OTHER[kind].toUpperCase(); k = at[o]; word = kind === 'left' || kind === 'right' ? o : id; } if (k) { const s = k.side || SLOT[k.id]; e.dataset.side = s; put(e.children[1], SIDES[s]); put(e.lastElementChild, word); } }
-      const there = !!k && !(w && !pad) && !(e.classList.contains('ink') && !e.dataset.k); cls(e, 'hid', !there); if (!there) return;
+      const there = !!k && (e.dataset.p || '123').includes(pg) && !(w && !pad) && !(e.classList.contains('ink') && !e.dataset.k); cls(e, 'hid', !there); if (!there) return;
       put_(e, k); cls(e, 'v', k.vert); cls(e, 'high', k.k === 'againt'); cls(e, 'row', k.row || k.k === 'page' && !k.col || !pad && k.h < 50 && k.w >= 90 && (k.k === 'pad' || k.k === 'tile' || k.k === 'place'));
       const m = Math.min(k.w, k.h), svg = e.querySelector('svg'), low = lay.low; let f = pad ? k.w < 80 ? 11.5 : k.w < 100 ? 12.5 : 14 : k.w < 60 ? 11 : k.w < 100 ? 12 : 14, s = pad ? Math.min(32, k.h * .4) : m < 50 ? 20 : Math.min(28, m * .46);
       if (k.k === 'place') s = pad ? 28 : k.row ? 17 : 20; if (k.k === 'ink') s = pad ? 34 : 26; if (k.k === 'lift') { s = Math.min(44, k.w * .66); f = k.w < 62 ? 13 : 18; } if (k.k === 'auto') { s = 15; f = pad ? 13 : 11; }
@@ -1467,6 +1679,7 @@ const Ctl = (() => {
     const co = J.co || S.overrides || [];
     $$('.ink,.inka').forEach(e => { const k = e.dataset.k; if (k) { cls(e, 'you', co.includes(k)); cls(e, 'eng', !co.length && (J.hu || S.colour) === k); } else cls(e, 'hand', co.length || S.colourMode); });
     cls(root.querySelector('[data-s=roof]'), 'offg', J.rh === 0); cls(root.querySelector('[data-s=flip]'), 'offg', st('bo') === 1);   // FLIP turns the engine's lamps: nothing to turn in the black
+    P3.paint();
     // what waits
     if (w) { const c = wa[2], t = wa[1].toUpperCase(); put($('cWm'), c ? '<b>' + c + '</b> ' + (wa[3] ? 'FALL ON THE 1' : (c > 1 ? 'WAIT' : 'WAITS') + ' FOR ' + t + ' · ' + words(nl).toUpperCase()) : 'PICK WHAT ' + t + ' GETS · ' + words(nl).toUpperCase());
       cls($('cWno'), 'dis', !c); cls($('cWno'), 'gold', wa[3]); const ov = S.overrides || [];
@@ -1476,7 +1689,7 @@ const Ctl = (() => {
   /* ... and what moves: every picture */
   let dotsAt = -1, darkWas = null, raf = 0, movedAt = 0, halfWas = -1;
   function frame(t) {
-    raf = 0; if (!on()) return; raf = requestAnimationFrame(frame);
+    raf = 0; if (!on()) return; raf = requestAnimationFrame(frame); pace = pace * .94 + Math.min(120, t - paceAt) * .06; paceAt = t;
     stood(now());
     const run = runs(), b = barAt(), i = run ? Math.floor(b + .02) % 4 : -1, half = Math.floor(b * 2);
     if (i !== dotsAt) { dotsAt = i; [...$('cDots').children].forEach((e, j) => cls(e, 'on', i === j)); dirty = true; }
@@ -1493,6 +1706,7 @@ const Ctl = (() => {
     const wi = J.wi || [0, 0, '']; cls($('cWind'), 'on', wi[0]); if (wi[0]) { const n = down_(wi[1], jAt), p = CL(mov.wind ); $('cWind').firstElementChild.style.transform = 'translateY(' + (p * 88).toFixed(1) + '%)'; put($('cWind').lastElementChild, (wi[2] === 'drop' && hold.wind ? '<small>DROP</small>' : '') + (n > 8 ? Math.ceil(n / 4) + '<small>BARS</small>' : n)); }
     const ag = J.ag || [0, 0], u = ag[0] ? $('cAgain').querySelector('u') : null; if (u) u.style.left = 1 + 97.6 * FR(mov.again + ran(mov.at) / (ag[0] * 4)) + '%';
     const ls = J.li || 0, lv = hold.lift ? liftAt : ls ? mov.lift : 0; cls($('cLift'), 'on', hold.lift || ls); $('cLift').firstElementChild.style.height = (lv * 100).toFixed(1) + '%';
+    P3.frame(blink);
     marks(t);
   }
 
@@ -1504,11 +1718,11 @@ const Ctl = (() => {
   /* a sheet over the whole surface; round(c): drawn as if the room stood (lying: a quarter round, so that all below only knows one way) */
   const sheet = (cv, W, H) => { const D = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(W * D) || cv.height !== Math.round(H * D)) { cv.width = Math.round(W * D); cv.height = Math.round(H * D); } const c = cv.getContext('2d'); c.setTransform(D, 0, 0, D, 0, 0); return c; };
   const round = c => { if (lying) c.transform(0, 1, -1, 0, cs.clientWidth, 0); };
-  const touching = () => !!(mine && mine.down || point);
+  const touching = () => !!(mine && mine.down || point || P3.on());
   function marks(t) { if (marksOf(t) !== false && chips.length + running().length) { drawChips(sheet(cs.lastElementChild, cs.clientWidth, cs.clientHeight), cs.clientWidth, cs.clientHeight); } }
   function marksOf(t) {
     const ap = app(), P = pours.filter(p => ap < p.at + p.ms + beat()), W0 = wave && ap < wave.at + wave.ms ? wave : null;
-    const ghost = !mine && mov.x >= 0 && mov.page === 1 && pg === 1, moving = touching() || P.length || W0 || J.fg || stroke || ghost || mine || drag || spots().some(d => d[3] === 2) || now() - fullAt < 1000 || running().length > 0;
+    const ghost = !mine && mov.x >= 0 && mov.page === 1 && pg !== 2, moving = touching() || P3.moves() || P.length || W0 || J.fg || stroke || ghost || mine || drag || spots().some(d => d[3] === 2) || now() - fullAt < 1000 || running().length > 0;
     if (!moving && !marksWere && !marksDirty) return false; marksWere = !!moving; marksDirty = false;
     const [W, H] = roomPx(); if (!W || !cs.offsetParent) return false;
     const c = sheet(cs.lastElementChild, cs.clientWidth, cs.clientHeight); c.clearRect(0, 0, cs.clientWidth, cs.clientHeight); round(c);
@@ -1520,7 +1734,8 @@ const Ctl = (() => {
     P.forEach((p, n) => { const x = (ap - p.at) / p.ms, r = CL(x) * p.r * 1.02; c.save();
       for (const q of P.slice(0, n)) if (Math.abs(q.at - p.at) < 4.6 * beat()) { const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, dx = (p.x - q.x) * A, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1, nx = dx / l, ny = dy / l, V = (u, v) => [X(mx + (nx * u - ny * v) / A), Y(my + ny * u + nx * v)]; c.beginPath(); c.moveTo(...V(0, -3)); c.lineTo(...V(0, 3)); c.lineTo(...V(3, 3)); c.lineTo(...V(3, -3)); c.closePath(); c.clip(); }
       c.globalAlpha = (x > 1 ? CL(1 - (ap - p.at - p.ms) / beat()) : 1) * .5; c.fillStyle = mixc(col(p.c || J.hu || 'blue'), '#07070a', .22); c.beginPath(); c.ellipse(X(p.x), Y(p.y), Math.max(R, r / A * W), Math.max(R, r * H), 0, 0, 7); c.fill(); c.restore(); });
-    if (pg === 1) {
+    P3.marks(c, X, Y, W, H);
+    if (pg !== 2) {
       const m = mine || (ghost ? mov : null);
       if (m) { const q = CL(W * .13, 30, 46), hx = X(m.x), hy = Y(m.y); c.globalAlpha = m.down ? .4 : .2; c.fillStyle = '#fff'; c.fillRect(hx - .5, 0, 1, H); c.fillRect(0, hy - .5, W, 1); c.globalAlpha = m.down ? 1 : .6; c.lineWidth = 9; c.strokeStyle = '#07070a'; c.beginPath(); c.arc(X(m.x), Y(m.y), q, 0, 7); c.stroke(); c.lineWidth = 4.5; c.strokeStyle = '#fff'; c.stroke();
         c.globalAlpha *= .8; c.fillStyle = hue; c.beginPath(); c.arc(X(m.x), Y(m.y), CL(mov.pool * W / 2, 5, q - 4), 0, 7); c.fill(); c.globalAlpha = 1; }     // as big as the light is on the floor; the ring round it is what a thumb does not cover
@@ -1546,11 +1761,12 @@ const Ctl = (() => {
     const th = Math.acos(CL(1 - 2 * figWas.v, -1, 1)) / (2 * Math.PI), u = figWas.up ? th + step : 1 - th + step; return .5 - .5 * Math.cos(2 * Math.PI * u); }
 
   /* ---------------- the room under it all: Room draws it, with the light QLC+ sends now ---------------- */
-  let slow = 0;
+  let slow = 0, pace = 16, paceAt = 0, odd = false;
   function room(draw) {                                       // called by Room when the light has changed
     const [W, H] = roomPx(), w = cs.clientWidth, h = cs.clientHeight; if (!W || !cs.offsetParent) return;
-    const c = sheet(cs.firstElementChild, w, h), t0 = now(), plain = touching() && slow > 12;
-    c.save(); round(c); const dj = draw(c, W, H, {turn, quiet: touching(), plain}); c.restore();
+    if (pace > 24 && (odd = !odd)) return false;
+    const c = sheet(cs.firstElementChild, w, h), t0 = now(), plain = touching() && !P3.tool() && slow > 12;
+    c.save(); round(c); const dj = draw(c, W, H, {turn, quiet: touching() && !P3.tool(), plain}); c.restore();
     /* the booth at its wall, and the words upright whichever way the room lies */
     const k = H / 900, q = Math.max(16, .036 * H), a = (dj ? dj[0] : .236), b = (dj ? dj[1] : .771), far = turn, p0 = turn ? 1 - b : a, l = b - a;
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#3a2f16'; c.beginPath();
@@ -1589,7 +1805,8 @@ const Ctl = (() => {
   setInterval(() => {
     const t = now(), late = t - tickAt > 300; tickAt = t; if (!on() || mockOn) return;
     const busy_ = Object.keys(hold).length > 0, counts = J.dk > 0 || J.wi && J.wi[0] || J.li || J.ba === 1 || J.fg;
-    if (t - saidAt >= (busy_ || counts ? 95 : 240) && waiting() < 12) say();
+    P3.tick();
+    if (t - saidAt >= (busy_ || counts ? 95 : 240) && waiting() < 12 || P3.fast() && t - Math.max(saidAt, P3.since()) >= 45 && waiting() < STALE) say();
     if (late || t - shown < GONE) return;                     // the page itself stood still: the answers are only not read yet
     if (!alive()) { gone(true); const s = t - goneAt; put($('cGoneS'), s > 6000 ? 'Is the phone on the same Wi-Fi as the light PC?' : 'What you held has let go. Trying again ...'); }
     if (wants && t - usedAt > 900000) awake(false);
@@ -1599,8 +1816,8 @@ const Ctl = (() => {
   addEventListener('blur', () => { if (tabNow === 'control') drop(false); });
   addEventListener('resize', () => { if (tabNow === 'control') { fit(); setTimeout(fit, 250); } });
 
-  return {answer, open, shut, room, paint: () => { dirty = true; }, busy: () => live_.size > 0, looks: () => !waitPage, fit,
-    get test() { return {hold, J, clk, mov, off, rtt, waiting: waiting(), stats, awake: vid ? !vid.paused : !!lock, slow, turn, pg, lying, lay, alive: alive(), spots: spots(), bar: barAt(), no, got, chips: chips.map(c => ({n: c.n, x: c.x, y: c.y, w: c.w, h: c.h, s: c.s}))}; }};
+  return {answer, open: () => { open(); P3.came(); }, places: P3.places, shut, room, paint: () => { dirty = true; }, busy: () => live_.size > 0, looks: () => !waitPage, fit,
+    get test() { return {hold, J, clk, mov, off, rtt, waiting: waiting(), stats, awake: vid ? !vid.paused : !!lock, slow, pace, turn, pg, lying, lay, alive: alive(), spots: spots(), bar: barAt(), no, got, p3: P3.test, chips: chips.map(c => ({n: c.n, x: c.x, y: c.y, w: c.w, h: c.h, s: c.s}))}; }};
 })();
 let groupKeys = '', sectionsBuilt = false, colourKeys = '', lastStageSeen;
 

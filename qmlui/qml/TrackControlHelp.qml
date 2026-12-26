@@ -1,0 +1,65 @@
+/*
+  Q Light Controller Plus
+  TrackControlHelp.qml
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+*/
+
+// TRACK_APP_HANDS_R714: HELP opened from CONTROL's third page: what each of its keys does, one line each (r25/CONTRACT.md), where the card was
+import QtQuick
+
+Rectangle
+{
+    id: help
+    property var host: null                     // TrackControlCard
+    readonly property var page: host.page
+    readonly property var keys: host.three ? host.engine.controlKeys : []
+    readonly property var words: ({
+        "ROULETTE": qsTr("Give the light a push: it runs from lamp to lamp and stops on a guest on the 1. Tap a table while it runs and it stops there."),
+        "FIRE": qsTr("Rub the room: the quicker, the hotter. White all through it blows up on the next 1."),
+        "BOUNCE": qsTr("Pull a ball back and let go: it hits a wall on every beat, softly pulled on every other. Catch it, or tap it and it bursts."),
+        "SWING": qsTr("Pull the beams to one side and let go: they swing in time, the ends on the 1 and the 3."),
+        "SPIN": qsTr("Turn the room like a record. A flick and it runs in time; a flick back spins it back and lands on the 1."),
+        "HARP": qsTr("Draw a finger across the laser beams. Let go: all you touched ring together on the 1."),
+        "LASER": qsTr("The laser bars' beams are where your finger is. Go to the side and they tip up.") })
+    readonly property var lines:
+    {
+        var l = [ { h: qsTr("GOLD"), t: qsTr("Gold runs. Tap it again and the room has its look back on the 1, once more: at once.") },
+                  { h: qsTr("TWO FINGERS"), t: qsTr("Two fingers in the room: all seven heads stand between them. Squeeze and let go: it bursts on the next beat. Turn and let go: it goes on turning.") } ]
+        for (var i = 0; i < keys.length; i++) if (words[keys[i]] !== undefined) l.push({ h: keys[i], t: words[keys[i]] })
+        if (host.has && host.engine.controlNextLook !== undefined)
+            l.push({ h: qsTr("NEXT LOOK"), t: qsTr("Pull the strip: the next look comes in over the room. Past the middle, or with a push, it is there on the 1.") })
+        return l
+    }
+    radius: Math.round(14 * host.ks)
+    color: "#0D0D11"
+    border.width: 2; border.color: "#E3B44F"
+    clip: true
+    readonly property real pad: Math.round(14 * host.ks)
+    readonly property real rowH: (height - 2 * pad) / Math.max(1, lines.length)
+    readonly property real headW: Math.round(0.2 * width)
+    Repeater
+    {
+        model: help.lines.length
+        Item
+        {
+            objectName: "helpHands:" + help.lines[index].h
+            x: help.pad; y: help.pad + index * help.rowH; width: help.width - 2 * help.pad; height: help.rowH
+            TrackControlWords
+            {
+                anchors.verticalCenter: parent.verticalCenter
+                room: help.headW - 8; text: help.lines[index].h; px: help.page.ts(14); air: 0.04; color: "#E3B44F"
+            }
+            Text
+            {
+                x: help.headW; width: parent.width - x; anchors.verticalCenter: parent.verticalCenter
+                text: help.lines[index].t; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText
+                color: "#F2F2F5"; font.bold: true; font.pixelSize: help.page.ts(13); lineHeight: 0.92
+            }
+        }
+    }
+}

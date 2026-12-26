@@ -346,10 +346,23 @@ Rectangle
             property bool rest: false                                           // the first one left: the others do nothing until all are up
             onPressed: (x, y) => { if (ids.length > 1) chips.tap(chips.at(x, y)); else { rest = false; surface.down(x, y) } }       // (the other hand on a chip)
             onMoved: (x, y) => { if (!rest) surface.move(x, y) }
-            onNext: (x, y) => { if (!rest) surface.up(false); rest = true }
+            onNext: (x, y) => { if (!rest && !both.has) surface.up(false); rest = true }
             onReleased: (x, y, inside) => { if (!rest) { surface.move(x, y); surface.up(false) } rest = false }
             onGone: { surface.up(true); rest = false }
             onStill: if (surface.f !== null && surface.drawing) two.engine.controlPoint(1, surface.f.x, surface.f.y)
+        }
+        // TRACK_APP_HANDS_R714
+        TrackControlTwo
+        {
+            id: both
+            host: two.host; fin: surfFin; floor: floor; chips: chips
+            first: surface.f !== null && chips.pressed === ""
+            onBegins:
+            {
+                surface.f = null; surface.drawing = false; surface.dragged = 0; surface.dropped = false
+                floor.marks.strokeClear()
+                surface.show(Date.now())
+            }
         }
         // ---- the places he has kept
         Repeater

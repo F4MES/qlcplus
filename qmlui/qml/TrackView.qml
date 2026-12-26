@@ -4883,8 +4883,16 @@ Rectangle
             visible: controlCard.has
             x: controlCard.doorX; width: controlCard.doorW
             y: helpOverlay.deckY + trackViewRoot.deckH + Math.round(0.4 * trackViewRoot.gapB); height: helpOverlay.height - y
-            head: qsTr("CONTROL"); body: controlCard.two ? qsTr("play the light by hand: LAMPS, PLACES") : qsTr("play the light with your fingers")
+            head: qsTr("CONTROL"); body: controlCard.three ? qsTr("play the light by hand: LAMPS, PLACES, HANDS") : controlCard.two ? qsTr("play the light by hand: LAMPS, PLACES") : qsTr("play the light with your fingers")
             px: trackViewRoot.ts(12); headSpacing: 0.04
+        }
+        // TRACK_APP_HANDS_R714: opened from CONTROL's third page: what its keys do, in the card's place
+        TrackControlHelp
+        {
+            objectName: "helpHands"
+            host: controlCard
+            visible: controlCard.up && controlCard.threeUp
+            x: controlCard.doorX; y: helpOverlay.deckY; width: controlCard.width; height: trackViewRoot.deckH
         }
         // <<< R707 HELP LOOK -------------------------------------------------------------------------------------------
 
@@ -5192,7 +5200,7 @@ Rectangle
         function onWidthChanged() { midiScanLater.restart() }
         function onHeightChanged() { midiScanLater.restart() }
     }
-    Connections { target: controlCard; function onShownChanged() { midiScanLater.restart() } function onWaitsChanged() { midiScanLater.restart() } function onTwoUpChanged() { midiScanLater.restart() } }      // TRACK_APP_CONTROL_R711
+    Connections { target: controlCard; function onShownChanged() { midiScanLater.restart() } function onWaitsChanged() { midiScanLater.restart() } function onTwoUpChanged() { midiScanLater.restart() } function onThreeUpChanged() { midiScanLater.restart() } }      // TRACK_APP_CONTROL_R711
     Item
     {
         id: midiLayer

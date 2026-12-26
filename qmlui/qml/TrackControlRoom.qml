@@ -30,6 +30,7 @@ Item
     property bool hand: false                                   // his light, his line or a spot of his is on it: the pools in their true size
     property real pool: 0                                       // how big the light at his finger is, across, in widths of the room (0: not told)
     property alias marks: marks
+    property alias hands: hands                                 // TRACK_APP_HANDS_R714
     property alias view: view
     default property alias content: over.data                   // what else lies on the floor, in the room's own pixels
 
@@ -56,6 +57,34 @@ Item
     // hand: so many pixels are one of it
     property real hand1: roomH
     function swing(dx, dy) { return way(dx, dy) * roomH / Math.max(1, hand1) }
+
+    // TRACK_APP_HANDS_R714: the engine says where they are, and it is asked with every picture (and at once when he has moved a finger)
+    readonly property bool third: seen && host !== null && host.three
+    function take(now)
+    {
+        if (!third) return
+        hands.hands = host.engine.controlHands
+        var meets = host.engine.controlNextAt
+        hands.meets = meets !== undefined && meets.y !== undefined ? meets.y : -1
+        if (hands.step(now, host.beatMs) || hands.meets >= 0) host.wake(100)
+    }
+    function rig() { if (!third) return; hands.strings = host.engine.controlStrings; hands.ring = host.engine.controlRing; take(Date.now()) }
+    onThirdChanged: Qt.callLater(rig)
+    readonly property string rigged: third ? host.typesOn.join() : ""
+    onRiggedChanged: Qt.callLater(rig)
+    Component.onCompleted: rig()
+    Connections
+    {
+        target: place.host
+        function onStep(now) { place.take(now) }
+        function onGoingChanged() { if (place.third) place.host.wake(160) }
+    }
+    Connections
+    {
+        target: place.third ? place.host.engine : null
+        ignoreUnknownSignals: true
+        function onControlBurst(what, x, y, ms) { hands.burst(what, x, y, ms, Date.now()); place.host.wake(ms + 80) }
+    }
 
     Item
     {
@@ -86,6 +115,16 @@ Item
             reach: place.pool > 0 ? Math.max(9, place.pool * place.roomW / 2) : Math.max(14, place.roomW * 0.062)
             dial: Math.max(30, Math.min(54, place.roomW * 0.17))
         }
+        // TRACK_APP_HANDS_R714: what runs of page 3 - the bell, the ball, the line between two fingers ... - and where two looks meet
+        TrackRoomHands
+        {
+            id: hands
+            objectName: "controlHandMarks"
+            anchors.fill: parent
+            visible: place.seen
+            ink: place.host ? place.host.tone : "#30C0D0"
+            other: place.host ? place.host.partner : "#D040C0"
+        }
         // the walls: only just there
         Rectangle { anchors.fill: parent; radius: parent.corner; color: "transparent"; border.width: Math.max(1, Math.round(1.5 * (place.host ? place.host.ks : 1))); border.color: "#33363F" }
         Item { id: over; anchors.fill: parent; clip: true }
@@ -103,7 +142,7 @@ Item
             readonly property var dj: place.shape.dj !== undefined ? place.shape.dj : [0.236, 0.771, 0, 0.067]
             visible: place.host !== null
             x: Math.round((dj[0] + dj[1]) / 2 * parent.width - width / 2)
-            anchors.baseline: parent.bottom; anchors.baselineOffset: -Math.max(2, Math.round(3 * (place.host ? place.host.ks : 1)))        // in the booth, under the ball
+            anchors.baseline: parent.bottom; anchors.baselineOffset: -(3 + Math.ceil(0.2 * px))        // in the booth, under the ball. (The J's hook hangs 0.19 under the line: it stands clear of the wall)
             room: parent.width - 12; text: qsTr("DJ"); px: place.host ? place.host.page.ts(14) : 14; air: 0.12; color: "#E3B44F"
             style: Text.Outline; styleColor: "#0D0E12"
         }

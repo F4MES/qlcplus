@@ -28,24 +28,32 @@ Item
     signal gone()
     signal still()
     signal next(real x, real y)             // the first one left, and the one that came after it is still there
+    // TRACK_APP_HANDS_R714: every one of them, said before the signals above: phase 0 it lands, 1 it moves, 2 it leaves, 3 it is taken away.
+    // (At 2 it is in ids still; at 3 `at` has where it was)
+    signal each(int id, int phase, real x, real y)
+    property var lost: []                   // ... taken away, and not said yet
     property var ids: []                    // the fingers, in the order they came. The mouse is -1
     property var at: ({})                   // ... and where each of them is
     property real px: 0
     property real py: 0
     function inside(x, y) { return x >= -4 && y >= -4 && x <= width + 4 && y <= height + 4 }
     property bool due: false                // gone is still to be said
-    function land(id, x, y) { say(); if (!on || ids.indexOf(id) >= 0) return; ids.push(id); at[id] = [x, y]; if (ids[0] === id) { px = x; py = y } down = true; pressed(x, y) }
-    function slide(id, x, y) { at[id] = [x, y]; if (ids[0] === id && (x !== px || y !== py)) { px = x; py = y; moved(x, y) } }
+    function land(id, x, y) { say(); if (!on || ids.indexOf(id) >= 0) return; ids.push(id); at[id] = [x, y]; if (ids[0] === id) { px = x; py = y } down = true; each(id, 0, x, y); pressed(x, y) }
+    function slide(id, x, y) { var was = at[id]; at[id] = [x, y]; if (was !== undefined && (was[0] !== x || was[1] !== y) && ids.indexOf(id) >= 0) each(id, 1, x, y); if (ids[0] === id && (x !== px || y !== py)) { px = x; py = y; moved(x, y) } }
     function lift(id, x, y)
     {
         var i = ids.indexOf(id)
+        if (i < 0) return
+        at[id] = [x, y]
+        each(id, 2, x, y)
+        i = ids.indexOf(id)
         if (i < 0) return
         ids.splice(i, 1)
         if (ids.length === 0) { down = false; released(x, y, inside(x, y)) }
         else if (i === 0) { px = at[ids[0]][0]; py = at[ids[0]][1]; next(px, py) }
     }
-    function drop() { if (ids.length === 0) return; ids = []; down = false; due = true; Qt.callLater(say) }
-    function say() { if (!due) return; due = false; gone() }
+    function drop() { if (ids.length === 0) return; lost = lost.concat(ids); ids = []; down = false; due = true; Qt.callLater(say) }
+    function say() { if (!due) return; due = false; var l = lost; lost = []; for (var i = 0; i < l.length; i++) each(l[i], 3, at[l[i]][0], at[l[i]][1]); gone() }
     onOnChanged: if (!on) drop()
     onVisibleChanged: if (!visible) drop()
     Connections { target: fin.host; function onCut() { fin.drop() } }
