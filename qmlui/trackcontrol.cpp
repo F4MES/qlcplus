@@ -54,7 +54,7 @@
 #define CONTROL_KEEP        8.0          // beats the animation laser's own picture stays up in the dark after a hit
 
 #define CONTROL_HEADS       3            // the heads that go to the finger (two at least, where they reach)
-#define CONTROL_REACH       0.55         // ... that hang no further from it than this (room widths)
+#define CONTROL_REACH       (5.8 / TRACK_AIM_WIDE)           // ... that hang no further from it than this (metres)
 #define CONTROL_PAN_SPEED   180.0        // degrees a second: no faster than the motors, so that CONTROL knows where they are
 #define CONTROL_TILT_SPEED  110.0
 
@@ -75,7 +75,7 @@ const Place places[] = {
     { 300, 0.978, 0.133 }, { 319, 0.978, 0.236 }, { 338, 0.978, 0.421 }, { 376, 0.978, 0.641 },
     { 357, 0.435, 0.511 }, { 395, 0.430, 0.745 }, { 203, 0.010, 0.012 }, { 219, 0.910, 0.800 }
 };
-const qreal roomShape = 560.0 / 896.0;   // the room's width over its depth
+const qreal roomShape = 560.0 / 896.0;   // the drawing's width over its depth: his finger, and how the light runs over the map
 const qreal barLong = 0.085;             // a laser bar is this long, of the depth
 
 int kindOf(const QString &type)
@@ -222,6 +222,10 @@ bool TrackControl::lamps()
                         lamp.y = p.y;
                     }
             lamp.shelf = kind == Bars && lamp.x < 0.6;
+            lamp.rowX = lamp.x;
+            lamp.rowY = lamp.y;
+            if (kind == Heads)
+                e->hangsOf(f, &lamp.x, &lamp.y);     // TRACK_APP_TRUEROOM_R720
             m_lamps.append(lamp);
         }
     }
@@ -1333,7 +1337,7 @@ void TrackControl::turns(qint64 now)
             if (lamp.fixture == t.fixture && (lampOn(lamp) == false || full(lamp.group)))
                 usable = false;
         if (usable)
-            close << qMakePair(trackAimAway(t.dmx, x, y) - (t.on ? 0.10 : 0.0), i);
+            close << qMakePair(trackAimAway(t.dmx, x, y) - (t.on ? 1.05 / TRACK_AIM_WIDE : 0.0), i);
     }
     std::sort(close.begin(), close.end());
     QSet<int> chosen;
@@ -1506,7 +1510,7 @@ TrackControl::Beam TrackControl::zoomWanted(const Zoom &z, qreal at) const
 #if CONTROL_AIMS
     if (e->r493DiscoHolds(z.fixture) || ((m_ball.on || m_ball.homing) && m_ball.heads.contains(z.fixture)))
         return b;                                // the ball's own
-    qreal hangsX = 0.5, hangsY = 0.5;
+    qreal hangsX = 0.5, hangsY = 0.5, rowY = 0.5;
     for (const Lamp &p : m_lamps)
         if (p.fixture == z.fixture)
         {
@@ -1514,6 +1518,7 @@ TrackControl::Beam TrackControl::zoomWanted(const Zoom &z, qreal at) const
                 return b;                        // off, or full: nothing of ours on it
             hangsX = p.x;
             hangsY = p.y;
+            rowY = p.rowY;
         }
     for (int i = 0; i < m_turns.count(); i++)
     {
@@ -1524,7 +1529,7 @@ TrackControl::Beam TrackControl::zoomWanted(const Zoom &z, qreal at) const
             return b;                            // TRACK_APP_CONTROL2_R713: an aim of its own: LIFT, CROWD, a SPOT, a place
         // at his finger, or where AGAIN goes with it: one pool, the same size wherever it is, that opens as it runs
         const qreal x = m_touch.on ? m_touch.x : m_ghost.x, y = m_touch.on ? m_touch.y : m_ghost.y;
-        b.zoom = trackBeamFor(trackAimAway(t.dmx, x, y), TRACK_BEAM_SPOT * (1.0 + (TRACK_BEAM_OPENS - 1.0) * m_poolOpen));
+        b.zoom = trackBeamFor(trackAimAway(t.dmx, x, y), trackAimHigh(t.dmx), TRACK_BEAM_SPOT * (1.0 + (TRACK_BEAM_OPENS - 1.0) * m_poolOpen));
         return b;
     }
     if (m_topNow >= 1.0 && m_dark.on == false && m_wind.on == false && m_land.on == false && e->m_blackout == false && counted() == false)
@@ -1556,7 +1561,7 @@ TrackControl::Beam TrackControl::zoomWanted(const Zoom &z, qreal at) const
     if (m_land.on)
     {
         // the landing: everything wide on its first beat, then evenly to where the engine has it, as its light falls
-        const qreal x = at - m_land.at - (m_land.out ? hangsY * 0.95 : 0.0), theirs = e->m_blackout ? 255.0 : zoomTheirs(z);
+        const qreal x = at - m_land.at - (m_land.out ? rowY * 0.95 : 0.0), theirs = e->m_blackout ? 255.0 : zoomTheirs(z);
         if (x < 1.0 || theirs >= 0.0)
         {
             const qreal s = qBound(0.0, (x - 1.0) / 2.5, 1.0);
@@ -1719,7 +1724,7 @@ qreal TrackControl::poolNow() const
         for (const Zoom &z : m_zooms)
             if (t.on && z.fixture == t.fixture && z.on && m_atFinger.contains(t.fixture))          // (R713: a SPOT's heads are not at it)
             {
-                sum += trackBeamWidth(trackAimAway(t.dmx, x, y), z.now);
+                sum += trackBeamWidth(trackAimAway(t.dmx, x, y), trackAimHigh(t.dmx), z.now);
                 n++;
             }
     return (n > 0 ? sum / n : TRACK_BEAM_SPOT) / TRACK_BEAM_ROOM;
@@ -2913,7 +2918,7 @@ void TrackControl::compose(qint64 now)
         {
             if (p.kind == Laser || (p.kind == Bars && laserOn) || soloed(p) || (m_land.soft && p.kind != Heads))
                 continue;
-            const qreal y = p.kind == Minis ? 0.04 : p.y;
+            const qreal y = p.kind == Minis ? 0.04 : p.rowY;
             const qreal x = at - m_land.at - (m_land.out ? y * 0.95 : 0.0);
             if (x < 0.0)
                 p.m = p.l = 0.0;             // the burst has not reached it yet
@@ -2937,7 +2942,7 @@ void TrackControl::compose(qint64 now)
         for (Lamp &p : m_lamps)
         {
             p.m = 0.0;
-            p.l = p.kind == Laser || soloed(p) ? 0.0 : p.kind == Minis || p.y <= wall ? v : 0.0;
+            p.l = p.kind == Laser || soloed(p) ? 0.0 : p.kind == Minis || p.rowY <= wall ? v : 0.0;
             p.colour = p.kind == Strobes ? others.value(p.group) : hues.value(p.group);
             p.white = m_white;               // TRACK_APP_WHITE_R718
             p.eyes = 0xFF;

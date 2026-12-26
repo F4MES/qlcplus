@@ -30,9 +30,9 @@
 /* ---- what the rig may want turned ---- */
 #define SPIN_PAN          162.0      // degrees a second a head's pan is asked for at the most (nine tenths of CONTROL_PAN_SPEED)
 #define SPIN_PUSH         900.0      // ... and degrees a second, a second: how hard a head may be thrown to and fro (it shakes: lower)
-#define SPIN_OUT          0.30       // the middle of a head's circle lies this far from its lamp (room widths: 3.1 m)
-#define SPIN_WIDEST       0.21       // the widest circle, across from its middle (room widths: 2.2 m)
-#define SPIN_LEAST        0.035      // the tightest: smaller cannot be seen turning
+#define SPIN_OUT          (3.15 * TRACK_FIG_METRE)           // the middle of a head's circle lies this far from its lamp (metres)
+#define SPIN_WIDEST       (2.2 * TRACK_FIG_METRE)            // the widest circle, across from its middle
+#define SPIN_LEAST        (0.37 * TRACK_FIG_METRE)           // the tightest: smaller cannot be seen turning
 #define SPIN_OPENS        0.45       // seconds a circle takes to open ...
 #define SPIN_CLOSES       0.12       // ... and to draw tight
 
@@ -63,7 +63,7 @@ inline double trackSpinWide(double speed)
 }
 
 /** The middle of each head's circle: SPIN_OUT from its lamp, where the whole of it lies in the room and nothing stands in the
- *  way, off the DJ's booth, and the seven well apart. Room widths both ways (y = the map's y x TRACK_AIM_ASPECT) */
+ *  way, off the DJ's booth, and the seven well apart. Room widths both ways (y = the room's y x TRACK_AIM_ASPECT) */
 inline void trackSpinMiddles(const std::vector<int> &dmx, std::vector<TrackFigPlace> *middles)
 {
     middles->clear();
@@ -79,13 +79,13 @@ inline void trackSpinMiddles(const std::vector<int> &dmx, std::vector<TrackFigPl
             double cost = 0.35 * std::hypot(c.x - 0.5, c.y - TRACK_AIM_ASPECT / 2.0);        // (towards the middle of the room)
             for (int j = 0; j < 16; j++)
             {
-                const double x = c.x + 0.16 * std::cos(SPIN_TURN * j / 16.0), y = c.y + 0.16 * std::sin(SPIN_TURN * j / 16.0);
+                const double x = c.x + 1.68 * TRACK_FIG_METRE * std::cos(SPIN_TURN * j / 16.0), y = c.y + 1.68 * TRACK_FIG_METRE * std::sin(SPIN_TURN * j / 16.0);
                 cost += x < TRACK_FIG_WALL ? 4.0 * (TRACK_FIG_WALL - x) + 0.05 : x > 1.0 - TRACK_FIG_WALL ? 4.0 * (x - 1.0 + TRACK_FIG_WALL) + 0.05 : 0.0;
                 cost += y < TRACK_FIG_BOOTH ? 8.0 * (TRACK_FIG_BOOTH - y) + 0.10 : y > TRACK_AIM_ASPECT - TRACK_FIG_WALL ? 4.0 * (y - TRACK_AIM_ASPECT + TRACK_FIG_WALL) + 0.05 : 0.0;
-                cost += trackAimSees(d, x, y / TRACK_AIM_ASPECT) ? 0.0 : 0.10;
+                cost += trackAimSeesRoom(d, x, y / TRACK_AIM_ASPECT) ? 0.0 : 0.10;
             }
             for (const TrackFigPlace &m : *middles)
-                cost += 0.9 * std::fmax(0.0, 0.30 - std::hypot(m.x - c.x, m.y - c.y));
+                cost += 0.9 * std::fmax(0.0, 3.15 * TRACK_FIG_METRE - std::hypot(m.x - c.x, m.y - c.y));
             if (cost < least)
             {
                 least = cost;
@@ -106,7 +106,7 @@ inline bool trackSpinAim(int dmx, const TrackFigPlace &middle, double r, double 
         return false;
     const double lx = h->x + h->dx, ly = (h->y + h->dy) * TRACK_AIM_ASPECT;
     const double x = middle.x + r * std::cos(angle) - lx, y = middle.y + r * std::sin(angle) - ly;
-    const double range = trackAimRange(*h), way = std::hypot(x, y), off = trackAimDeg(std::atan(way / TRACK_AIM_DEEP));
+    const double range = trackAimRange(*h), way = std::hypot(x, y), off = trackAimDeg(std::atan(way / trackAimDeep(*h)));
     const double bearing = trackAimDeg(std::atan2(y, x)) - h->turn - h->dTurn, lean = h->lean + h->dLean;
     const double mid = trackAimDeg(std::atan2(middle.y - ly, middle.x - lx)) - h->turn - h->dTurn;
     const double pNow = *pan / 65536.0 * TRACK_AIM_PAN, tNow = (*tilt / 256.0 - 128.0) * range / 256.0;

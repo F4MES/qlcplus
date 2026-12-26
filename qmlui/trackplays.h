@@ -1056,7 +1056,7 @@ private:
                 f[i].l = p.on && breath == false ? z * (FIRE_GLOW + (1.0 - FIRE_GLOW) * q) * (0.45 + 0.4 * q * q + (0.55 - 0.4 * q * q) * trackHandFlicker(s.b, head, rate)) : 0.0;
                 f[i].colour = trackHandOwn(heat(q * (0.30 + 0.68 * z) + 0.10));
                 // glowing at his finger, and burning where each hangs when it is hot; the flames sway
-                TrackHandVec lean = trackHandLean(trackHandTimes(trackHandLess(m_p, at), 1.0 - open));
+                TrackHandVec lean = trackHandLean(trackHandTimes(trackHandTrue(at, m_p), 1.0 - open), p.drop);
                 const double sway = FIRE_SWAY * (1.0 + q);
                 lean.u += (trackHandFlicker(s.b, head + 20, 2.0) - 0.5) * 2.0 * sway;
                 lean.v += (trackHandFlicker(s.b, head + 40, 2.0) - 0.5) * 2.0 * sway;

@@ -139,6 +139,7 @@ double TrackHeads::fits(const Want &w) const
 int TrackHeads::round(const Want &w, double raw, int tier, double beatMs, int was) const
 {
     TrackFigPlan plan;
+    plan.in = &trackAimSketch();         // TRACK_APP_TRUEROOM_R720: as many beats as before (trackaim.h says why)
     if (m_known == false || planOf(w, &plan) == false || w.prog != ProgNone)
         return int(raw + 0.5);
     return trackFigRound(plan, raw, w.width, w.height, tier, w.fader, beatMs, was, [&](int i, double a, double size) {

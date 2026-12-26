@@ -44003,9 +44003,9 @@ static const R493RoomRow r493RoomRows[] = {
     { 41, "Shark Zoom Wash", 0.4470, 0.5680 },
     { 59, "Shark Zoom Wash", 0.7290, 0.1490 },
     { 74, "Strobes All", 0.9130, 0.7480 },
-    { 82, "Strobes All", 0.6460, 0.6350 },      // TRACK_APP_ROOMFIGURES_R712: 82 and 111 where his drawing has them since R566
+    { 82, "Strobes All", 0.7130, 0.6080 },      // TRACK_APP_TRUEROOM_R720: 82 and 111 where he drew them on a photo of ROOM (12-26)
     { 96, "Shark Zoom Wash", 0.1260, 0.3370 },
-    { 111, "Strobes All", 0.6460, 0.5240 },     // (0.650 on the drawing: level with 82 here, so that the row still goes 147, 111, 82, 74)
+    { 111, "Strobes All", 0.5900, 0.4370 },     // (the row still goes 147, 111, 82, 74)
     { 132, "Shark Zoom Wash", 0.0390, 0.1470 },
     { 147, "Strobes All", 0.5260, 0.1590 },
     { 163, "Strobes All", 0.2850, 0.0650 },
@@ -44060,6 +44060,27 @@ bool TrackEngine::roomOf(quint32 fixtureId, qreal *x, qreal *y) const
     if (y != nullptr)
         *y = r493RoomRows[row].y;
     return true;
+}
+
+/* ---- TRACK_APP_TRUEROOM_R720 (Tobias 12-26: "Aim er dog lidt skaevt paa movingheads"; he measured from lamp to lamp, to the walls and
+ * up to every lamp) ----
+ * The moving heads hang where he measured them: for the drawing, for CONTROL's fingers and for every aim (trackaim.h). The table above
+ * keeps the old numbers for the heads: from them come only the ORDERS of the engine's own waves, walks and sides, and which lamp lights
+ * when is not what he asked about. */
+static bool r720Hangs(int dmx, qreal *x, qreal *y)
+{
+    const TrackAimHead *head = trackAimHead(dmx);
+    if (head == nullptr)
+        return false;
+    *x = head->x;
+    *y = head->y;
+    return true;
+}
+
+bool TrackEngine::hangsOf(quint32 fixtureId, qreal *x, qreal *y) const
+{
+    const int row = r493RoomRowOf(fixtureId);
+    return row >= 0 && r720Hangs(r493RoomRows[row].dmx, x, y);
 }
 
 QString TrackEngine::roomGroupOf(quint32 fixtureId) const
@@ -57856,7 +57877,9 @@ QVariantList TrackEngine::roomNow() const
         }
         if (row.x < 0.0 || row.y < 0.0)
             continue;
-        lamp(row.dmx, row.x, row.y, kind);
+        qreal x = row.x, y = row.y;
+        r720Hangs(row.dmx, &x, &y);              // TRACK_APP_TRUEROOM_R720
+        lamp(row.dmx, x, y, kind);
     }
     for (int i = 0; i < r509BarsRowCount; i++)
         lamp(r509BarsDmx[i], 0.5, r509BarsY[i], QStringLiteral("bar"));   // down the middle, by depth
@@ -58604,7 +58627,9 @@ QVariantList TrackEngine::roomMap() const
         const QString kind = r563Kind(row.group);
         if (kind.isEmpty() || row.x < 0.0 || row.y < 0.0)
             continue;
-        lamp(row.dmx, row.x, row.y, kind, kind == QLatin1String("haze") ? QStringLiteral("HAZE") : QString());
+        qreal x = row.x, y = row.y;
+        r720Hangs(row.dmx, &x, &y);              // TRACK_APP_TRUEROOM_R720: a head where he measured it
+        lamp(row.dmx, x, y, kind, kind == QLatin1String("haze") ? QStringLiteral("HAZE") : QString());
     }
     for (int i = 0; i < r563UnplacedCount; i++)
     {
@@ -58613,17 +58638,13 @@ QVariantList TrackEngine::roomMap() const
     }
     for (int i = 0; i < out.count(); i++)
     {
-        // TRACK_APP_ROOM_R566: the strobes' shape, and three lamps where his drawing has them now
+        // TRACK_APP_ROOM_R566: the strobes' shape (82 and 111 stand upright), and a lamp where his drawing has it now
         QVariantMap m = out.at(i).toMap();
         const int at = m.value(QStringLiteral("dmx")).toInt();
         const bool strobe = m.value(QStringLiteral("k")).toString() == QLatin1String("strobe");
         if (strobe)
             m.insert(QStringLiteral("r"), at == 82 || at == 111 ? QStringLiteral("v") : QStringLiteral("h"));
-        if (at == 82)
-            m.insert(QStringLiteral("y"), 0.635);                // under wash 1, where it was across
-        else if (at == 111)
-            m.insert(QStringLiteral("x"), 0.65);                 // to the right, under 82
-        else if (at == 219)
+        if (at == 219)
         {
             m.insert(QStringLiteral("x"), 0.91);                 // AL2: just above strobe 74
             m.insert(QStringLiteral("y"), 0.80);
@@ -58657,7 +58678,7 @@ QVariantMap TrackEngine::roomShape() const
         return QVariantList() << x0 << x1 << y0 << y1;
     };
     QVariantMap s;
-    s.insert(QStringLiteral("aspect"), 560.0 / 896.0);     // width / depth, as the drawing
+    s.insert(QStringLiteral("aspect"), 560.0 / 896.0);     // width / depth, as the drawing (the real room under it: trackaim.h)
     s.insert(QStringLiteral("shelf"), box(0.230, 0.417, 0.352, 0.799));
     s.insert(QStringLiteral("pillars"), QVariantList()
              << QVariant(box(0.296, 0.404, 0.280, 0.353)) << QVariant(box(0.291, 0.513, 0.799, 0.875))

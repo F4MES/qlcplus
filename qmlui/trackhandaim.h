@@ -35,7 +35,7 @@ inline bool trackHandAimOff(int dmx, double ax, double ay, double panNow, double
             pan = trackHandClamp(pan, TRACK_AIM_STOP, TRACK_AIM_PAN - TRACK_AIM_STOP);
             if (std::fabs(pan - whole) > behind + 1e-6)
                 continue;
-            const double tilt = side * trackAimDeg(std::atan(way * std::cos(trackAimRad(pan - whole)) / TRACK_AIM_DEEP)) + lean;
+            const double tilt = side * trackAimDeg(std::atan(way * std::cos(trackAimRad(pan - whole)) / trackAimDeep(*h))) + lean;
             if (std::fabs(tilt) > tiltEnd)
                 continue;
             const double dPan = std::fabs(pan - pan0), dTilt = std::fabs(tilt - tilt0), end = std::min(pan, TRACK_AIM_PAN - pan);

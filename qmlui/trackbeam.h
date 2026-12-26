@@ -15,7 +15,8 @@
 
   Widths are metres on the floor ACROSS the beam (the pool is longer the way the beam goes, as every slanting beam's).
   `way` = how far the head hangs from the place, in room widths, as trackAimAway() says it: the place is where the beam
-  passes a person's height, and it goes on to the floor from there. Plain C++, no Qt, no state of its own.
+  passes a person's height, and it goes on to the floor from there. `high` = how high the head hangs, metres: trackAimHigh()
+  (TRACK_APP_TRUEROOM_R720: each its own). Plain C++, no Qt, no state of its own.
 */
 
 #ifndef TRACKBEAM_H
@@ -25,8 +26,7 @@
 
 #define TRACK_BEAM_SHARP    6.0      // degrees across at zoom 0 ...
 #define TRACK_BEAM_WIDE     36.0     // ... and at 255
-#define TRACK_BEAM_ROOM     10.5     // metres over the room's width (give or take a fifth, r21/FIGURES.md)
-#define TRACK_BEAM_HEIGHT   2.8      // metres from the lamps to the floor
+#define TRACK_BEAM_ROOM     TRACK_AIM_WIDE                   // metres over the room's width
 
 #define TRACK_BEAM_SPOT     1.3      // the pool under his finger
 #define TRACK_BEAM_TABLE    1.1      // ... on a place he has kept: a table
@@ -51,22 +51,21 @@ inline double trackBeamZoom(double degrees)
 }
 
 /** Metres the light goes from a head to the floor, when it is sent to a place `way` room widths off */
-inline double trackBeamLong(double way)
+inline double trackBeamLong(double way, double high)
 {
     // (at a person's height it is `way` off; on the floor that much further as the floor is deeper)
-    const double floor = way * TRACK_BEAM_HEIGHT / (TRACK_AIM_DEEP * TRACK_BEAM_ROOM);
-    return std::hypot(floor * TRACK_BEAM_ROOM, TRACK_BEAM_HEIGHT);
+    return std::hypot(way * TRACK_BEAM_ROOM * high / (high - TRACK_AIM_PERSON), high);
 }
 
 /** The pool on the floor, metres across, and the zoom that makes one of `metres` (the nearest the lamp can do) */
-inline double trackBeamWidth(double way, double zoom)
+inline double trackBeamWidth(double way, double high, double zoom)
 {
-    return 2.0 * trackBeamLong(way) * std::tan(trackAimRad(trackBeamAngle(zoom) / 2.0));
+    return 2.0 * trackBeamLong(way, high) * std::tan(trackAimRad(trackBeamAngle(zoom) / 2.0));
 }
 
-inline double trackBeamFor(double way, double metres)
+inline double trackBeamFor(double way, double high, double metres)
 {
-    return trackBeamZoom(2.0 * trackAimDeg(std::atan(metres / 2.0 / trackBeamLong(way))));
+    return trackBeamZoom(2.0 * trackAimDeg(std::atan(metres / 2.0 / trackBeamLong(way, high))));
 }
 
 /** The finger runs, the pool opens evenly; it stands, and the pool closes within a beat. `open` 0 .. 1 is kept by the caller */

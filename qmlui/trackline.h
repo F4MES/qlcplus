@@ -12,7 +12,8 @@
     - a head whose lamp hangs INSIDE a closed line would have to turn its pan round and round, and it has one and a half turns:
       then all seven run once round and once back, turning on the bar
 
-  Lengths are room widths both ways, as in trackfigures.h (y = the map's y x TRACK_AIM_ASPECT). Plain C++, no Qt, no state.
+  Lengths are room widths both ways, as in trackfigures.h (y = the room's y x TRACK_AIM_ASPECT). His stroke comes in as places on the
+  map and is brought into the real room once (trackLineMake()); trackLineMap() gives the page its line back. Plain C++, no Qt, no state.
 */
 
 #ifndef TRACKLINE_H
@@ -21,7 +22,7 @@
 #include "trackfigures.h"
 
 #define TRACK_LINE_POINTS  96
-#define TRACK_LINE_LEAST   0.208     // shorter than this is no line (the mockup's 0.13 of the depth)
+#define TRACK_LINE_LEAST   (2.1 * TRACK_FIG_METRE)           // shorter than this is no line (the mockup's 0.13 of the depth)
 #define TRACK_LINE_FOLLOW  0.045     // on an open line: how far behind each other they run (rounds)
 #define TRACK_LINE_TURN    0.15      // once round and back: this share of a round to stop and turn in
 
@@ -67,6 +68,14 @@ inline TrackFigPlace trackLineAt(const TrackLine &l, double on)
     return TrackFigPlace{ l.x[a] + (l.x[b] - l.x[a]) * t, l.y[a] + (l.y[b] - l.y[a]) * t };
 }
 
+/** Point i of the line on the map: what the page draws */
+inline void trackLineMap(const TrackLine &l, int i, double *x, double *y)
+{
+    *x = l.x[i];
+    *y = l.y[i] / TRACK_AIM_ASPECT;
+    trackAimOut(x, y);
+}
+
 /** The bearing from a lamp to the line at `on`, going on from `was` (degrees, never a jump) */
 inline double trackLineBearing(const TrackAimHead &h, const TrackLine &l, double on, double was, bool first)
 {
@@ -103,7 +112,7 @@ inline bool trackLineSide(const TrackLine &l, int i, int dmx, double round, doub
     const TrackFigPlace now = trackLineAt(l, at);
     const double way = std::hypot(now.x - h->x - h->dx, now.y - (h->y + h->dy) * TRACK_AIM_ASPECT);
     const double range = trackAimRange(*h), pNow = panNow / 65536.0 * TRACK_AIM_PAN, tNow = (tiltNow / 256.0 - 128.0) * range / 256.0;
-    const double off = trackAimDeg(std::atan(way / TRACK_AIM_DEEP)), turn = h->turn + h->dTurn;
+    const double off = trackAimDeg(std::atan(way / trackAimDeep(*h))), turn = h->turn + h->dTurn;
     double best = 1e18;
     for (int side = 1; side >= -1; side -= 2)
     {
@@ -178,8 +187,10 @@ inline bool trackLineMake(TrackLine *l, const double *xy, int count, double draw
     {
         if (std::isfinite(xy[2 * k]) == false || std::isfinite(xy[2 * k + 1]) == false)
             continue;
-        const double x = trackFigBound(TRACK_FIG_WALL, xy[2 * k], 1.0 - TRACK_FIG_WALL);
-        const double y = trackFigBound(TRACK_FIG_BOOTH, xy[2 * k + 1] * TRACK_AIM_ASPECT, TRACK_AIM_ASPECT - TRACK_FIG_WALL);
+        double mx = xy[2 * k], my = xy[2 * k + 1];
+        trackAimIn(&mx, &my);
+        const double x = trackFigBound(TRACK_FIG_WALL, mx, 1.0 - TRACK_FIG_WALL);
+        const double y = trackFigBound(TRACK_FIG_BOOTH, my * TRACK_AIM_ASPECT, TRACK_AIM_ASPECT - TRACK_FIG_WALL);
         if (m > 0 && x == px[m - 1] && y == py[m - 1])
             continue;
         px[m] = x;

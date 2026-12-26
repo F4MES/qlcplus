@@ -3654,6 +3654,7 @@ public:
     // rig_room.json (the generator writes the table). x 0 left .. 1 right from the DJ, y 0 at
     // the DJ .. 1 the back; a placeholder in address order until the real map comes
     bool roomOf(quint32 fixtureId, qreal *x, qreal *y) const;   // false: the map does not know it
+    bool hangsOf(quint32 fixtureId, qreal *x, qreal *y) const;  // TRACK_APP_TRUEROOM_R720: a moving head's measured place (false: x, y as they were)
     QString roomGroupOf(quint32 fixtureId) const;
     QList<quint32> roomDiscoHeads() const;                      // the disco ball's heads (fixture ids)
     QHash<quint32, QList<SceneValue> > r710BallAims() const;    // TRACK_APP_BALLHEADS_R710: ... and their way to it, from his show

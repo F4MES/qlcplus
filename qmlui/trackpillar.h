@@ -23,8 +23,8 @@
 #include "trackhands.h"
 
 /* ---- what the rig may want turned ---- */
-#define PILLAR_X            0.350    // the pillar's middle on the map (trackaim.h's first pillar, the one his "Soejle stop" fits) ...
-#define PILLAR_Y            0.3165
+#define PILLAR_X            TRACK_AIM_PILLAR_X               // the pillar's middle on the map (trackaim.h: the one his "Soejle stop" fits) ...
+#define PILLAR_Y            TRACK_AIM_PILLAR_Y
 #define PILLAR_FALL         4.6      // the heart: full on the kick, and 1 % at the end of the beat
 #define PILLAR_BREATH       8.0      // beats a breath takes when there is no kick ...
 #define PILLAR_BREATH_LOW   0.12     // ... from here ...
@@ -46,6 +46,7 @@
 #define PILLAR_BURST        0.45     // beats the burst takes to the furthest lamp
 #define PILLAR_BURST_FALL   1.3      // ... and how it falls
 
+inline TrackHandVec trackHandPlaceOf(const TrackHandLamp &l) { TrackHandVec p; p.u = l.u; p.v = l.v; return p; }
 inline TrackHandVec trackPillarPlace() { TrackHandVec p; p.u = PILLAR_X * TRACK_HAND_WIDE; p.v = PILLAR_Y; return p; }
 
 class TrackPillar : public TrackHand
@@ -280,7 +281,7 @@ private:
         l.lit = true;                                    // (there(): unseen on its way)
         l.quick = 12.0;
         l.pool = PILLAR_POOL;
-        l.way = trackHandClamp(std::hypot(p.u - at.u, p.v - at.v) / TRACK_HAND_WIDE, 0.15, 1.2);
+        l.way = trackHandClamp(trackHandLong(trackHandTrue(trackHandPlaceOf(p), at)) * TRACK_AIM_ASPECT, 0.15, 1.2);
         if (p.columnPan >= 0)
         {
             l.aim = TrackHandLight::Motor;
@@ -296,7 +297,7 @@ private:
         // 0 on its way, 1 on the pillar: by its motors, degrees left to go
         if (p.columnPan < 0 || p.pan < 0.0)
             return 1.0;
-        const double left = std::max(std::fabs(p.pan - p.columnPan) / 65536.0 * 540.0, std::fabs(p.tilt - p.columnTilt) / 65536.0 * 201.0);
+        const double left = std::max(std::fabs(p.pan - p.columnPan) / 65536.0 * TRACK_AIM_PAN, std::fabs(p.tilt - p.columnTilt) / 65536.0 * TRACK_AIM_TILT);
         return trackHandClamp(1.0 - (left - PILLAR_THERE) / PILLAR_COMES);
     }
 };

@@ -235,7 +235,8 @@ private:
         int kind = Heads;
         int dmx = 0;
         int place = 0;                   // its place in the walk
-        qreal x = 0.5, y = 0.5;
+        qreal x = 0.5, y = 0.5;          // where it hangs on the map: a head where he measured it (TRACK_APP_TRUEROOM_R720) ...
+        qreal rowX = 0.5, rowY = 0.5;    // ... and where the engine's own table has it: what goes in the room's order (never by a finger) keeps that
         bool shelf = false;              // a bar on the wine shelf: turned, and it only answers the right half of the room
         quint32 tilt = 0xFFFFFFFFu;      // a bar's mirror: its channel ...
         int home = -1;                   // ... and where it stands at home (-1: the show does not say)

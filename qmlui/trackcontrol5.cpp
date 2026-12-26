@@ -266,7 +266,7 @@ void TrackControl::countLamps()
         const Lamp &p = m_lamps.at(i);
         if (p.kind == Laser || lampOn(p) == false || (p.kind == Bars && m_gold.value(p.dmx, 0) == 0))
             continue;
-        const qreal d = p.kind == Bars ? p.y : reach(p.x, p.kind == Minis ? 0.04 : p.y, 0.5, 0.0);        // (a bar's beams go right across)
+        const qreal d = p.kind == Bars ? p.y : reach(p.rowX, p.kind == Minis ? 0.04 : p.rowY, 0.5, 0.0);        // (a bar's beams go right across)
         m_count.away[i] = d;
         most = qMax(most, d);
         if (p.kind == Minis)

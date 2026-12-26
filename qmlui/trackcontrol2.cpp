@@ -214,10 +214,10 @@ bool TrackControl::hangsAt(const Lamp &lamp, int place) const
     if (lamp.kind == Bars)
         return side == false && (2 * lamp.place < countOf(Bars)) == (place == PlaceDj);
     if (side)
-        return (lamp.x < 0.5) == (place == PlaceLeft);
+        return (lamp.rowX < 0.5) == (place == PlaceLeft);
     if (lamp.kind == Laser)
         return false;
-    return lamp.kind == Minis ? place == PlaceDj : (lamp.y < placeLine) == (place == PlaceDj);
+    return lamp.kind == Minis ? place == PlaceDj : (lamp.rowY < placeLine) == (place == PlaceDj);
 }
 
 QStringList TrackControl::placesThere(bool tonight) const
@@ -689,7 +689,11 @@ bool TrackControl::draw(const QVariantList &points, int ms)
             m_way.reset(new TrackLine(l));
             QVariantList way;
             for (int i = 0; i < TRACK_LINE_POINTS; i++)
-                way << l.x[i] << l.y[i] / TRACK_AIM_ASPECT;
+            {
+                double x = 0.0, y = 0.0;
+                trackLineMap(l, i, &x, &y);
+                way << x << y;
+            }
             m_line.points = way;
             m_line.version++;
             heads->line(l, l.from, 1.0 / (l.beats * e->m_beatMs));
@@ -1893,7 +1897,7 @@ bool TrackControl::zoom2(const Zoom &z, int turn, Beam *b) const
         const auto it = m_aims.constFind(turn);
         if (it == m_aims.constEnd())
             return false;                        // at his finger
-        b->zoom = it.value().spot ? trackBeamFor(trackAimAway(z.dmx, m_spot.x, m_spot.y), TRACK_BEAM_TABLE) : it.value().zoom;
+        b->zoom = it.value().spot ? trackBeamFor(trackAimAway(z.dmx, m_spot.x, m_spot.y), trackAimHigh(z.dmx), TRACK_BEAM_TABLE) : it.value().zoom;
         return true;
     }
     if (m_crowd.on || (m_roof.on && m_line.on == false))
@@ -1907,7 +1911,7 @@ bool TrackControl::zoom2(const Zoom &z, int turn, Beam *b) const
             if (trackFigRow(i) == z.dmx)
             {
                 const TrackFigPlace p = trackLineAt(*m_way, trackLineOn(*m_way, lineRound(), i));
-                b->zoom = trackBeamFor(trackAimAway(z.dmx, p.x, p.y / TRACK_AIM_ASPECT), TRACK_BEAM_LINE);
+                b->zoom = trackBeamFor(trackAimAwayRoom(z.dmx, p.x, p.y / TRACK_AIM_ASPECT), trackAimHigh(z.dmx), TRACK_BEAM_LINE);
                 return true;
             }
 #endif

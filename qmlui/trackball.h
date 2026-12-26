@@ -47,7 +47,7 @@
 #define BALL_SOFT         0.15       // ... a pull shorter than this a soft one: a wall every other beat
 #define BALL_FULL         0.28       // the longest pull that still gives more light in his hand
 #define BALL_CORNER       0.10       // two walls closer together than this are one: a corner
-#define BALL_SHAPE        0.625      // the room's width over its depth
+#define BALL_SHAPE        0.625      // the drawing's width over its depth: the ball flies on the map (TRACK_APP_TRUEROOM_R720: the heads aim in the real room)
 
 struct TrackBallPoint { double x, y; };                  // the map
 

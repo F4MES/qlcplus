@@ -1003,8 +1003,8 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
         const double x0 = PX(l.x), y0 = PY(l.y), x1 = PX(l.landX), y1 = PY(l.landY), dx = x1 - x0, dy = y1 - y0;
         const double len = std::hypot(dx, dy) > 0.0 ? std::hypot(dx, dy) : 1.0;
         // TRACK_APP_CONTROL2_R713: with a finger or a line of his on the drawing the pools are as big as on the floor, and grow with the way there
-        const double way = std::hypot(l.landX - l.x, (l.landY - l.y) / walls.aspect);
-        const double own = trackRoomPool(l.zoomAt) * k, real = qMin(110.0 * k, trackBeamWidth(way, l.zoomAt * 255.0) / TRACK_BEAM_ROOM * W / 2.0);
+        const double way = trackAimKnows(l.dmx) ? trackAimAway(l.dmx, l.landX, l.landY) : std::hypot(l.landX - l.x, (l.landY - l.y) / walls.aspect);
+        const double own = trackRoomPool(l.zoomAt) * k, real = qMin(110.0 * k, trackBeamWidth(way, trackAimHigh(l.dmx), l.zoomAt * 255.0) / TRACK_BEAM_ROOM * W / 2.0);
         const double r = own + (real - own) * now.real, r0 = qMin(7.0 * k, r);
         const Ink ink = ray(v.colour, v.level * trackRoomDense(l.zoomAt));
         if (len <= r - r0 + 0.01)            // it looks down: the pool lies round the lamp

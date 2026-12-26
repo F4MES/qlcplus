@@ -15,6 +15,8 @@
 
   MEASURES. All sums are in ROOM LENGTHS, as the mockup's: u across (0 .. TRACK_HAND_WIDE), v along (0 the DJ .. 1 the back wall),
   so that a circle is a circle. Leans are in degrees off straight down, as a vector (across, along).
+  TRACK_APP_TRUEROOM_R720: that is the DRAWING's measure, for his fingers, the marks and how the light runs from lamp to lamp. Where a
+  head has to lean is reckoned in the real room, which has another shape: trackHandTrue().
   THE CLOCK is beats; a multiple of 4 is a 1. It only runs forward: the DJ's loop or jump puts it on to the next bar.
   Plain C++17 / C++20, no Qt.
 */
@@ -29,9 +31,10 @@
 #include <string>
 #include <vector>
 
-#define TRACK_HAND_WIDE     0.625    // the room's width in room lengths (560 / 896)
-#define TRACK_HAND_DROP     0.07375  // from the lamps down to a person's height, in room lengths (trackaim.h's TRACK_AIM_DEEP, 0.118 widths.
-                                     // The mockup had 0.167: in the real room a head leans further for the same place)
+#include "trackaim.h"
+
+#define TRACK_HAND_WIDE     0.625    // the drawing's width in room lengths (560 / 896)
+#define TRACK_HAND_DROP     (1.7 / TRACK_AIM_LONG)           // from a lamp down to a person's height, in the real room's lengths: most of them; each has its own
 #define TRACK_HAND_PAN      180.0    // the motors, degrees a second, as CONTROL reckons with them (CONTROL_PAN_SPEED ...
 #define TRACK_HAND_TILT     110.0    // ... CONTROL_TILT_SPEED)
 #define TRACK_HAND_LEAN     87.0     // no aim is further off straight down than this (a hair under level)
@@ -44,15 +47,26 @@ inline double trackHandWrap(double a) { return trackHandFrac(a / 6.2831853071795
 struct TrackHandVec { double u = 0.0, v = 0.0; };
 inline double trackHandLong(const TrackHandVec &a) { return std::hypot(a.u, a.v); }
 inline TrackHandVec trackHandTimes(const TrackHandVec &a, double k) { TrackHandVec o; o.u = a.u * k; o.v = a.v * k; return o; }
-inline TrackHandVec trackHandLean(const TrackHandVec &off)
+/** From a lamp to a place on the map as it is in the real room: in its lengths (TRACK_AIM_LONG metres), both ways */
+inline TrackHandVec trackHandTrue(const TrackHandVec &lamp, const TrackHandVec &place)
+{
+    double x = place.u / TRACK_HAND_WIDE, y = place.v;
+    trackAimIn(&x, &y);
+    TrackHandVec o;
+    o.u = (x - lamp.u / TRACK_HAND_WIDE) / TRACK_AIM_ASPECT;
+    o.v = y - lamp.v;
+    return o;
+}
+/** `drop`: how far the plane is under that lamp, in the same lengths as `off` */
+inline TrackHandVec trackHandLean(const TrackHandVec &off, double drop)
 {
     const double l = trackHandLong(off);
-    return l < 1e-6 ? TrackHandVec() : trackHandTimes(off, std::min(TRACK_HAND_LEAN, std::atan(l / TRACK_HAND_DROP) * 57.29577951308232) / l);
+    return l < 1e-6 ? TrackHandVec() : trackHandTimes(off, std::min(TRACK_HAND_LEAN, std::atan(l / drop) * 57.29577951308232) / l);
 }
-inline TrackHandVec trackHandOff(const TrackHandVec &lean)
+inline TrackHandVec trackHandOff(const TrackHandVec &lean, double drop)
 {
     const double l = trackHandLong(lean);
-    return l < 1e-6 ? TrackHandVec() : trackHandTimes(lean, TRACK_HAND_DROP * std::tan(std::min(l, 89.0) / 57.29577951308232) / l);
+    return l < 1e-6 ? TrackHandVec() : trackHandTimes(lean, drop * std::tan(std::min(l, 89.0) / 57.29577951308232) / l);
 }
 
 /** From here with this speed so that it stands at `to` with speed `w` after `time`: real momentum, an exact landing. s = 0 .. 1 */
@@ -103,6 +117,7 @@ struct TrackHandLamp
     int kind = Heads;
     int dmx = 0;
     double u = 0.3, v = 0.5;             // where it hangs
+    double drop = TRACK_HAND_DROP;       // a head: how far under it a person's height is, in the real room's lengths
     bool on = true;                      // its group is on tonight (and nobody else has it: the ball's heads are not)
     bool known = false;                  // a head whose aim CONTROL knows (else it only lights)
     TrackHandVec lean;                   // ... how it leans NOW, degrees off straight down

@@ -216,6 +216,10 @@ void TrackControl::clock3(qint64 now)
             l.dmx = p.dmx;
             l.u = p.x * TRACK_HAND_WIDE;
             l.v = p.kind == Minis ? 0.04 : p.y;
+#if CONTROL_AIMS3
+            if (p.kind == Heads)
+                l.drop = (trackAimHigh(p.dmx) - TRACK_AIM_PERSON) / TRACK_AIM_LONG;       // TRACK_APP_TRUEROOM_R720
+#endif
             const Fixture *fxi = p.kind == Heads ? e->m_doc->fixture(p.fixture) : nullptr;
             int aim[4] = { -1, 0, -1, 0 };               // pan, its fine, tilt, its fine
             for (const SceneValue &sv : columnValues)
@@ -1280,21 +1284,23 @@ void TrackControl::aims3(QSet<int> *chosen)
             double ax = 0.0, ay = 0.0;
             if (f.aim == TrackHandLight::Place)
             {
-                ax = f.at.u / TRACK_HAND_WIDE - h->x - h->dx;
-                ay = (f.at.v - h->y - h->dy) * TRACK_AIM_ASPECT;
+                double x = f.at.u / TRACK_HAND_WIDE, y = f.at.v;
+                trackAimIn(&x, &y);
+                ax = x - h->x - h->dx;
+                ay = (y - h->y - h->dy) * TRACK_AIM_ASPECT;
             }
             else
             {
-                const TrackHandVec off = trackHandOff(f.at);     // (room lengths off the lamp; one is 1.6 widths)
-                ax = off.u * TRACK_AIM_ASPECT;
-                ay = off.v * TRACK_AIM_ASPECT;
+                const TrackHandVec off = trackHandOff(f.at, trackAimDeep(*h));       // (room widths off the lamp)
+                ax = off.u;
+                ay = off.v;
             }
             way = std::hypot(ax, ay);
             if (trackHandAimOff(t.dmx, ax, ay, pan, tilt, &a.pan, &a.tilt) == false)
                 continue;
         }
         a.quick = qBound(1.0, f.quick, 200.0);
-        a.zoom = f.pool > 0.0 ? trackBeamFor(f.way >= 0.0 ? f.way : qMin(way, 1.5), f.pool) : -1.0;
+        a.zoom = f.pool > 0.0 ? trackBeamFor(f.way >= 0.0 ? f.way : qMin(way, 1.5), h->high, f.pool) : -1.0;
         t.open = (fire != nullptr && fire->lives()) || (pillar != nullptr && pillar->lives()) ? CONTROL_HANDS_OPEN_BANG : CONTROL_HANDS_OPEN;
         m_aims.insert(i, a);
         m_atFinger.remove(t.fixture);

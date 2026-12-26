@@ -30,7 +30,9 @@
 
 namespace
 {
-const char s_key[] = "track/roomaim/%1";     // "pan,tilt,x,y;pan,tilt,x,y" (an empty half: that place is not shown yet)
+// "pan,tilt,x,y;pan,tilt,x,y" (an empty half: that place is not shown yet). TRACK_APP_TRUEROOM_R720: what stands under "track/roomaim/"
+// was shown on the sketch's table and would bend the measured one; it is left there, and never read again
+const char s_key[] = "track/roomaim720/%1";
 }
 
 TrackRoomAim::TrackRoomAim(Doc *doc, TrackManager *manager, TrackRoom *room)
@@ -231,14 +233,14 @@ QPointF TrackRoomAim::start(int dmx, int step) const
         for (int i = 2; i <= 17; i++)
             for (int k = 4; k <= 27; k++)
             {
-                const double x = i / 20.0, y = k / 30.0, ax = x - h->x, ay = (y - h->y) * TRACK_AIM_ASPECT, way = std::hypot(ax, ay);
-                if (way < 0.12 || way > 0.34 || trackAimSees(dmx, x, y) == false || (x > 0.21 && x < 0.44 && y > 0.33 && y < 0.82))
+                const double x = i / 20.0, y = k / 30.0, way = trackAimAway(dmx, x, y) * TRACK_AIM_WIDE;          // metres
+                if (way < 1.3 || way > 3.6 || trackAimSees(dmx, x, y) == false || (x > 0.21 && x < 0.44 && y > 0.33 && y < 0.82))
                     continue;                // (on the wine shelf a light is hard to see)
-                double good = -qAbs(way - 0.22);
+                double good = -qAbs(way - 2.3);
                 if (other == nullptr)
-                    good -= 0.4 * std::hypot(x - 0.5, (y - 0.45) * TRACK_AIM_ASPECT);
+                    good -= 0.4 * std::hypot((x - 0.5) * TRACK_AIM_WIDE, (y - 0.45) * TRACK_AIM_LONG);
                 else
-                    good += 0.6 * std::hypot(x - other->x(), (y - other->y()) * TRACK_AIM_ASPECT);
+                    good += 0.6 * std::hypot((x - other->x()) * TRACK_AIM_WIDE, (y - other->y()) * TRACK_AIM_LONG);
                 if (good > most)
                 {
                     most = good;
