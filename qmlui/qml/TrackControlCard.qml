@@ -88,6 +88,8 @@ Item
     readonly property int countLeft: count.left !== undefined ? count.left : 0
     readonly property bool hasTop: has && engine.controlOnTop !== undefined
     readonly property bool onTop: hasTop && engine.controlOnTop === true
+    readonly property bool hasWhite: hasTop && engine.controlWhite !== undefined        // TRACK_APP_WHITE_R718
+    readonly property bool white: hasWhite && engine.controlWhite === true
 
     // ---------------------------------------------------------------- which side is up. Forgotten when the app closes
     property bool up: false                     // the CONTROL card
@@ -148,6 +150,7 @@ Item
         if (flip === 1) l.push(qsTr("FLIP"))
         if (three) for (var i = 0; i < handWords.length; i++) if (goes(handWords[i]) === 1) l.push(handWords[i])       // TRACK_APP_HANDS_R714
         if (waiting) l.push(qsTr("WAIT FOR"))
+        if (white) l.push(qsTr("WHITE"))                    // TRACK_APP_WHITE_R718
         if (onTop) l.push(qsTr("ON TOP"))                   // TRACK_APP_ONTOP_R717
         return l
     }
@@ -166,6 +169,7 @@ Item
             for (var i = 0; i < handWords.length; i++) if (goes(handWords[i]) === 1) engine.controlEnd(handWords[i])
             if (engine.controlKey !== "") engine.controlChoose("")
         }
+        if (white) engine.controlWhite = false              // TRACK_APP_WHITE_R718
         if (onTop) engine.controlOnTop = false              // TRACK_APP_ONTOP_R717. (Last: what ran steps back once more with it.) MIDNIGHT is his alone to end
     }
 
@@ -210,9 +214,11 @@ Item
     readonly property real keyW: width - pad - keyX
     readonly property rect atBlock: Qt.rect(keyX, cardH - pad - darkH - 2 * g - 2 * playH, keyW, 2 * playH + g)
     readonly property rect atDarkRow: Qt.rect(keyX, atBlock.y + atBlock.height + 18, keyW, darkH + g - 18)       // 18 away from what is played: hit too low it would be dark
-    // TRACK_APP_ONTOP_R717: DARK two thirds of it, ON TOP one
-    readonly property rect atDark: hasTop ? Qt.rect(atDarkRow.x, atDarkRow.y, Math.round((atDarkRow.width - cg) * 2 / 3), atDarkRow.height) : atDarkRow
-    readonly property rect atTop: Qt.rect(atDark.x + atDark.width + cg, atDarkRow.y, Math.max(0, atDarkRow.width - atDark.width - cg), atDarkRow.height)
+    // TRACK_APP_WHITE_R718: DARK a bit under half of it, WHITE and ON TOP the same width. (TRACK_APP_ONTOP_R717, without WHITE: DARK two thirds, ON TOP one)
+    readonly property rect atDark: hasTop ? Qt.rect(atDarkRow.x, atDarkRow.y, Math.round(hasWhite ? (atDarkRow.width - 2 * cg) * 0.44 : (atDarkRow.width - cg) * 2 / 3), atDarkRow.height) : atDarkRow
+    readonly property rect atWhite: Qt.rect(atDark.x + atDark.width + cg, atDarkRow.y, hasWhite ? Math.max(0, Math.round((atDarkRow.width - atDark.width - 2 * cg) / 2)) : 0, atDarkRow.height)
+    readonly property real topX: hasWhite ? atWhite.x + atWhite.width + cg : atWhite.x
+    readonly property rect atTop: Qt.rect(topX, atDarkRow.y, Math.max(0, atDarkRow.x + atDarkRow.width - topX), atDarkRow.height)
     readonly property real freeH: atBlock.y - g - pad               // over the block
     readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // page 2's colours and its CROWD, ROOF, FLIP ...
     readonly property real standH: Math.round(0.30 * (freeH - 2 * g - cg))
@@ -728,6 +734,7 @@ Item
 
         // ------------------------------------------------ DARK TO THE 1
         TrackControlDark { host: control; x: control.atDark.x; y: control.atDark.y; width: control.atDark.width; height: control.atDark.height }
+        TrackControlWhite { host: control; visible: control.hasWhite; x: control.atWhite.x; y: control.atWhite.y; width: control.atWhite.width; height: control.atWhite.height }     // TRACK_APP_WHITE_R718
         TrackControlTop { host: control; visible: control.hasTop; x: control.atTop.x; y: control.atTop.y; width: control.atTop.width; height: control.atTop.height }     // TRACK_APP_ONTOP_R717
 
         // ------------------------------------------------ WIND UP: the light sinks as the room is pulled in towards the DJ

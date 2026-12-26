@@ -645,6 +645,7 @@ Rectangle
     }
 
     TrackControlDark { host: two.host; x: two.host.atDark.x; y: two.host.atDark.y; width: two.host.atDark.width; height: two.host.atDark.height }
+    TrackControlWhite { host: two.host; visible: two.host.hasWhite; x: two.host.atWhite.x; y: two.host.atWhite.y; width: two.host.atWhite.width; height: two.host.atWhite.height }     // TRACK_APP_WHITE_R718
     TrackControlTop { host: two.host; visible: two.host.hasTop; x: two.host.atTop.x; y: two.host.atTop.y; width: two.host.atTop.width; height: two.host.atTop.height }     // TRACK_APP_ONTOP_R717
 
     // ================================================================ AGAIN, and the three that stand

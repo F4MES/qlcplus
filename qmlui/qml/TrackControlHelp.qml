@@ -36,6 +36,8 @@ Rectangle
             l.push({ h: qsTr("NEXT LOOK"), t: qsTr("Pull the strip: the next look comes in over the room. Past the middle, or with a push, it is there on the 1.") })
         // TRACK_APP_ONTOP_R717, TRACK_APP_MIDNIGHT_R717
         if (host.has && host.engine.controlOnTop !== undefined) l.push({ h: qsTr("ON TOP"), t: qsTr("The room plays on under what you play.") })
+        if (host.has && host.engine.controlWhite !== undefined)          // TRACK_APP_WHITE_R718
+            l.push({ h: qsTr("WHITE"), t: qsTr("What you play is white. Hold it: only as long as you hold.") })
         if (host.has && host.engine.controlCount !== undefined)
             l.push({ h: qsTr("MIDNIGHT"), t: qsTr("Tap on ten: ten lights, one goes out every second, and the room goes off in gold. Hold it: the last four beats before the drop.") })
         return l
