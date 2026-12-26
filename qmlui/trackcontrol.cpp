@@ -100,7 +100,9 @@ int toAndFro(int n, int count)
     return p < count ? p : turn - p;
 }
 
-qreal eyeY(qreal bar, int eye) { return bar + (3.5 - eye) / 8.0 * barLong; }
+// TRACK_APP_BARENDS_R722 (Tobias at the rig, 12-26: every bar began in the wrong end): eye 0 is the one towards the DJ. The two on the wine shelf hang
+// turned: litScene() counts their channels backwards
+qreal eyeY(qreal bar, int eye) { return bar + (eye - 3.5) / 8.0 * barLong; }
 
 bool isDrop(const QString &state) { return state == QLatin1String("drop"); }
 

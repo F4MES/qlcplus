@@ -245,7 +245,7 @@ void TrackControl::clock3(qint64 now)
                 TrackHandBeam q;
                 q.lamp = i;
                 q.eye = eye;
-                q.v = p.y + (3.5 - eye) / 8.0 * beamLong;
+                q.v = p.y + (eye - 3.5) / 8.0 * beamLong;            // TRACK_APP_BARENDS_R722
                 q.u0 = (p.shelf ? p.x : shelf ? 0.417 : 0.005) * TRACK_HAND_WIDE;
                 q.u1 = (p.shelf ? 0.97 : p.x) * TRACK_HAND_WIDE;
                 s.beams.push_back(q);

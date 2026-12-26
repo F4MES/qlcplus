@@ -965,7 +965,7 @@ const Room = (() => {
     if (!o) c.setTransform(D, 0, 0, D, 0, 0); else { c.save(); if (o.turn) c.transform(-1, 0, 0, -1, W, H); }
     c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
     const box = (b, f) => { c.fillStyle = f; c.fillRect(PX(b[0]), PY(b[3]), (b[1] - b[0]) * W, (b[3] - b[2]) * H); };
-    const eyeY = (l, e) => PY(l.y + (3.5 - e) / 8 * .085), round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+    const off = (l, e) => l.x < .5 ? 3.5 - e : e - 3.5, eyeY = (l, e) => PY(l.y + off(l, e) / 8 * .085), round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
     const V = L.map(l => o && o.plain ? 0 : seen(l.v));
     c.fillStyle = '#0d0e12'; c.fillRect(0, 0, W, H); if (map.shelf) box(map.shelf, '#1b1d23'); map.pil.forEach(b => box(b, '#050507'));
     c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip(); c.globalCompositeOperation = 'lighter';
@@ -981,7 +981,7 @@ const Room = (() => {
     /* the laser bars: eight eyes, a beam each. The wall's shoot left, the two on the shelf at the right wall */
     L.forEach((l, i) => { const v = V[i]; if (l.k !== 'b' || v < .012) return; const S2 = map.shelf, x0 = PX(l.x), wall = PX(l.x < .5 ? .97 : l.y > S2[2] && l.y < S2[3] ? S2[1] : .005), full = Math.abs(wall - x0),
         out = l.reach >= 1 ? full : Math.min(full, l.reach * W), x1 = x0 + (wall > x0 ? out : -out), part = full ? out / full : 1; c.lineWidth = Math.max(1.3, 2.6 * k); c.globalAlpha = v * .95;
-      for (let e = 0; e < 8; e++) { if (l.eye[e] === '-') continue; const y = eyeY(l, e), y1 = y + (e - 3.5) * 3.4 * k * part; c.strokeStyle = c.fillStyle = map.inks[l.eye.charCodeAt(e) - 97]; c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y1); c.stroke();
+      for (let e = 0; e < 8; e++) { if (l.eye[e] === '-') continue; const y = eyeY(l, e), y1 = y - off(l, e) * 3.4 * k * part; c.strokeStyle = c.fillStyle = map.inks[l.eye.charCodeAt(e) - 97]; c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y1); c.stroke();
         if (part < .985) { c.beginPath(); c.arc(x1, y1, c.lineWidth * 1.3, 0, TAU); c.fill(); } } });
     /* the animation lasers in their corners: an open fan that turns */
     let n = 0; L.forEach((l, i) => { if (l.k !== 'l') return; const v = V[i], q = n++; if (v < .02) return; const m = l.x > .5 ? Math.PI * 1.25 : Math.PI * .27, sp = .30 + .16 * Math.sin(phase * Math.PI / 8); c.strokeStyle = l.c; c.globalAlpha = v * .85; c.lineWidth = Math.max(1.2, 2.2 * k);

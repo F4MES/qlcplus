@@ -984,7 +984,9 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
         return now.quiet ? Ink{ uchar(i.r * 0.3), uchar(i.g * 0.3), uchar(i.b * 0.3), uchar(77) } : i;
     };
     const double barH = 0.085 * H;
-    const auto eyeY = [&](const TrackRoomLamp &l, int e) { return PY(l.y + (3.5 - e) / 8.0 * 0.085); };
+    // TRACK_APP_BARENDS_R722: a wall bar's first eye hangs towards the DJ, the two on the wine shelf hang turned
+    const auto off = [](const TrackRoomLamp &l, int e) { return l.x < 0.5 ? 3.5 - e : e - 3.5; };
+    const auto eyeY = [&](const TrackRoomLamp &l, int e) { return PY(l.y + off(l, e) / 8.0 * 0.085); };
 
     // the floor, the wine shelf, the pillars
     box(-m_px, -m_px, W + 2 * m_px, H + 2 * m_px, solid(qRgb(0x0D, 0x0E, 0x12)));
@@ -1055,7 +1057,7 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
         {
             if (v.eye[e] < 0)
                 continue;
-            const double y = eyeY(l, e), y1 = y + (e - 3.5) * 3.4 * k * part;
+            const double y = eyeY(l, e), y1 = y - off(l, e) * 3.4 * k * part;
             const Ink ink = ray(trackRoomInk(v.eye[e]), v.level * 0.95);
             line(x0, y, x1, y1, wide, ink);
             if (part < 0.985)                // on the floor: where it ends there is a spot

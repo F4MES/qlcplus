@@ -566,7 +566,7 @@ void TrackControl::pullUnder(qreal at)
             int eyes = 0;
             for (int eye = 0; eye < 8; eye++)
             {
-                const qreal v = p.y + (3.5 - eye) / 8.0 * 0.085;         // (eyeY(), trackcontrol.cpp)
+                const qreal v = p.y + (eye - 3.5) / 8.0 * 0.085;         // (eyeY(), trackcontrol.cpp)
                 if (passed(1000 + 8 * i + eye, m_pull.isNew(v)) < NEXT_EYE_BEATS)
                     eyes |= 1 << eye;
             }
