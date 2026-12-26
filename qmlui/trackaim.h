@@ -8,21 +8,31 @@
   dem det samme sted ... Du kan maaske bruge CENTER COLUMN ... til at maale/regne ud, hvordan de forskellige moving
   heads vender". Nobody has to teach the heads: his own show does. "Soejle stop" sends all seven to the pillar under
   the wine shelf, his DISCO scenes send six of them to the ball, START and START FADE reach the same place from both
-  sides of a head. From those aims every lamp's turn on its clamp, its lean and its place (the drawing is a sketch:
-  at most 21 px of 560 x 896 away from it), the tilt's real range and the ball's place come out together.
+  sides of a head. From those aims every lamp's turn on its clamp and its lean, the tilt's real range and the ball's place
+  come out together.
+
+  TRACK_APP_TRUEROOM_R720 (Tobias 12-26: "Aim er dog lidt skaevt paa movingheads"). Until now the lamps' places were a
+  sketch's, the room had the sketch's shape and all seven hung equally high. He has measured: from lamp to lamp, to the walls,
+  and every lamp's height. Those measures and his own scenes' aims fit together (r35: fit3.py): all his aims are met within 1.6
+  degrees, his places within 14 cm, his heights within 16 cm. So everything about aim is reckoned in the REAL room:
+
+    the MAP is the page's language and stays his drawing: x 0 left .. 1 right, y 0 the DJ .. 1 the back wall, 560 x 896
+    the ROOM lies under it: the same 0 .. 1, but TRACK_AIM_WIDE x TRACK_AIM_LONG metres. Lengths are room widths both ways (a
+    metre = 1 / TRACK_AIM_WIDE), y here = the room's y x TRACK_AIM_ASPECT
+    trackAimIn() goes from map to room and trackAimOut() back. They are the same but round the pillar under the wine shelf: his
+    scenes meet 0.6 m beside where it is drawn, so a finger on the drawn pillar means the real one
 
     bearing (x to the right, y to the back wall, degrees) = pan x 540 / 256 + turn
-    off straight down                                     = (tilt - 128) x 201 / 256 - lean ; a minus: the bearing turned half round
-    lands beside the lamp by                              TRACK_AIM_DEEP x tan(off)
+    off straight down                                     = (tilt - 128) x 196 / 256 - lean ; a minus: the bearing turned half round
+    lands beside the lamp by                              (the lamp's height - a person's) x tan(off)
 
-  TILT IS 201 DEGREES (+- 5), not the 270 of the fixture's paper: with 270 the ball and the column would have to be
-  both above and below the lamps at once. So 48 units of tilt are 38 degrees, not 50.
+  TILT IS 196 DEGREES (+- 4), not the 270 of the fixture's paper: with 270 the ball and the column would have to be
+  both above and below the lamps at once. So 48 units of tilt are 37 degrees, not 50.
 
-  The plane is a person's height (about 1.5 m, 1.3 m under the lamps), not the floor. How deep it is, is the one thing
-  the show does not say; it only moves WHERE THE BEAMS CROSS up or down (0.3 m or so), they cross over the finger anyway.
+  The plane is a person's height (1.5 m), not the floor: 1.4 m under the lowest lamp, 2.4 m under the highest.
 
-  Room places are the map's: x 0 left .. 1 right, y 0 the DJ .. 1 the back wall. Pan and tilt are 0..65535 (coarse x 256
-  + fine). Plain C++, one thread (the GUI's). How it was worked out, and how wrong it can be: AIM.md of round 17.
+  Pan and tilt are 0..65535 (coarse x 256 + fine). Plain C++, one thread (the GUI's). How it was worked out the first time:
+  AIM.md of round 17.
 */
 
 #ifndef TRACKAIM_H
@@ -31,18 +41,31 @@
 #include <cmath>
 
 #define TRACK_AIM_PAN      540.0     // degrees over the whole pan (his aims say 545 +- 10)
-#define TRACK_AIM_TILT     201.0     // degrees over the whole tilt (his aims; the paper says 270)
-#define TRACK_AIM_ASPECT   1.6       // the room's depth over its width (his drawing, 560 x 896)
-#define TRACK_AIM_DEEP     0.118     // a person's height under the lamps, in room widths
+#define TRACK_AIM_TILT     196.2     // degrees over the whole tilt (his aims; the paper says 270)
+/* The room, metres. These two are worked out from where the lamps stand on the drawing and how far apart they really hang; Tobias
+ * may give the true ones: put them here, everything follows them */
+#define TRACK_AIM_WIDE     11.2      // from the left wall to the right one
+#define TRACK_AIM_LONG     14.0      // from the DJ's wall to the back wall
+#define TRACK_AIM_LINE     0.729     // where on the map the line of 59, 179 and 1 is: the table's x 0
+#define TRACK_AIM_PERSON   1.5       // the plane: a person's height
+#define TRACK_AIM_ASPECT   (TRACK_AIM_LONG / TRACK_AIM_WIDE)         // the real room's depth over its width (the DRAWING's is 1.6: 560 x 896)
+#define TRACK_AIM_METRE    (1.0 / TRACK_AIM_WIDE)                    // a metre in room widths
 #define TRACK_AIM_STOP     5.0       // degrees kept clear of an end stop
-#define TRACK_AIM_LAZY     0.018     // under the lamp itself the pan may stay behind by this much (room widths)
+#define TRACK_AIM_LAZY     (0.189 * TRACK_AIM_METRE)                 // under the lamp itself the pan may stay behind by this much
+/* the pillar just under the wine shelf: where it is drawn (the map; "korrekt"), where his "Soejle stop" makes the seven beams meet
+ * (metres, as the table), and how far round it the map gives way: less than to lamp 23 */
+#define TRACK_AIM_PILLAR_X 0.350
+#define TRACK_AIM_PILLAR_Y 0.3165
+#define TRACK_AIM_COLUMN_X -3.67
+#define TRACK_AIM_COLUMN_Y 4.70
+#define TRACK_AIM_ROUND    1.28
 
-/** One head: its place (0..1, 0..1), its turn on the clamp and its lean (degrees), and what his corrections add (dRange:
- *  how much more its tilt turns than TRACK_AIM_TILT, a share) */
+/** One head: its place in the room (0..1, 0..1), its turn on the clamp and its lean (degrees), how high it hangs (metres), and what
+ *  his corrections add (dRange: how much more its tilt turns than TRACK_AIM_TILT, a share) */
 struct TrackAimHead
 {
     int dmx;
-    double x, y, turn, lean;
+    double x, y, turn, lean, high;
     double dx, dy, dTurn, dLean, dRange;
 };
 
@@ -56,25 +79,115 @@ struct TrackAimPoint
 struct TrackAimRoom
 {
     TrackAimHead heads[7];
-    double ballX, ballY;             // where his DISCO scenes cross (the drawing has the ball at 0.504, 0.060)
-    double pillars[4][4];            // x0, x1, y0, y1 as TrackEngine::roomShape(): from floor to ceiling, they stop a beam
+    double ballX, ballY, ballHigh;   // where his DISCO scenes cross (the drawing has the ball at 0.504, 0.060), and how high, metres
+    double pillars[4][4];            // x0, x1, y0, y1 in the room: from floor to ceiling, they stop a beam. As TrackEngine::roomShape()
+                                     // has them on the map, but the first one stands where his scenes meet
+    double wide, aspect, person, tilt;                       // metres across, depth over width, a person's height, the tilt's degrees
+    double first, last;              // from the DJ, room widths: head 132 and head 1, the first and the last of the row
+    bool sketch;                     // trackAimSketch()
 };
+
+inline TrackAimRoom trackAimBuild()
+{
+    // TRACK_AIM_TABLE (r35/build/fit/table.py: his measures of 12-26 and his show, PSMAIN.qxw d43c5b0c). Metres: from the line of 59, 179
+    // and 1 (minus = left), from the DJ's wall, over the floor; then turn and lean
+    static const double table[7][6] = {
+        { 132, -7.85, 0.45, 2.86,   3.7, -5.1 },
+        {  96, -6.50, 6.31, 3.06,   8.1, -0.5 },
+        {  41, -3.00, 7.93, 3.92, -89.6,  3.7 },
+        {  23, -3.17, 3.68, 2.94, -78.3,  1.0 },
+        {  59, -0.03, 1.85, 3.21, -87.6,  0.6 },
+        { 179,  0.06, 5.67, 3.25, -80.9, -2.2 },
+        {   1, -0.01, 9.22, 3.24, -85.1, -0.3 } };
+    TrackAimRoom room = { {}, TRACK_AIM_LINE - 2.15 / TRACK_AIM_WIDE, 1.40 / TRACK_AIM_LONG, 3.03,
+        { { 0.296, 0.404, 0.280, 0.353 }, { 0.291, 0.513, 0.799, 0.875 },
+          { 0.757, 0.878, 0.280, 0.364 }, { 0.696, 0.887, 0.793, 0.872 } },
+        TRACK_AIM_WIDE, TRACK_AIM_ASPECT, TRACK_AIM_PERSON, TRACK_AIM_TILT,
+        table[0][2] / TRACK_AIM_WIDE, table[6][2] / TRACK_AIM_WIDE, false };
+    for (int i = 0; i < 7; i++)
+    {
+        TrackAimHead &h = room.heads[i];
+        h.dmx = int(table[i][0]);
+        h.x = TRACK_AIM_LINE + table[i][1] / TRACK_AIM_WIDE;
+        h.y = table[i][2] / TRACK_AIM_LONG;
+        h.high = table[i][3];
+        h.turn = table[i][4];
+        h.lean = table[i][5];
+        h.dx = h.dy = h.dTurn = h.dLean = h.dRange = 0.0;
+    }
+    const double x = TRACK_AIM_LINE + TRACK_AIM_COLUMN_X / TRACK_AIM_WIDE, y = TRACK_AIM_COLUMN_Y / TRACK_AIM_LONG;
+    room.pillars[0][0] += x - TRACK_AIM_PILLAR_X;
+    room.pillars[0][1] += x - TRACK_AIM_PILLAR_X;
+    room.pillars[0][2] += y - TRACK_AIM_PILLAR_Y;
+    room.pillars[0][3] += y - TRACK_AIM_PILLAR_Y;
+    return room;
+}
 
 inline TrackAimRoom &trackAimRoom()
 {
-    // TRACK_AIM_TABLE (aim/table.py from his show, PSMAIN.qxw d43c5b0c)
-    static TrackAimRoom room = {
-        { { 132, 0.0227, 0.1405,  -5.9, -0.6, 0, 0, 0, 0, 0 },
-          {  96, 0.1214, 0.3597,  16.6, -2.1, 0, 0, 0, 0, 0 },
-          {  41, 0.4366, 0.5619, -87.1, -4.1, 0, 0, 0, 0, 0 },
-          {  23, 0.4471, 0.2351, -69.4,  0.9, 0, 0, 0, 0, 0 },
-          {  59, 0.7265, 0.1578, -83.0, -0.4, 0, 0, 0, 0, 0 },
-          { 179, 0.7338, 0.4011, -73.7, -1.8, 0, 0, 0, 0, 0 },
-          {   1, 0.7330, 0.6822, -79.1,  0.2, 0, 0, 0, 0, 0 } },
-        0.563, 0.126,
-        { { 0.296, 0.404, 0.280, 0.353 }, { 0.291, 0.513, 0.799, 0.875 },
-          { 0.757, 0.878, 0.280, 0.364 }, { 0.696, 0.887, 0.793, 0.872 } } };
+    static TrackAimRoom room = trackAimBuild();
     return room;
+}
+
+/** The room as it was reckoned until R720. Only for HOW MANY BEATS a figure's round and a programme's step take (TrackHeads::round(),
+ *  trackFigStep()): the engine changes looks, colours and lamps when a figure is done, so those lengths decide who lights when, and
+ *  that is not what he asked about. Where the light goes, how big a figure is and what the motors can follow is reckoned in the
+ *  real room */
+inline const TrackAimRoom &trackAimSketch()
+{
+    static const TrackAimRoom room = {
+        { { 132, 0.0227, 0.1405,  -5.9, -0.6, 2.66385, 0, 0, 0, 0, 0 },
+          {  96, 0.1214, 0.3597,  16.6, -2.1, 2.66385, 0, 0, 0, 0, 0 },
+          {  41, 0.4366, 0.5619, -87.1, -4.1, 2.66385, 0, 0, 0, 0, 0 },
+          {  23, 0.4471, 0.2351, -69.4,  0.9, 2.66385, 0, 0, 0, 0, 0 },
+          {  59, 0.7265, 0.1578, -83.0, -0.4, 2.66385, 0, 0, 0, 0, 0 },
+          { 179, 0.7338, 0.4011, -73.7, -1.8, 2.66385, 0, 0, 0, 0, 0 },
+          {   1, 0.7330, 0.6822, -79.1,  0.2, 2.66385, 0, 0, 0, 0, 0 } },
+        0.563, 0.126, 2.66385,
+        { { 0.296, 0.404, 0.280, 0.353 }, { 0.291, 0.513, 0.799, 0.875 },
+          { 0.757, 0.878, 0.280, 0.364 }, { 0.696, 0.887, 0.793, 0.872 } },
+        10.5, 1.6, 1.42485, 201.0, 0.225, 1.092, true };
+    return room;
+}
+
+/** From the map (a finger, a mark on the page) to the room. The two are one but round the pillar: there the map gives way, all of it
+ *  on the pillar and nothing from TRACK_AIM_ROUND on, so no place is lost and none is there twice */
+inline void trackAimIn(double *x, double *y)
+{
+    const double ax = (*x - TRACK_AIM_PILLAR_X) * TRACK_AIM_WIDE, ay = (*y - TRACK_AIM_PILLAR_Y) * TRACK_AIM_LONG;
+    const double u = std::hypot(ax, ay) / TRACK_AIM_ROUND;
+    if (u < 1.0)                                             // (false too for a place that is no number)
+    {
+        const double w = 1.0 - u * u * (3.0 - 2.0 * u);
+        *x += w * (TRACK_AIM_LINE + TRACK_AIM_COLUMN_X / TRACK_AIM_WIDE - TRACK_AIM_PILLAR_X);
+        *y += w * (TRACK_AIM_COLUMN_Y / TRACK_AIM_LONG - TRACK_AIM_PILLAR_Y);
+    }
+}
+
+/** ... and from the room to the map: where a light is drawn */
+inline void trackAimOut(double *x, double *y)
+{
+    const double x1 = *x, y1 = *y;
+    for (int k = 0; k < 40; k++)                             // (each round is at least a quarter nearer; far from the pillar the first is it)
+    {
+        double x2 = *x, y2 = *y;
+        trackAimIn(&x2, &y2);
+        const double ex = x1 - x2, ey = y1 - y2;
+        *x += ex;
+        *y += ey;
+        if ((std::fabs(ex) < 1e-5 && std::fabs(ey) < 1e-5) || std::isfinite(ex + ey) == false)
+            break;
+    }
+}
+
+inline const TrackAimHead *trackAimHeadIn(const TrackAimRoom &room, int dmx)
+{
+    for (int i = 0; i < 7; i++)
+    {
+        if (room.heads[i].dmx == dmx)
+            return &room.heads[i];
+    }
+    return nullptr;
 }
 
 inline TrackAimHead *trackAimHead(int dmx)
@@ -94,6 +207,16 @@ inline double trackAimRad(double deg) { return deg * 0.017453292519943295; }
 inline double trackAimDeg(double rad) { return rad * 57.29577951308232; }
 /** an angle brought to -180 .. 180 */
 inline double trackAimWrap(double deg) { return deg - 360.0 * std::floor((deg + 180.0) / 360.0); }
+
+/** A person's height under this lamp, in room widths, and the floor in such heights (about 2) */
+inline double trackAimDeep(const TrackAimHead &h) { return (h.high - TRACK_AIM_PERSON) / TRACK_AIM_WIDE; }
+inline double trackAimFloor(const TrackAimHead &h) { return h.high / (h.high - TRACK_AIM_PERSON); }
+/** How high a head hangs, metres (one that this room has not: as most of them) */
+inline double trackAimHigh(int dmx)
+{
+    const TrackAimHead *h = trackAimHead(dmx);
+    return h != nullptr ? h->high : 3.2;
+}
 
 /** The degrees over the whole tilt of one head */
 inline double trackAimRange(const TrackAimHead &h) { return TRACK_AIM_TILT * (1.0 + h.dRange); }
@@ -132,7 +255,7 @@ inline double trackAimHitsBox(const double box[4], double x0, double y0, double 
     return in <= out && in > 0.0 ? in : -1.0;
 }
 
-/** Where the light of head `dmx` lands with this pan and tilt: at a person's height, or where a wall or a pillar
+/** Where on the map the light of head `dmx` lands with this pan and tilt: at a person's height, or where a wall or a pillar
  *  stops it before that (*wall true; a level or rising beam always ends there). False: a head this room has not. */
 inline bool trackAimLands(int dmx, int pan16, int tilt16, double *x, double *y, bool *wall)
 {
@@ -143,8 +266,9 @@ inline bool trackAimLands(int dmx, int pan16, int tilt16, double *x, double *y, 
     trackAimLook(*h, pan16, tilt16, &b, &o);
     const double hx = h->x + h->dx, hy = h->y + h->dy;
     const double ux = std::cos(trackAimRad(b)), uy = std::sin(trackAimRad(b)) / TRACK_AIM_ASPECT;   // one width along, in map units
-    double way = o < 89.0 ? TRACK_AIM_DEEP * std::tan(trackAimRad(o)) : 1e6;
+    double way = o < 89.0 ? trackAimDeep(*h) * std::tan(trackAimRad(o)) : 1e6;
     bool stopped = false;
+    int on = -1;
     double edge = 1e6;                                       // the walls
     if (ux > 1e-9 && (1.0 - hx) / ux < edge) edge = (1.0 - hx) / ux;
     if (ux < -1e-9 && (0.0 - hx) / ux < edge) edge = (0.0 - hx) / ux;
@@ -153,19 +277,28 @@ inline bool trackAimLands(int dmx, int pan16, int tilt16, double *x, double *y, 
     for (int i = 0; i < 4; i++)                              // the pillars
     {
         const double hit = trackAimHitsBox(trackAimRoom().pillars[i], hx, hy, ux, uy);
-        if (hit >= 0.0 && hit < edge)
-            edge = hit;
+        if (hit >= 0.0 && hit < edge) { edge = hit; on = i; }
     }
     if (edge < 0.0) edge = 0.0;
     if (way > edge) { way = edge; stopped = true; }
-    if (x != nullptr) *x = hx + ux * way;
-    if (y != nullptr) *y = hy + uy * way;
+    double toX = hx + ux * way, toY = hy + uy * way;
+    if (stopped && on == 0)                                  // on the side of the pillar where that is drawn
+    {
+        toX -= TRACK_AIM_LINE + TRACK_AIM_COLUMN_X / TRACK_AIM_WIDE - TRACK_AIM_PILLAR_X;
+        toY -= TRACK_AIM_COLUMN_Y / TRACK_AIM_LONG - TRACK_AIM_PILLAR_Y;
+    }
+    else
+        trackAimOut(&toX, &toY);
+    if (x != nullptr) *x = toX;
+    if (y != nullptr) *y = toY;
     if (wall != nullptr) *wall = stopped;
     return true;
 }
 
+/* Three of them come twice: ...Room() for a place in the room (a figure's), without it for a place on the map (his finger's) */
+
 /** Can this head's light reach the place, or does a pillar stand between? (a place ON a pillar is reached) */
-inline bool trackAimSees(int dmx, double x, double y)
+inline bool trackAimSeesRoom(int dmx, double x, double y)
 {
     const TrackAimHead *h = trackAimHead(dmx);
     if (h == nullptr)
@@ -183,8 +316,14 @@ inline bool trackAimSees(int dmx, double x, double y)
     return true;
 }
 
+inline bool trackAimSees(int dmx, double x, double y)
+{
+    trackAimIn(&x, &y);
+    return trackAimSeesRoom(dmx, x, y);
+}
+
 /** How far (room widths) a head hangs from a place: the nearest two or three go to the finger. < 0: not a head we know */
-inline double trackAimAway(int dmx, double x, double y)
+inline double trackAimAwayRoom(int dmx, double x, double y)
 {
     const TrackAimHead *h = trackAimHead(dmx);
     if (h == nullptr)
@@ -192,28 +331,35 @@ inline double trackAimAway(int dmx, double x, double y)
     return std::hypot(x - h->x - h->dx, (y - h->y - h->dy) * TRACK_AIM_ASPECT);
 }
 
+inline double trackAimAway(int dmx, double x, double y)
+{
+    trackAimIn(&x, &y);
+    return trackAimAwayRoom(dmx, x, y);
+}
+
 /** Pan and tilt that send head `dmx` to a place, the shortest way from where it is (panNow16 / tiltNow16, under 0 =
  *  not known). Every place has two or three answers (the pan goes round one and a half times, and the tilt over the top
  *  is the other side): the one that is reached first is taken, a little dearer close to an end stop, never past it. A
  *  finger that moves a little keeps the answer it had: any other is half a turn away. Straight under the lamp the
  *  bearing means nothing, so there the pan stays and the tilt does the work. False: a head this room has not. */
-inline bool trackAimAt(int dmx, double x, double y, int *pan16, int *tilt16, int panNow16, int tiltNow16)
+inline bool trackAimAtRoom(int dmx, double x, double y, int *pan16, int *tilt16, int panNow16, int tiltNow16,
+                           const TrackAimRoom &room = trackAimRoom())
 {
-    const TrackAimHead *h = trackAimHead(dmx);
+    const TrackAimHead *h = trackAimHeadIn(room, dmx);
     if (h == nullptr || std::isfinite(x) == false || std::isfinite(y) == false)
         return false;
     x = x < 0.0 ? 0.0 : (x > 1.0 ? 1.0 : x);
     y = y < 0.0 ? 0.0 : (y > 1.0 ? 1.0 : y);
     const double turn = h->turn + h->dTurn, lean = h->lean + h->dLean;
-    const double ax = x - h->x - h->dx, ay = (y - h->y - h->dy) * TRACK_AIM_ASPECT;
+    const double ax = x - h->x - h->dx, ay = (y - h->y - h->dy) * room.aspect;
     const double way = std::hypot(ax, ay);
     const double want = way > 1e-9 ? trackAimDeg(std::atan2(ay, ax)) - turn : 0.0;     // the pan, this side
     const double panNow = panNow16 < 0 ? TRACK_AIM_PAN / 2.0 : panNow16 / 65536.0 * TRACK_AIM_PAN;
-    const double range = trackAimRange(*h);
+    const double range = room.tilt * (1.0 + h->dRange), deep = (h->high - room.person) / room.wide, slack = 0.189 / room.wide;
     const double tiltNow = tiltNow16 < 0 ? 0.0 : (tiltNow16 / 256.0 - 128.0) * range / 256.0;
-    // under the lamp the pan may stay behind: whole TRACK_AIM_LAZY at the lamp, nothing from three times that out
-    double lazy = TRACK_AIM_LAZY * (3.0 * TRACK_AIM_LAZY - way) / (2.0 * TRACK_AIM_LAZY);
-    lazy = lazy < 0.0 ? 0.0 : (lazy > TRACK_AIM_LAZY ? TRACK_AIM_LAZY : lazy);
+    // under the lamp the pan may stay behind: whole TRACK_AIM_LAZY (`slack`) at the lamp, nothing from three times that out
+    double lazy = slack * (3.0 * slack - way) / (2.0 * slack);
+    lazy = lazy < 0.0 ? 0.0 : (lazy > slack ? slack : lazy);
     const double behind = way <= lazy ? 90.0 : trackAimDeg(std::asin(lazy / way));
     const double tiltEnd = range / 2.0 - 1.0;
     double best = 1e9, bestPan = 0.0, bestTilt = 0.0;
@@ -230,7 +376,7 @@ inline bool trackAimAt(int dmx, double x, double y, int *pan16, int *tilt16, int
             if (pan > TRACK_AIM_PAN - TRACK_AIM_STOP) pan = TRACK_AIM_PAN - TRACK_AIM_STOP;
             if (std::fabs(pan - whole) > behind + 1e-6)
                 continue;                                                                  // past an end stop
-            const double tilt = side * trackAimDeg(std::atan(way * std::cos(trackAimRad(pan - whole)) / TRACK_AIM_DEEP)) + lean;
+            const double tilt = side * trackAimDeg(std::atan(way * std::cos(trackAimRad(pan - whole)) / deep)) + lean;
             if (std::fabs(tilt) > tiltEnd)
                 continue;
             const double dPan = std::fabs(pan - panNow), dTilt = std::fabs(tilt - tiltNow);
@@ -250,6 +396,12 @@ inline bool trackAimAt(int dmx, double x, double y, int *pan16, int *tilt16, int
     return true;
 }
 
+inline bool trackAimAt(int dmx, double x, double y, int *pan16, int *tilt16, int panNow16, int tiltNow16)
+{
+    trackAimIn(&x, &y);
+    return trackAimAtRoom(dmx, x, y, pan16, tilt16, panNow16, tiltNow16);
+}
+
 /** Degrees between a head's beam and the disco ball, seen from the head. < 0: a head this room has not */
 inline double trackAimOffBall(int dmx, int pan16, int tilt16)
 {
@@ -259,9 +411,9 @@ inline double trackAimOffBall(int dmx, int pan16, int tilt16)
     double b = 0.0, o = 0.0;
     trackAimLook(*h, pan16, tilt16, &b, &o);
     const TrackAimRoom &room = trackAimRoom();
-    const double to = std::atan2((room.ballY - h->y - h->dy) * TRACK_AIM_ASPECT, room.ballX - h->x - h->dx);
-    // the ball hangs level with the lamps (3 +- 7 px of 896 above them)
-    double c = std::sin(trackAimRad(o)) * std::cos(trackAimRad(b) - to);
+    const double ax = (room.ballX - h->x - h->dx) * TRACK_AIM_WIDE, ay = (room.ballY - h->y - h->dy) * TRACK_AIM_LONG, up = room.ballHigh - h->high;
+    const double long3 = std::sqrt(ax * ax + ay * ay + up * up), out = std::sin(trackAimRad(o));
+    double c = long3 > 1e-6 ? (out * std::cos(trackAimRad(b)) * ax + out * std::sin(trackAimRad(b)) * ay - std::cos(trackAimRad(o)) * up) / long3 : 1.0;
     c = c > 1.0 ? 1.0 : (c < -1.0 ? -1.0 : c);
     return trackAimDeg(std::acos(c));
 }
@@ -269,13 +421,12 @@ inline double trackAimOffBall(int dmx, int pan16, int tilt16)
 /** SETUP > ROOM > AIM: what he showed for one head, all its points at once (one or two; more are fine). `count` 0 =
  *  RESET, the worked-out aim again. After it trackAimLands() and trackAimAt() go through his points: they turn and lean
  *  the head, and move it a little on the map, each as far as the worked-out aim is unsure of it. A point on a wall or a
- *  pillar tells only the bearing. The best points are half a room width from the lamp or less, and well apart: one
- *  takes the usual miss from 4.7 to 3.4 % of the room's width, two take it to 1.1 %.
+ *  pillar tells only the bearing. The best points are half a room width from the lamp or less, and well apart.
  *  False (and nothing changed): an unknown head, or points that no turn and lean can bring together. */
-inline bool trackAimSetPoints(int dmx, const TrackAimPoint *points, int count)
+inline bool trackAimSetPoints(int dmx, const TrackAimPoint *shown, int count)
 {
     TrackAimHead *h = trackAimHead(dmx);
-    if (h == nullptr || (count > 0 && points == nullptr))
+    if (h == nullptr || (count > 0 && shown == nullptr))
         return false;
     if (count <= 0)
     {
@@ -284,8 +435,15 @@ inline bool trackAimSetPoints(int dmx, const TrackAimPoint *points, int count)
     }
     if (count > 8)
         count = 8;
-    // place x, place y, turn, lean, tilt range: how unsure the worked-out aim is of each (AIM.md)
-    const double prior[5] = { 0.025, 0.015, 5.0, 2.2, 0.026 };
+    TrackAimPoint points[8];                                 // (the map's; from here on the room's)
+    for (int i = 0; i < count; i++)
+    {
+        points[i] = shown[i];
+        trackAimIn(&points[i].x, &points[i].y);
+    }
+    // place x, place y, turn, lean, tilt range: how unsure the worked-out aim is of each. He has measured the places; what the
+    // drawing makes of them is a little more unsure
+    const double prior[5] = { 0.15 / TRACK_AIM_WIDE, 0.15 / TRACK_AIM_LONG, 4.0, 2.2, 0.026 };
     const double cap[5] = { 0.02, 0.012, 10.0, 5.0, 0.02 };
     double v[5] = { 0.0, 0.0, 0.0, 0.0, 0.0 };
     TrackAimHead t = *h;
@@ -297,7 +455,7 @@ inline bool trackAimSetPoints(int dmx, const TrackAimPoint *points, int count)
             double b = 0.0, o = 0.0;
             trackAimLook(t, points[i].pan16, points[i].tilt16, &b, &o);
             const double ax = points[i].x - t.x - t.dx, ay = (points[i].y - t.y - t.dy) * TRACK_AIM_ASPECT;
-            const double way = std::hypot(ax, ay), off = trackAimDeg(std::atan(way / TRACK_AIM_DEEP));
+            const double way = std::hypot(ax, ay), off = trackAimDeg(std::atan(way / trackAimDeep(t)));
             bool stop = points[i].x < 0.005 || points[i].x > 0.995 || points[i].y < 0.003 || points[i].y > 0.997;
             for (int k = 0; k < 4 && stop == false; k++)      // on a pillar, or right at the side of it he sees lit
             {
