@@ -529,11 +529,21 @@ class TrackEngine : public QObject
     Q_PROPERTY(QString controlRunning READ controlRunning NOTIFY controlChanged)
     Q_PROPERTY(QVariantList controlGoing READ controlGoing NOTIFY controlChanged)
     Q_PROPERTY(qreal controlBar READ controlBar NOTIFY controlMoved)
+    /** TRACK_APP_HANDS_R714: page 3, HANDS (trackcontrol3.cpp; what each says: r25/CONTRACT.md) */
+    Q_PROPERTY(QStringList controlKeys READ controlKeys NOTIFY controlChanged)
+    Q_PROPERTY(QStringList controlKeysOn READ controlKeysOn NOTIFY controlChanged)
+    Q_PROPERTY(QString controlKey READ controlKey NOTIFY controlChanged)
+    Q_PROPERTY(QVariantMap controlHands READ controlHands NOTIFY controlMoved)
+    Q_PROPERTY(QVariantList controlStrings READ controlStrings NOTIFY controlChanged)
+    Q_PROPERTY(QVariantList controlRing READ controlRing NOTIFY controlChanged)
     Q_PROPERTY(int controlBeatMs READ controlBeatMs NOTIFY controlChanged)
     Q_PROPERTY(QString controlNext READ controlNext NOTIFY controlChanged)
     Q_PROPERTY(int controlNextBeats READ controlNextBeats NOTIFY controlMoved)
     Q_PROPERTY(QString controlHue READ controlHue NOTIFY liveChanged)
     Q_PROPERTY(QString controlPartner READ controlPartner NOTIFY liveChanged)
+    // TRACK_APP_NEXT_R714: the strip beside the room (r25/CONTRACT.md)
+    Q_PROPERTY(QVariantMap controlNextLook READ controlNextLook NOTIFY controlChanged)
+    Q_PROPERTY(QVariantMap controlNextAt READ controlNextAt NOTIFY controlMoved)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -1842,6 +1852,7 @@ signals:
     void soloChanged();                  // TRACK_APP_SOLO_R707
     // TRACK_APP_CONTROL_R711
     void controlChanged();
+    void controlBurst(const QString &what, qreal x, qreal y, int ms);        // TRACK_APP_HANDS_R714: a ring runs out from x, y
     void controlMoved();                 // what runs by itself: AGAIN's line, the light under his finger, the wall of WIND UP
     void controlHit(const QString &type, bool loop, int ms);     // a hit went out now; its light falls to a tenth in ms
     void controlWave(qreal x, qreal y, qreal x2, qreal y2, int ms, bool loop);     // a throw runs from here to there
@@ -3235,6 +3246,7 @@ public:
     QStringList controlHeld() const;
     bool controlShown() const;
     void setControlShown(bool on);
+    void controlPhone(bool on);                      // TRACK_APP_CONTROL_PHONE3_R714: a phone has CONTROL up
     bool controlRuns() const;
     int controlDarkBeats() const;
     int controlAgainBars() const;
@@ -3269,6 +3281,19 @@ public:
     void controlGiveBack();                                  // ALL AUTO: what of CONTROL goes on by itself ends (on the 1), what waits is forgotten
     void controlMidi(const QString &what, bool down);        // a controller: "bars", "dark", "again", "throw-away" ... (no "still held" there)
     void controlKnob(bool vertical, qreal v);                // ... two knobs that are his finger on the surface
+    // TRACK_APP_HANDS_R714 (all of it in trackcontrol3.cpp)
+    QStringList controlKeys() const;
+    QStringList controlKeysOn() const;
+    QString controlKey() const;
+    QVariantMap controlHands() const;
+    QVariantList controlStrings() const;
+    QVariantList controlRing() const;
+    Q_INVOKABLE void controlKeyTap(const QString &key);
+    Q_INVOKABLE void controlChoose(const QString &key);
+    Q_INVOKABLE void controlFinger(const QString &key, int finger, int phase, qreal x, qreal y);
+    Q_INVOKABLE void controlFingerPath(const QString &key, int finger, const QVariantList &points);
+    Q_INVOKABLE void controlTwo(int phase, qreal x1, qreal y1, qreal x2, qreal y2);
+    bool controlHandKnob(const QString &what, qreal v);      // a controller's fader: "hand-fire", "hand-two" ...
     // TRACK_APP_CONTROL2_R713 (all of it in trackcontrol2.cpp)
     void controlBy(int hand, int late);                      // whose the next calls are (0 the page, 1 a button, 2 a phone), played so many ms ago
     void controlLetGo();                                     // every finger of that hand is off
@@ -3303,6 +3328,10 @@ public:
     Q_INVOKABLE void controlDrawStop();
     Q_INVOKABLE void controlLift(qreal height, bool down);
     void controlLiftKnob(qreal v);
+    QVariantMap controlNextLook() const;                     // TRACK_APP_NEXT_R714
+    QVariantMap controlNextAt() const;
+    Q_INVOKABLE void controlNextPull(int phase, qreal y);
+    void controlNextFader(qreal v);
     Q_INVOKABLE void controlPour(const QString &colour, qreal x, qreal y);
     Q_INVOKABLE void controlPourBack();
     Q_INVOKABLE void controlEnd(const QString &what);        // "AGAIN" "BALL" "CROWD" "ROOF" "SPOT" "DRAW" "LIFT" "FLIP" or "ALL"
@@ -3329,6 +3358,26 @@ public:
     void r711Mirrors(const QString &group, quint32 aim);
     static bool r711Banned(const QString &colour);
     static QStringList r711Pairs(const QString &colour);
+    // TRACK_APP_NEXT_R714 (trackcontrol4.cpp, tracknext.h): the look on the strip is chosen beforehand, with dice of its own
+    struct R714Look
+    {
+        QString hue, other;                      // its colours ("" = one)
+        QStringList pool, picks, cast;           // the lamp groups it was chosen among; those it has; all that play in it
+        bool lamps = false;                      // the engine's to choose (false: his own set, which stays)
+    };
+    R714Look m_r714Strip, m_r714Owed;            // the one he sees; the one the beat that takes it has to draw ...
+    bool m_r714Owes = false;                     // ... which is this beat
+    QStringList m_r714Pool;                      // the groups this beat could choose among, in its order, how many of them play ...
+    int m_r714Places = 0;
+    bool m_r714Open = false;                     // ... and whether NEXT means anything here
+    void r714See(const QStringList &priority, int effects, bool open);
+    QStringList r714Now() const;
+    void r714Whole(R714Look *look) const;
+    bool r714Choose(quint32 seed, const QList<QStringList> &seen, R714Look *look) const;
+    void r714Take();
+    QString r714Colour(const QString &drawn) const;
+    void r714Cast(const QStringList &priority, int *effects, bool isBreak, int beat);
+    void r714Partner(QString *accent);
     bool r711Caught(const char *call, const QString &text = QString(), int number = 0);      // WAIT FOR: his tap is kept, not done
     QString r707TypeOf(const QString &key) const;                  // a lamp group's tile ("" the Minis: never a solo)
     QSet<QString> r707GroupsOf(const QString &type) const;         // ... and a tile's groups that are on tonight

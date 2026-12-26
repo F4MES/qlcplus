@@ -25,6 +25,7 @@
 
 #include <QElapsedTimer>
 #include <QStringList>
+#include <QVariant>
 #include <QPointer>
 #include <QObject>
 #include <QString>
@@ -50,6 +51,7 @@ private slots:
     void wave(qreal x, qreal y, qreal x2, qreal y2, int ms, bool loop);
     void poured(const QString &colour, qreal x, qreal y, qreal reach, int ms);
     void spotsFull();
+    void burst(const QString &what, qreal x, qreal y, int ms);
     void watch();
 
 private:
@@ -59,6 +61,11 @@ private:
         qint64 heard = 0, said = 0;      // when the phone last named it; when the engine was last told
         bool began = true;               // the engine knows of it (a touch that came too late begins with the next place)
         qreal x = 0.0, y = 0.0;
+        // TRACK_APP_CONTROL_PHONE3_R714: page 3's (trackphone3.cpp)
+        qreal x2 = 0.0, y2 = 0.0;        // TWO FINGERS: the second one's place
+        qint64 behind = 0;               // its newest place came too late to be played: since then it waits for a fresher one
+        int finger = -1;                 // the engine's number for it
+        QString play;                    // the key it went down under
     };
     struct Phone
     {
@@ -80,6 +87,20 @@ private:
     void happened(QChar kind, const QString &rest);
     QString state();
     QString answer(Phone &phone, quint32 number, uint version);
+    // TRACK_APP_CONTROL_PHONE3_R714: page 3, TWO FINGERS and the strip NEXT (trackphone3.cpp)
+    bool carryHands(Phone &phone, quint32 number, int late, const QString &what, const QStringList &a);
+    Hold &holdHand(Phone &phone, const QString &key, quint32 number, bool began);
+    void sayHand(const QString &key, const Hold &hold, int phase, int late);
+    void moveHand(const QString &key, Hold &hold, const QVariantList &points, int late);
+    void pairOrPull(Phone &phone, const QString &key, int phase, int late);
+    void behindHand(const QString &key, Hold &hold, qint64 now);
+    bool letGoHand(const QString &key, const Hold &hold);
+    bool againHand(const QString &key, const Hold &hold);
+    int freeFinger() const;
+    void looks(const QString &what);
+    QString stateHands() const;
+    QString movingHands() const;
+    QString placesHands() const;
 
     QPointer<TrackEngine> m_engine;
     QElapsedTimer m_clock;               // the clock the phones reckon with

@@ -14593,6 +14593,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         logSignal(QStringLiteral("sig:look-skip:") + m_nextSkipped.join(QLatin1Char('+')));
         m_nextSkipped.clear();
     }
+    m_control->pullTakes((beat - qMin(secStart, beat)) % 4 == 0);    // TRACK_APP_NEXT_R714: a look he has pulled in is there on this 1
     // NEXT: treat this beat as a fresh section with a fresh colour
     bool forceNext = m_forceNext;
     m_forceNext = false;
@@ -15607,6 +15608,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             && engineBannedColour(m_reuseColour) == false)
             m_colour = m_reuseColour;    // R358_REPEAT
         m_colour = r509ThemeDrawn(m_colour, forceNext);   // R509_COLOUR_HOOK_DRAWN: the returning theme's colour
+        if (m_r714Owes)
+            m_colour = r714Colour(m_colour);     // TRACK_APP_NEXT_R714: the one the strip showed
         m_reuseColour.clear();
     }
     else if (m_colour.isEmpty() && m_palette.isEmpty() == false)
@@ -16871,6 +16874,11 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_r709Since = beat;
         }
     }
+    // TRACK_APP_NEXT_R714: the lamps the strip showed; and what the next look can be chosen among from here (written down, no more)
+    if (m_r714Owes && hold == false && isCalm == false && still == false && m_forceOn == false)
+        r714Cast(priority, &effects, isBreak, beat);
+    if (silent == false)
+        r714See(priority, effects, m_fullAuto && isCalm == false && still == false && r540Hit == false && m_hitReturning == false && m_lastStage == 0);
     if (m_r709Picks.isEmpty() == false)
     {
         QStringList first, rest;
@@ -17740,6 +17748,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             m_partnerPick.clear();
     }
 
+    if (m_r714Owes)
+        r714Partner(&accentColour);              // TRACK_APP_NEXT_R714: ... and the strip's second colour
     // TRACK_APP_WHITETOP_R592: the engine's own white partner that the old rule does not cover is the 90 % rule's -
     // not his tiles' pair, the accent's, the mix's or the fade's (those are theirs, on every group as before)
     const bool r592Was = m_r592WhiteTop;
@@ -22660,6 +22670,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // find the groups it has to hand back, and a beat-old cast left a group
     // that has just dropped out sitting at full for a beat
     m_cast = castSet;
+    m_control->pullCast();                       // TRACK_APP_NEXT_R714: what the strip promised, and the look it shows from here
     // TRACK_APP_SOLO_R707: SOLO leaves no trace: the section's own lamps are what it ran on (and the drop keeps the
     // programmes it had: they are not running while another lamp is alone)
     const QSet<QString> r707Ran = m_r707On ? m_r707Under : castSet;

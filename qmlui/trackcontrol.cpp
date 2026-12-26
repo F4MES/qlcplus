@@ -240,6 +240,7 @@ bool TrackControl::lamps()
     }
     homes();
     rig2();                                  // TRACK_APP_CONTROL2_R713
+    rig3();                                  // TRACK_APP_HANDS_R714
     return m_lamps.isEmpty() == false;
 }
 
@@ -314,6 +315,7 @@ void TrackControl::prepare()
     }
     zoomsMade();
     prepare2();                              // TRACK_APP_CONTROL2_R713
+    prepare3();                              // TRACK_APP_HANDS_R714
 }
 
 quint32 TrackControl::litScene(const Lamp &lamp, const QString &colour, int eyes)
@@ -321,7 +323,8 @@ quint32 TrackControl::litScene(const Lamp &lamp, const QString &colour, int eyes
     // the lamp in this colour: the group's own colour scene's values for it - never its aim, zoom or speed, not its
     // dimmer - every other colour nought, the shutter open, no strobe, no programme of the lamp's own (r498RushMasks)
     if (colour.startsWith(QLatin1Char('#')))
-        return warmScene(lamp, colour);      // TRACK_APP_CONTROL2_R713: light on people
+        return colour.startsWith(QLatin1String("#~")) ? mixScene(lamp, colour)               // TRACK_APP_HANDS_R714: the lamp's own live colour
+                                                      : warmScene(lamp, colour);      // TRACK_APP_CONTROL2_R713: light on people
     const quint32 from = lamp.kind == Laser ? laserPicture(lamp.group) : e->colourFunction(lamp.group, colour);
     Scene *source = qobject_cast<Scene *>(e->m_doc->function(from));
     if (source == nullptr)
@@ -719,6 +722,8 @@ void TrackControl::giveBack()
     if (m_ball.on && m_ball.leaving == false)
         ball();
     giveBack2();                             // TRACK_APP_CONTROL2_R713
+    pullOff();                               // TRACK_APP_NEXT_R714
+    giveBack3();                             // TRACK_APP_HANDS_R714
 }
 
 bool TrackControl::busy() const { return m_held.isEmpty() == false || (m_touch.on && m_touch.down); }
@@ -1032,6 +1037,7 @@ void TrackControl::touch(int phase, qreal x, qreal y)
         wake();
         m_touch.on = m_touch.down = true;
         m_touch.knob = false;
+        touched3();                          // TRACK_APP_HANDS_R714: what page 3 had on the heads is over
         m_touch.two = m_pointing;            // TRACK_APP_CONTROL2_R713: page 2's surface, and whose finger it is
         m_touch.hand = m_hand;
         m_touch.late = lateBeats();
@@ -1082,8 +1088,8 @@ void TrackControl::midi(const QString &what, bool down)
 {
     // a controller's button: held as long as it is down, and nobody has to say "still held" (it lets go when it is let go,
     // unlearned or unplugged)
-    if (midi2(what, down))
-        return;                              // TRACK_APP_CONTROL2_R713
+    if (midi2(what, down) || hand3(what, down))
+        return;                              // TRACK_APP_CONTROL2_R713, TRACK_APP_HANDS_R714
     if (kindOf(what) >= 0)
         pad(what, down, true);
     else if (what == QLatin1String("dark"))
@@ -1317,6 +1323,7 @@ void TrackControl::turns(qint64 now)
         if (k < 2 || close.at(k).first <= CONTROL_REACH)
             chosen.insert(close.at(k).second);
     aims2(now, &chosen);                     // TRACK_APP_CONTROL2_R713: LIFT, CROWD, a SPOT, a place that is played: the other heads
+    aims3(&chosen);                          // TRACK_APP_HANDS_R714: page 3's plays, whatever stands under them
     bool changed = false;
     for (int i = 0; i < m_turns.count(); i++)
     {
@@ -2221,6 +2228,8 @@ void TrackControl::top(const QString &state, int beat, int secStart, const QStri
     else
         m_landing = false;
     top2(turned);                            // TRACK_APP_CONTROL2_R713
+    pullTop(turned);                         // TRACK_APP_NEXT_R714
+    top3(turned);                            // TRACK_APP_HANDS_R714
     if (turned == false)
         return;
     // a new section: the loop and the ball are over, WIND UP lets go on the drop it was wound up to
@@ -2260,6 +2269,8 @@ void TrackControl::drawn(int beatInBar)
     if (m_secBar < 0)
         m_secBar = m_bar;
     beat2(beatInBar);                        // TRACK_APP_CONTROL2_R713
+    pullBeat();                              // TRACK_APP_NEXT_R714
+    beat3();                                 // TRACK_APP_HANDS_R714
     if (m_awake == false)
     {
         m_ran = 4.0 * m_bar + m_inBar;
@@ -2372,6 +2383,9 @@ void TrackControl::stop(const QString &why)
         });
     }
     stop2(why);                              // TRACK_APP_CONTROL2_R713
+    pullOff();                               // TRACK_APP_NEXT_R714
+    m_pullHas = false;
+    stop3();                                 // TRACK_APP_HANDS_R714
     letGo();
     m_landing = false;
     waitClear(false);
@@ -2430,14 +2444,14 @@ bool TrackControl::playing() const
 {
     return resting() || m_hits.isEmpty() == false || m_waves.isEmpty() == false || m_dark.on || m_land.on || m_wind.on
         || m_touch.on || m_ghost.on || m_ball.on || m_ball.homing || m_loopL > 0 || m_restKinds.isEmpty() == false || m_pictureMs >= 0
-        || zoomsOn(e->m_clock.elapsed()) || plays2()
+        || zoomsOn(e->m_clock.elapsed()) || m_pull.on || plays2() || plays3()
         || std::any_of(m_turns.constBegin(), m_turns.constEnd(), [this](const Turn &t) {
                return t.on || t.homeMs >= 0 || e->m_clock.elapsed() < t.homeTill; });
 }
 
 bool TrackControl::runs() const
 {
-    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on || runs2();
+    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on || m_pull.on || runs2();
 }
 
 void TrackControl::wake()
@@ -2669,6 +2683,8 @@ void TrackControl::frame()
         m_ball.homing = false;
     }
     frame2(now);                             // TRACK_APP_CONTROL2_R713
+    pullFrame(now);                          // TRACK_APP_NEXT_R714
+    frame3(now);                             // TRACK_APP_HANDS_R714
     turns(now);
     zooms(now);
     compose(now);
@@ -2795,6 +2811,7 @@ void TrackControl::compose(qint64 now)
                 glows(p, soft);
             }
     under(at, in);                           // TRACK_APP_CONTROL2_R713: a poured colour, his line
+    pullUnder(at);                           // TRACK_APP_NEXT_R714: two looks in the room
     // the landing. (STUTTER is his hand too: it chops the landing and WIND UP as it chops the room)
     const bool chopped = e->m_stutter && e->m_autoDark;
     if (m_land.on && chopped == false)
@@ -2907,6 +2924,7 @@ void TrackControl::compose(qint64 now)
         }
     }
     standsAgain();                           // TRACK_APP_CONTROL2_R713: ... and what stands beside it
+    compose3();                              // TRACK_APP_HANDS_R714: page 3's plays
     // the waves
     for (const Wave &w : std::as_const(m_waves))
     {
@@ -2993,6 +3011,8 @@ void TrackControl::show(qint64 now)
             if (open.value(p.group) == false)
                 p.l = 0.0;
         }
+        if (p.kept && black == false && his == false)
+            holds.insert(p.group);                       // TRACK_APP_HANDS_R714
         if (p.l > 0.004)
         {
             holds.insert(p.group);
@@ -3151,6 +3171,18 @@ void TrackControl::setShown(bool on)
     tell(false);
 }
 
+void TrackControl::setPhone(bool on)
+{
+    // TRACK_APP_CONTROL_PHONE3_R714: said again as long as it is up (trackphone3.cpp). The scenes are there before its first touch, as when the
+    // card on the desk opens, and NEXT's strip has its look. The card itself knows nothing of it
+    m_phone = on;
+    if (on == false || (m_phoneKey.isEmpty() == false && m_phoneKey == m_lampKey) || e->m_doc == nullptr || ready() == false || lamps() == false)
+        return;
+    m_phoneKey = m_lampKey;
+    if (m_awake == false)
+        prepare();
+}
+
 void TrackControl::tell(bool moved)
 {
     if (moved)
@@ -3165,7 +3197,7 @@ void TrackControl::tell(bool moved)
           .arg(windTo()).arg(ballState())
         + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7").arg(runs()).arg(m_shown).arg(m_next).arg(m_candAt).arg(m_wait.on)
           .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
-    now += told2();                          // TRACK_APP_CONTROL2_R713
+    now += pullTold() + told2() + told3();                // TRACK_APP_CONTROL2_R713, TRACK_APP_HANDS_R714
     if (now == m_told)
         return;
     m_told = now;
@@ -3188,6 +3220,7 @@ QStringList TrackEngine::controlOn() const { return m_control->types(true); }
 QStringList TrackEngine::controlHeld() const { return m_control->held(); }
 bool TrackEngine::controlShown() const { return m_control->shown(); }
 void TrackEngine::setControlShown(bool on) { m_control->setShown(on); }
+void TrackEngine::controlPhone(bool on) { m_control->setPhone(on); }
 bool TrackEngine::controlRuns() const { return m_control->runs(); }
 int TrackEngine::controlDarkBeats() const { return m_control->darkBeats(); }
 int TrackEngine::controlAgainBars() const { return m_control->againBars(); }
@@ -3269,7 +3302,8 @@ QList<QStringList> TrackEngine::controlMidiTargets()
     add(QStringLiteral("throw-right"), QStringLiteral("THROW RIGHT"), 1);
     add(QStringLiteral("touch-x"), QStringLiteral("TOUCH LEFT - RIGHT"), 0);
     add(QStringLiteral("touch-y"), QStringLiteral("TOUCH DJ - BACK WALL"), 0);
-    const QList<QStringList> two = m_control->midiTargets2();            // TRACK_APP_CONTROL2_R713
+    add(QStringLiteral("next"), QStringLiteral("NEXT LOOK"), 0);         // TRACK_APP_NEXT_R714
+    const QList<QStringList> two = m_control->midiTargets2() + m_control->midiTargets3();            // TRACK_APP_CONTROL2_R713, TRACK_APP_HANDS_R714
     for (const QStringList &t : two)
         add(t.at(0), t.at(1), t.at(2).toInt());
     return out;

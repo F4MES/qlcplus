@@ -74,6 +74,7 @@ TrackPhone::TrackPhone(TrackEngine *engine, QObject *parent)
     connect(engine, &TrackEngine::controlWave, this, &TrackPhone::wave);
     connect(engine, &TrackEngine::controlPoured, this, &TrackPhone::poured);
     connect(engine, &TrackEngine::controlSpotsFull, this, &TrackPhone::spotsFull);
+    connect(engine, &TrackEngine::controlBurst, this, &TrackPhone::burst);           // TRACK_APP_CONTROL_PHONE3_R714
 }
 
 void TrackPhone::changed()
@@ -171,6 +172,8 @@ void TrackPhone::letGo(const QString &key, const Hold &hold)
 {
     if (hold.began == false)
         return;
+    if (letGoHand(key, hold))                    // TRACK_APP_CONTROL_PHONE3_R714
+        return;
     if (isPad(key))
     {
         if (heldByOthers(nullptr, key) == false)
@@ -200,6 +203,8 @@ void TrackPhone::letGo(const QString &key, const Hold &hold)
 void TrackPhone::again(const QString &key, const Hold &hold)
 {
     if (hold.began == false)
+        return;
+    if (againHand(key, hold))                    // TRACK_APP_CONTROL_PHONE3_R714
         return;
     if (isPad(key))
     {
@@ -248,6 +253,7 @@ void TrackPhone::watch()
                 continue;
             }
             any = true;
+            behindHand(key, hold, now);          // TRACK_APP_CONTROL_PHONE3_R714
             if (now - hold.said < Repeat)
                 continue;
             hold.said = now;
@@ -288,7 +294,10 @@ QString TrackPhone::line(const QString &text)
     phone.heard = now;
     const qint64 when = a.value(3).toLongLong(&ok);
     const int late = ok ? int(qBound(qint64(0), now - when, qint64(1000000))) : 0;
+    looks(a.value(5));                           // TRACK_APP_CONTROL_PHONE3_R714
     carryOut(phone, number, late, a.value(5), a.mid(6));
+    if (a.value(5) == QLatin1String("geo"))
+        return placesHands();                    // TRACK_APP_CONTROL_PHONE3_R714
     return answer(phone, number, a.value(4).toUInt());
 }
 
@@ -436,6 +445,8 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
         m_engine->controlWind(true);
         m_engine->controlBy(0, 0);
     }
+    else if (carryHands(phone, number, late, what, a))
+        return;                                                  // TRACK_APP_CONTROL_PHONE3_R714: page 3's
     else if (late > StandLate && what != QLatin1String("move") && what != QLatin1String("drop"))
         return;                                                  // a wish out of a hole in the net: he has given it up long ago
     else if (what == QLatin1String("again"))
@@ -616,6 +627,7 @@ QString TrackPhone::state()
            + QLatin1Char(',') + QString::number(figure.value(QStringLiteral("state")).toInt()) + QStringLiteral(",[") + points.join(QLatin1Char(',')) + QStringLiteral("]]");
     }
     s += QStringLiteral(",\"hu\":") + word(e->controlHue()) + QStringLiteral(",\"pa\":") + word(e->controlPartner()) + QStringLiteral(",\"co\":") + words(e->colourOverrides());
+    s += stateHands();                           // TRACK_APP_CONTROL_PHONE3_R714
     return s + QLatin1Char('}');
 }
 
@@ -645,6 +657,9 @@ QString TrackPhone::answer(Phone &phone, quint32 number, uint version)
         out += comma + n(spot.value(QStringLiteral("x")).toDouble()) + comma + n(spot.value(QStringLiteral("y")).toDouble()) + comma
              + (spot.value(QStringLiteral("down")).toBool() ? QLatin1Char('1') : QLatin1Char('0')) + comma + QString::number(spot.value(QStringLiteral("page"), 1).toInt())
              + comma + n(spot.value(QStringLiteral("pool")).toDouble());
+    const QString hands = movingHands();         // TRACK_APP_CONTROL_PHONE3_R714: the tenth
+    if (hands.isEmpty() == false)
+        out += (spot.isEmpty() ? QStringLiteral(",,,,,") : QString()) + comma + hands;
     out += bar;
     bool first = true;
     for (const Event &event : std::as_const(m_events))

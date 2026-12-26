@@ -72,6 +72,11 @@
     <file alias="TrackControlDark.qml">qml/TrackControlDark.qml</file>
     <file alias="TrackControlDrawing.qml">qml/TrackControlDrawing.qml</file>
     <file alias="TrackControlFingers.qml">qml/TrackControlFingers.qml</file>
+    <file alias="TrackControlHands.qml">qml/TrackControlHands.qml</file>
+    <file alias="TrackControlHelp.qml">qml/TrackControlHelp.qml</file>
+    <file alias="TrackControlKey.qml">qml/TrackControlKey.qml</file>
+    <file alias="TrackControlNext.qml">qml/TrackControlNext.qml</file>
+    <file alias="TrackControlTwo.qml">qml/TrackControlTwo.qml</file>
     <file alias="TrackControlMark.qml">qml/TrackControlMark.qml</file>
     <file alias="TrackControlPad.qml">qml/TrackControlPad.qml</file>
     <file alias="TrackControlPlaces.qml">qml/TrackControlPlaces.qml</file>

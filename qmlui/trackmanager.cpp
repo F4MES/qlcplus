@@ -3218,12 +3218,28 @@ void TrackManager::midiFader(int idx, int raw, qint64 now)
     MidiMap &m = m_midiMaps[idx];
     const QString target = m.target;
     const qreal v = raw / 255.0;
+    if (target == QLatin1String("control:next"))                 // TRACK_APP_NEXT_R714: a cross-fader for light
+    {
+        const bool moved = m.lastRaw >= 0 && raw != m.lastRaw;
+        m.lastRaw = raw;
+        if (moved)
+            m_engine->controlNextFader(v);
+        return;
+    }
     if (target == QLatin1String("control:lift"))                 // TRACK_APP_CONTROL2_R713: the height of the beams; back to 0 lets go
     {
         const bool moved = m.lastRaw >= 0 && raw != m.lastRaw;
         m.lastRaw = raw;
         if (moved)
             m_engine->controlLiftKnob(v);
+        return;
+    }
+    if (target.startsWith(QLatin1String("control:hand-")))       // TRACK_APP_HANDS_R714: page 3 on a fader: his finger too
+    {
+        const bool moved = m.lastRaw >= 0 && raw != m.lastRaw;
+        m.lastRaw = raw;
+        if (moved)
+            m_engine->controlHandKnob(target.mid(8), v);
         return;
     }
     if (target.startsWith(QLatin1String("control:touch-")))      // TRACK_APP_CONTROL_R711: a knob is his finger, there is nothing to pick up

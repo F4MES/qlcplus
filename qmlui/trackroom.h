@@ -220,6 +220,7 @@ public:
 
 private:
     friend class TrackRoomMarks;             // TRACK_APP_CONTROL2_R713: what his fingers leave on it is drawn the same way
+    friend class TrackRoomHands;             // TRACK_APP_HANDS_R714: ... and page 3's
     struct Ink { uchar r, g, b, a; };
     static Ink solid(QRgb c);
     static Ink ray(QRgb c, double alpha);    // light on light

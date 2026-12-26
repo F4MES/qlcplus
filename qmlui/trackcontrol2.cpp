@@ -81,6 +81,8 @@
 #define CONTROL_POUR_SHARE  4.6          // two colours that began no further apart than this share the room
 #define CONTROL_POUR_KEEP   2            // beats until the engine wears the colour itself
 #define CONTROL_FAR2_MS     2000         // the bars from too low (CONTROL_FAR_MS)
+#define CONTROL_BARS_HOMES  0.5          // TRACK_APP_HANDS_R714: so many beats before the 1 that ends ROOF or LIFT the engine has the mirrors back, in the dark ...
+#define CONTROL_BARS_BREATH 0.4          // ... and ROOF's bars go out in so many beats before that
 #define CONTROL_INTENSITY   0            // Function::Intensity
 #define CONTROL_FINGER_MS   3000         // "still held" (CONTROL_HAND_MS) ...
 #define CONTROL_PHONE2_MS   1000         // ... and a phone's (CONTROL_PHONE_MS)
@@ -172,8 +174,10 @@ void TrackControl::letGoHand()
         }
     }
     fingers().clear();
+    pullLetGo();                             // TRACK_APP_NEXT_R714
     if (m_touch.on && m_touch.down && m_touch.knob == false && m_touch.hand == m_hand)
         touchGone(3);
+    letGo3();                                    // TRACK_APP_HANDS_R714
     // BLACKOUT too, where this hand held it down. One that stands by a tap stays
     e->m_r712BoDown.remove(m_hand);
     if (e->r712BoHeld() && e->m_r712BoHands.contains(m_hand))
@@ -357,7 +361,10 @@ void TrackControl::stand(int what, bool on, bool held)
     s.off = -1.0;
     s.fell = s.now = false;
     if (what != FingerFlip)
+    {
+        touched3();                              // TRACK_APP_HANDS_R714: what he touched last has the heads
         m_land.on = false;
+    }
     frame();
     log(standName(what));
     tell(false);
@@ -614,6 +621,7 @@ void TrackControl::spotGo(int n, bool on)
         if (s.n != n || ready() == false)
             continue;
         wake();
+        touched3();                              // TRACK_APP_HANDS_R714
         m_spot.on = true;
         m_spot.n = n;
         m_spot.x = s.x;
@@ -786,6 +794,7 @@ void TrackControl::lift(qreal height, bool down)
     if (fresh == false || ready() == false)
         return;                                  // it fell by itself, on the drop: not again before he lifts his finger
     wake();
+    touched3();                                  // TRACK_APP_HANDS_R714
     m_lift.on = m_lift.down = true;
     m_lift.p = height;
     m_lift.q = 0.0;
@@ -1204,13 +1213,13 @@ bool TrackControl::plays2() const
     return m_ink.isEmpty() == false && (m_onlyInk == false || m_inkTwo == false);
 }
 
-bool TrackControl::runs2() const { return m_crowd.on || m_roof.on || m_lift.on || m_spot.on || m_line.on || m_flip.on; }
+bool TrackControl::runs2() const { return m_crowd.on || m_roof.on || m_lift.on || m_spot.on || m_line.on || m_flip.on || runs3(); }
 
 QString TrackControl::running() const
 {
     return m_loopL > 0 ? QStringLiteral("AGAIN") : m_ball.on ? QStringLiteral("BALL") : m_crowd.on ? QStringLiteral("CROWD")
          : m_roof.on ? QStringLiteral("ROOF") : m_spot.on ? QStringLiteral("SPOT") : m_line.on ? QStringLiteral("DRAW")
-         : m_lift.on ? QStringLiteral("LIFT") : m_flip.on ? QStringLiteral("FLIP") : QString();
+         : m_lift.on ? QStringLiteral("LIFT") : m_flip.on ? QStringLiteral("FLIP") : running3();
 }
 
 /* ---- r23/GIVEBACK.md (Tobias 12-25: "man skal kunne trykke på en knap igen for at give looket tilbage til rummets look") ---- */
@@ -1235,6 +1244,7 @@ QVariantList TrackControl::going() const
     add(QStringLiteral("DRAW"), m_line.on, m_line.off >= 0.0);
     add(QStringLiteral("LIFT"), m_lift.on, m_lift.down == false);
     add(QStringLiteral("FLIP"), m_flip.on, m_flip.off >= 0.0);
+    going3(&out);                                // TRACK_APP_HANDS_R714
     return out;
 }
 
@@ -1246,8 +1256,8 @@ void TrackControl::end(const QString &what)
     {
         const QVariantMap m = v.toMap();
         const QString name = m.value(QStringLiteral("what")).toString();
-        if (what != QLatin1String("ALL") && what != name)
-            continue;
+        if ((what != QLatin1String("ALL") && what != name) || end3(name))
+            continue;                            // (end3(): it was one of page 3's, TRACK_APP_HANDS_R714)
         const bool atOnce = m.value(QStringLiteral("state")).toInt() == 2;
         const int stands = name == QLatin1String("CROWD") ? int(FingerCrowd) : name == QLatin1String("ROOF") ? int(FingerRoof)
                          : name == QLatin1String("FLIP") ? int(FingerFlip) : -1;
@@ -1484,7 +1494,9 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
     {
         // the engine's own roof (r493RoofBeat): whole bars, steady; one bar at a time changes colour, a slow wave out from the
         // DJ and back
-        const qreal b = qreal(now - m_roof.ms) / beatMs, v = qBound(0.0, 0.70 + 0.30 * e->m_faderNow, 1.0);
+        // (TRACK_APP_HANDS_R714: given back it takes a breath before the 1, and the mirrors go home to the engine in it: mirrors2())
+        const qreal breath = qBound(0.0, (barsLeft(at) - CONTROL_BARS_HOMES) / CONTROL_BARS_BREATH - 0.1, 1.0);
+        const qreal b = qreal(now - m_roof.ms) / beatMs, v = breath * qBound(0.0, 0.70 + 0.30 * e->m_faderNow, 1.0);
         const int period = e->m_faderNow >= 0.85 ? 16 : e->m_faderNow >= 0.70 ? 24 : 32, n = countOf(Bars);
         const qreal run = b - CONTROL_ROOF_FIRST;
         const int wave = run < 0.0 ? -1 : int(run / period);
@@ -1949,11 +1961,34 @@ bool TrackControl::barsBack() const
     return std::any_of(m_barsBack.constBegin(), m_barsBack.constEnd(), [now](qint64 till) { return now < till; });
 }
 
+qreal TrackControl::barsLeft(qreal at) const
+{
+    // TRACK_APP_HANDS_R714: beats to the 1 that gives the bars back to the engine: the last of ROOF and LIFT has been let go of, and
+    // nothing of page 3 holds them. No such 1: far off
+    const qreal none = 1000.0;
+    if (bars3() || (m_roof.on && m_roof.off < 0.0) || (m_lift.on && m_lift.down) || (m_roof.on == false && m_lift.on == false))
+        return none;
+    qreal end = m_lift.on ? qreal(m_lift.end) : 0.0;
+    if (m_roof.on)
+    {
+        qreal one = m_beats + 4 - m_inBar;       // (beat2(): the next 1 that is 0.2 beats after his finger)
+        if (one - m_roof.off < 0.2)
+            one += 4.0;
+        end = qMax(end, one);
+    }
+    return end - at;
+}
+
 void TrackControl::mirrors2(qint64 now, qreal dt)
 {
     // ROOF and LIFT hold the bars at home and lift them from there, never under it. Where they come from too low mirrors()
     // knows it, and safe() keeps CONTROL's light off them until the motors have had the time
-    const bool want = m_roof.on || m_lift.on;
+    // TRACK_APP_HANDS_R714: LASER and HARP hold them too (bars3()). And the engine has them back in the last bit before the 1 that
+    // ends ROOF or LIFT, in the dark: on the 1 its own aim would have pulled them over with the whole room lit
+    const bool runs = m_roof.on || m_lift.on;
+    const bool homes = runs && barsLeft(played(now)) <= CONTROL_BARS_HOMES
+                    && (m_barsMine.isEmpty() || std::none_of(m_lamps.constBegin(), m_lamps.constEnd(), [](const Lamp &p) { return p.kind == Bars && p.levelOn; }));
+    const bool want = (runs && homes == false) || bars3();
     if (want)
         for (const Mirror &m : std::as_const(m_mirrors2))
             if (m_barsMine.contains(m.group) == false)
@@ -1996,7 +2031,7 @@ void TrackControl::mirrors2(qint64 now, qreal dt)
             scene->flash(e->m_doc->masterTimer(), true, true);
             m.on = true;
         }
-        const qreal goal = qMax(0.0, m.home - 256.0 * CONTROL_LIFT_BARS * up), was = m.now;
+        const qreal goal = qMax(0.0, m.home - 256.0 * qMax(CONTROL_LIFT_BARS * up, rise3(m.dmx))), was = m.now;
         m.now += qBound(-256.0 * CONTROL_BARS_SPEED * dt, goal - m.now, 256.0 * CONTROL_BARS_SPEED * dt);
         Scene *scene = qobject_cast<Scene *>(e->m_doc->function(m.scene));
         if (scene != nullptr && m.now != was)

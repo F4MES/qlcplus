@@ -51,8 +51,11 @@
 #include <QSet>
 
 #include "scenevalue.h"
+#include "tracknext.h"                   // TRACK_APP_NEXT_R714
 
 struct TrackLine;                        // trackline.h
+struct TrackHandLight;                   // trackhands.h
+class TrackHand;
 class TrackEngine;
 class Scene;
 
@@ -77,6 +80,7 @@ public:
     void wind(bool down, bool button = false);
     void ball();
     void setShown(bool on);
+    void setPhone(bool on);                          // TRACK_APP_CONTROL_PHONE3_R714
     void giveBack();                                     // ALL AUTO
 
     /* ---- WAIT FOR: what he picks now falls when the next section begins ---- */
@@ -167,6 +171,28 @@ public:
     bool inked() const { return m_inkTwo; }              // two poured colours stand: which lamp has which is CONTROL's
     bool tiling() const { return m_tiling; }             // ... and it taps their tiles itself: nothing to learn from
 
+    /* ---- page 3, HANDS, and TWO FINGERS (TRACK_APP_HANDS_R714, all of it in trackcontrol3.cpp) ---- */
+    QStringList handKeys(bool tonight) const;
+    QString handKey() const;                             // the chosen one
+    void handChoose(const QString &key);
+    void handTap(const QString &key);
+    void handFinger(const QString &key, int finger, int phase, qreal x, qreal y);
+    void handPath(const QString &key, int finger, const QVariantList &points);
+    void handTwo(int phase, qreal x1, qreal y1, qreal x2, qreal y2);
+    bool handKnob(const QString &what, qreal v);
+    QVariantMap handMarks() const;
+    QVariantList handStrings() const;
+    QVariantList handRing() const;
+    QList<QStringList> midiTargets3() const;
+
+    /* ---- page 3, NEXT: the strip beside the room (TRACK_APP_NEXT_R714: all of it in trackcontrol4.cpp; tracknext.h) ---- */
+    void pullStrip(int phase, qreal y);                  // 0 down, 1 move, 2 up, 3 taken away; y along the room
+    void pullFader(qreal v);                             // a controller's: a cross-fader
+    QVariantMap pullLook() const;                        // the look on the strip (empty: nothing to pull)
+    QVariantMap pullAt() const;                          // ... and where the line is
+    void pullTakes(bool one);                            // tick(), before it reads NEXT: is one through on this beat?
+    void pullCast();                                     // ... and when the beat's lamps are written down
+
     /* ---- the engine's side: few and small places ---- */
     void top(const QString &state, int beat, int secStart, const QString &nextState, int beatsToNext);   // tick(), before it draws
     void drawn(int beatInBar);                           // tick(), the beat drawn: what lands on a beat lands here
@@ -207,6 +233,7 @@ private:
         int eyes = 0xFF;                 // a bar's eyes, bit 0 nearest the back wall
         QString tint;                    // R713: poured on: the engine's picture on it wears this colour
         bool mild = false;               // ... his line, a poured crest: the room plays on round it
+        bool kept = false;               // R714: a bar whose beams he plays: his, also where none is lit
     };
     enum Finger { FingerDark = Kinds, FingerWind };
     struct Hit { int kind; int place; qreal at; bool longOne; QString colour; };
@@ -394,6 +421,54 @@ private:
     bool barsSafe(const QString &group, qint64 now, bool *safe) const;
     bool midi2(const QString &what, bool down);
 
+    /* page 3 (trackcontrol3.cpp) */
+    struct Hands;                        // the plays, the room as they see it, and their scenes
+    Hands *hands();                      // (made when it is first asked for)
+    bool handBegins(TrackHand *play);
+    void handMoves(const QString &key, int id, int phase, qreal x, qreal y);
+    void clock3(qint64 now);
+    void said3();
+    void letGo3();
+    void touched3();                     // another light has the heads now
+    bool hand3(const QString &what, bool down);
+    void going3(QVariantList *out) const;
+    bool end3(const QString &name);
+    QString running3() const;
+    bool runs3() const;
+    bool plays3() const;
+    void giveBack3();
+    void stop3();
+    void rig3();
+    void prepare3();
+    QString told3() const;
+    void top3(bool turned);
+    void beat3();
+    void frame3(qint64 now);
+    bool isDrop3() const;
+    void compose3();
+    void paint3(Lamp &p, const TrackHandLight &light);
+    bool mixOf(const Lamp &lamp, const QString &colour, qreal *rgb) const;
+    int barCode(const Lamp &lamp, const QString &colour);
+    quint32 mixMade(const Lamp &lamp);
+    quint32 mixScene(const Lamp &lamp, const QString &colour);
+    bool sees3(const Lamp &lamp, const TrackHandLight &light) const;
+    void aims3(QSet<int> *chosen);
+    qreal barsLeft(qreal at) const;      // beats to the 1 that gives the bars back from ROOF and LIFT
+    bool bars3() const;                  // CONTROL holds the bars' mirrors for them ...
+    qreal rise3(int dmx) const;          // ... so many units over home
+
+    /* NEXT (trackcontrol4.cpp) */
+    bool pullOpen() const;
+    qreal pullGrid() const;
+    void pullPlan();
+    void pullLetGo();
+    void pullOff();
+    void pullTop(bool turned);
+    void pullBeat();
+    void pullFrame(qint64 now);
+    void pullUnder(qreal at);
+    QString pullTold() const;
+
     /* the frame */
     void frame();
     void compose(qint64 now);
@@ -488,9 +563,20 @@ private:
     bool m_inBeat = false, m_landing = false;
 
     bool m_shown = false;
+    bool m_phone = false;                            // TRACK_APP_CONTROL_PHONE3_R714: a phone or an iPad has CONTROL up
+    QString m_phoneKey;                              // ... and for these lamps all is made
     qint64 m_movedMs = 0;
     QString m_told;
     qreal m_padLogged[Kinds + 4] = { -100.0, -100.0, -100.0, -100.0, -100.0, -100.0, -100.0, -100.0, -100.0 };
+
+    /* TRACK_APP_NEXT_R714 */
+    TrackNextPull m_pull;
+    int m_pullHand = 0, m_pullSection = -1, m_pullPlaces = 0;
+    qint64 m_pullMs = 0;                 // the finger last said it is there
+    bool m_pullHas = false, m_pullTook = false, m_pullCheck = false;     // there is a look on the strip; it is this beat's; is it as shown?
+    QString m_pullTitle, m_pullKey;      // the track, and whose colours and lamps it was chosen under
+    QList<QStringList> m_pullSeen;       // this section's looks he has had: colour, lamps ...
+    QHash<int, QPair<bool, qreal> > m_pullPassed;        // a lamp (1000 + 8 x lamp + eye: a beam) -> its side of the line, and since when
 
     /* TRACK_APP_CONTROL2_R713 */
     int m_hand = HandPage, m_late = 0;
@@ -527,6 +613,8 @@ private:
     QHash<QString, qint64> m_barsBack;   // ... and those that go down to his own aim in the dark, until then
     mutable quint32 m_down = 0xFFFFFFFFu;
     mutable bool m_downRead = false;
+
+    QSharedPointer<Hands> m_hands;       // TRACK_APP_HANDS_R714: nothing of page 3 exists before CONTROL is opened
 };
 
 #endif
