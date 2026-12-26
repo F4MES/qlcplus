@@ -387,6 +387,7 @@ void TrackControl::handMoves(const QString &key, int id, int phase, qreal x, qre
     else if (h->heard.contains(id) == false)
         return;                                  // a move nobody began, or a finger that has been let go of for him
     clock3(now);
+    h->set.stage.ago = lateBeats();              // TRACK_APP_PUSH_R716: a push is as quick as his finger was, however the phone's lines came
     if (phase >= 2)
         h->heard.remove(id);
     else
@@ -394,6 +395,7 @@ void TrackControl::handMoves(const QString &key, int id, int phase, qreal x, qre
     if (phase == 2 && h->set.from(id, x * TRACK_HAND_WIDE, y) < 0.25)
         h->set.finger(std::string(), id, TrackHandSet::Move, x * TRACK_HAND_WIDE, y);            // (where he let go: the last move may have been a while ago)
     h->set.finger(key.toStdString(), id, phase, x * TRACK_HAND_WIDE, y);
+    h->set.stage.ago = 0.0;
     said3();
     frame();
     if (phase != 1)
@@ -413,8 +415,10 @@ void TrackControl::handPath(const QString &key, int finger, const QVariantList &
     const qint64 now = e->m_clock.elapsed();
     clock3(now);
     m_hands->heard.insert(id, now);
+    m_hands->set.stage.ago = lateBeats();
     for (int i = qMax(0, count - 200); i < count; i++)
         m_hands->set.finger(key.toStdString(), id, TrackHandSet::Move, points.at(2 * i).toDouble() * TRACK_HAND_WIDE, points.at(2 * i + 1).toDouble());
+    m_hands->set.stage.ago = 0.0;
     said3();
     frame();
 }

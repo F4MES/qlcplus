@@ -129,8 +129,10 @@ public:
                 return;
             g->f.was = g->f.p;
             g->f.p = p;
-            g->f.way.push_back(here(p));
-            while (g->f.way.size() > 2 && stage.b - g->f.way.front().b > 0.25)
+            TrackHandFinger::At at = here(p);
+            at.b = std::max(at.b, g->f.way.back().b);
+            g->f.way.push_back(at);
+            while (g->f.way.size() > 2 && at.b - g->f.way.front().b > 0.25)
                 g->f.way.erase(g->f.way.begin());
             if (of != nullptr)
             {
@@ -144,7 +146,7 @@ public:
         drop(id);
         f.gone = phase == Cancel;
         const TrackHandFinger::At &a = f.way.front(), &z = f.way.back();
-        if (f.gone == false && f.way.size() > 1 && stage.b - z.b <= 0.28)
+        if (f.gone == false && f.way.size() > 1 && stage.b - stage.ago - z.b <= 0.28)
         {
             const double d = std::max(0.03, z.b - a.b);
             f.speed.u = (z.u - a.u) / d;
@@ -298,7 +300,7 @@ private:
     TrackHandFinger::At here(const TrackHandVec &p) const
     {
         TrackHandFinger::At a;
-        a.b = stage.b;
+        a.b = stage.b - stage.ago;               // (TRACK_APP_PUSH_R716)
         a.now = stage.now;
         a.u = p.u;
         a.v = p.v;

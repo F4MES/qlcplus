@@ -30,6 +30,7 @@ namespace
 {
 constexpr int HandLate = 150;            // a finger older than this begins nothing, and its places are not drawn one after the other any more
 constexpr int WishLate = 1000;           // ... HARP's strings and FIRE's rubbing are heard this long; a key, a word
+constexpr int LiftWay = 250;             // TRACK_APP_PUSH_R716: so much of his way before the lift comes with the lift
 constexpr int Fresher = 50;              // so long a late place waits for a fresher one
 constexpr int MostPoints = 200;          // of one finger in one line (controlFingerPath)
 const int PhoneHand = 2;                 // TrackEngine::controlBy: whose hand
@@ -130,7 +131,7 @@ void TrackPhone::looks(const QString &what)
 /** What the engine is told about a hold of page 3, in one place. phase: 0 down, 1 still there or moved, 2 up, 3 cancelled */
 void TrackPhone::sayHand(const QString &key, const Hold &hold, int phase, int late)
 {
-    m_engine->controlBy(PhoneHand, qBound(0, late, HandLate));
+    m_engine->controlBy(PhoneHand, qBound(0, late, WishLate));
     if (hold.finger >= 0)
         m_engine->controlFinger(hold.play, hold.finger, phase, hold.x, hold.y);
     else if (key == QLatin1String("two"))
@@ -156,13 +157,16 @@ void TrackPhone::moveHand(const QString &key, Hold &hold, const QVariantList &po
         {
             hold.x = points.at(points.count() - 2).toDouble();   // (a finger out of a hole in the net begins with the first fresh place, or behindHand())
             hold.y = points.last().toDouble();
+            hold.placed = now - late;
             return;
         }
         hold.x = points.at(0).toDouble();
         hold.y = points.at(1).toDouble();
         hold.began = true;
+        hold.told = now - late;
         sayHand(key, hold, 0, late);
     }
+    hold.placed = now - late;
     hold.x = points.at(points.count() - 2).toDouble();
     hold.y = points.last().toDouble();
     if (late > (harp ? WishLate : HandLate))
@@ -172,6 +176,7 @@ void TrackPhone::moveHand(const QString &key, Hold &hold, const QVariantList &po
     }
     hold.behind = 0;
     hold.said = now;
+    hold.told = hold.placed;
     if (whole == false)
     {
         sayHand(key, hold, 1, late);
@@ -194,7 +199,8 @@ bool TrackPhone::againHand(const QString &key, const Hold &hold)
 {
     if (hold.finger < 0 && key != QLatin1String("two") && key != QLatin1String("next"))
         return false;
-    sayHand(key, hold, 1, 0);
+    // (its newest place may be one that came too late: it is as old as it is)
+    sayHand(key, hold, 1, hold.behind > 0 && hold.placed > 0 ? int(qBound(qint64(0), m_clock.elapsed() - hold.placed, qint64(WishLate))) : 0);
     return true;
 }
 
@@ -210,12 +216,52 @@ void TrackPhone::behindHand(const QString &key, Hold &hold, qint64 now)
         hold.behind = 0;
         hold.began = true;
         hold.said = now;
+        hold.told = hold.placed;
         sayHand(key, hold, 0, 0);
         return;
     }
     hold.behind = 0;
     hold.said = now;
-    sayHand(key, hold, 1, HandLate);
+    hold.told = hold.placed;
+    sayHand(key, hold, 1, hold.placed > 0 ? int(qMin(now - hold.placed, qint64(WishLate))) : HandLate);
+}
+
+/** TRACK_APP_PUSH_R716: he lets go, and the line has the last of his way with it: "hand|2|<slot>|x,y;x,y|<press>|<ms before the lift>,...|ROULETTE". What the engine has not heard
+ *  of it is told now, each place with its own time: a push is as quick as his finger was, also when the page or the app stood still in the middle
+ *  of it. ROULETTE is all in the letting go: a push nobody heard the beginning of counts whole, up to a second late */
+void TrackPhone::liftHand(Phone &phone, const QString &key, const QStringList &a, int late)
+{
+    const auto it = phone.holds.constFind(key);
+    const bool there = it != phone.holds.constEnd(), push = a.value(5) == QLatin1String("ROULETTE") && late <= WishLate;
+    if (there ? it.value().press != a.value(3).toUInt() : push == false)
+        return;                                                  // (another finger has that number by now, or it was let go of for him)
+    Hold h;
+    if (there)
+        h = phone.holds.take(key);
+    else
+    {
+        h.began = false;
+        h.finger = freeFinger();
+        h.play = a.value(5);
+    }
+    if (h.began == false && push == false && late > HandLate)
+        return;
+    const QVariantList places = placesOf(a.value(2));
+    const QStringList ages = a.value(4).split(QLatin1Char(','));
+    const qint64 up = m_clock.elapsed() - late;
+    const int old = qMin(late, WishLate - LiftWay);              // (the engine hears of a second at most, and how long before the lift is what counts)
+    for (int i = 0; 2 * i + 1 < places.count(); i++)
+    {
+        const int age = qBound(0, ages.value(i).toInt(), LiftWay);
+        if (h.began && old == late && up - age <= h.told)
+            continue;                                            // it knows
+        h.x = places.at(2 * i).toDouble();
+        h.y = places.at(2 * i + 1).toDouble();
+        sayHand(key, h, h.began ? 1 : 0, old + age);
+        h.began = true;
+    }
+    if (h.began)
+        sayHand(key, h, 2, old);
 }
 
 /*********************************************************************
@@ -246,7 +292,7 @@ bool TrackPhone::carryHands(Phone &phone, quint32 number, int late, const QStrin
     }
     if (what == QLatin1String("hand"))
     {
-        // "hand|0|<slot>|SWING|x,y", "hand|1|<slot>:<press>:x,y;x,y/<slot>:...", "hand|2|<slot>|x,y;x,y|<press>", "hand|3|<slot>|<press>"
+        // "hand|0|<slot>|SWING|x,y", "hand|1|<slot>:<press>:x,y;x,y/<slot>:...", "hand|2|<slot>|x,y;x,y|<press>" (... "|<ages>|<play>": liftHand()), "hand|3|<slot>|<press>"
         if (phase == 1)
         {
             const QStringList fingers = a.value(1).split(QLatin1Char('/'), Qt::SkipEmptyParts);
@@ -270,12 +316,18 @@ bool TrackPhone::carryHands(Phone &phone, quint32 number, int late, const QStrin
             Hold &h = holdHand(phone, key, number, late <= HandLate);
             h.finger = finger;
             h.play = a.value(2);
+            h.placed = h.told = m_clock.elapsed() - late;
             h.x = p.at(0).toDouble();
             h.y = p.at(1).toDouble();
             if (h.began)
                 sayHand(key, h, 0, late);
             else
                 h.behind = h.heard;
+            return true;
+        }
+        if (phase == 2 && a.count() > 5)                         // TRACK_APP_PUSH_R716
+        {
+            liftHand(phone, key, a, late);
             return true;
         }
         if (mine(key, a.value(phase == 2 ? 3 : 2)) == false)
@@ -322,7 +374,10 @@ bool TrackPhone::carryHands(Phone &phone, quint32 number, int late, const QStrin
     if (what == QLatin1String("next"))                           // "next|0|y", "next|1|y|<press>", "next|2|y|<press>", "next|3|<press>"
     {
         if (phase == 0)
+        {
+            onlyMine(phone, what);                               // TRACK_APP_TWOPHONES_R716
             holdHand(phone, what, number, late <= HandLate);
+        }
         else if (mine(what, a.value(phase == 3 ? 1 : 2)) == false)
             return true;
         Hold &h = phone.holds[what];

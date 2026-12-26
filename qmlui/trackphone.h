@@ -65,6 +65,7 @@ private:
         qreal x2 = 0.0, y2 = 0.0;        // TWO FINGERS: the second one's place
         qint64 behind = 0;               // its newest place came too late to be played: since then it waits for a fresher one
         int finger = -1;                 // the engine's number for it
+        qint64 placed = 0, told = 0;     // TRACK_APP_PUSH_R716: when it was at its newest place, and at the newest one the engine knows
         QString play;                    // the key it went down under
     };
     struct Phone
@@ -82,6 +83,7 @@ private:
     void letGo(const QString &key, const Hold &hold);
     void again(const QString &key, const Hold &hold);
     bool heldByOthers(const Phone *phone, const QString &key) const;
+    void onlyMine(const Phone &phone, const QString &key);
     bool isPad(const QString &key) const;
     bool isPlace(const QString &key) const;
     void happened(QChar kind, const QString &rest);
@@ -94,6 +96,7 @@ private:
     void moveHand(const QString &key, Hold &hold, const QVariantList &points, int late);
     void pairOrPull(Phone &phone, const QString &key, int phase, int late);
     void behindHand(const QString &key, Hold &hold, qint64 now);
+    void liftHand(Phone &phone, const QString &key, const QStringList &a, int late);         // TRACK_APP_PUSH_R716
     bool letGoHand(const QString &key, const Hold &hold);
     bool againHand(const QString &key, const Hold &hold);
     int freeFinger() const;

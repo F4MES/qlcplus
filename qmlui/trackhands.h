@@ -137,6 +137,7 @@ struct TrackHandStage
 {
     /* the clock */
     double b = 0.0;                      // now
+    double ago = 0.0;                    // TRACK_APP_PUSH_R716: ... and so many beats before it his finger did what is told now (a phone's way to us; the desk: nought)
     double db = 0.0;                     // since the last tick (0 .. 0.5)
     double beat = 0.5;                   // a beat in seconds
     double dt = 0.01;                    // seconds since the last frame

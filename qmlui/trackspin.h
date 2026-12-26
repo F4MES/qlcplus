@@ -178,23 +178,24 @@ public:
         m_finger = a;
         angle += d;
         m_moved += std::fabs(d);
+        b = std::fmax(b, m_trail.back().b);                  // (TRACK_APP_PUSH_R716: b is when his finger was there; a phone's lines come later)
         m_trail.push_back(At{ b, angle });
         while (m_trail.size() > 2 && b - m_trail.front().b > 0.3)
             m_trail.erase(m_trail.begin());
     }
 
     /** He lets go. `end`: the beat the section ends on (1e9: nobody knows). `wheel`: a controller's, which only falls silent:
-     *  the speed is the one it had last */
-    void up(double b, bool gone, double end, bool wheel = false)
+     *  the speed is the one it had last. `ago`: so many beats before b he did it */
+    void up(double b, bool gone, double end, bool wheel = false, double ago = 0.0)
     {
         if (state != Hand)
             return;
         const At &a = m_trail.front(), &z = m_trail.back();
-        double om = gone || (wheel == false && b - z.b > 0.28) ? 0.0 : (z.a - a.a) / std::fmax(0.04, z.b - a.b) / SPIN_TURN;                 // turns a beat
+        double om = gone || (wheel == false && b - ago - z.b > 0.28) ? 0.0 : (z.a - a.a) / std::fmax(0.04, z.b - a.b) / SPIN_TURN;                 // turns a beat
         om = trackFigBound(-SPIN_MOST, om, SPIN_MOST);
         if (std::fabs(om) < SPIN_STILL)
         {
-            if (way != 0 && (m_moved > 0.12 || b - m_down > 0.6))
+            if (way != 0 && (m_moved > 0.12 || b - ago - m_down > 0.6))
                 return lock(b, 0.0);                         // held or scratched, and let go of: it takes up the beat again
             state = Still;                                   // a short tap: it stops
             over = std::ceil((b + 0.2) / 4.0) * 4.0;

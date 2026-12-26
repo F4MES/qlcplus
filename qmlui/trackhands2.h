@@ -364,13 +364,13 @@ public:
         begin(s);
         m_finger = f.id;
         m_wheel = false;
-        m_record.down(f.p.u - TRACK_HAND_WIDE / 2.0, f.p.v - 0.5, s.b);
+        m_record.down(f.p.u - TRACK_HAND_WIDE / 2.0, f.p.v - 0.5, s.b - s.ago);
     }
 
     void move(TrackHandFinger &f, TrackHandStage &s) override
     {
         if (f.id == m_finger)
-            m_record.move(f.p.u - TRACK_HAND_WIDE / 2.0, f.p.v - 0.5, s.b);
+            m_record.move(f.p.u - TRACK_HAND_WIDE / 2.0, f.p.v - 0.5, s.b - s.ago);
     }
 
     void up(TrackHandFinger &f, TrackHandStage &s) override
@@ -518,7 +518,7 @@ private:
 
     void letGo(TrackHandStage &s, bool gone)
     {
-        m_record.up(s.b, gone, s.end, m_wheel);
+        m_record.up(s.b, gone, s.end, m_wheel, s.ago);
         m_finger = -1;
         m_wheel = false;
         s.logs.push_back(m_record.state == TrackRecord::Back ? "spin-back" : m_record.state == TrackRecord::Still ? "spin-still"

@@ -167,6 +167,14 @@ bool TrackPhone::heldByOthers(const Phone *phone, const QString &key) const
     return false;
 }
 
+/** TRACK_APP_TWOPHONES_R716: one hand at a time has it, the one that came last. The other phone's finger is only not listened to any more: this one takes over from where it was */
+void TrackPhone::onlyMine(const Phone &phone, const QString &key)
+{
+    for (Phone &other : m_phones)
+        if (&other != &phone)
+            other.holds.remove(key);
+}
+
 /** the finger is gone - lifted, or nobody has named it. (The hold itself is out of its phone's list already.) */
 void TrackPhone::letGo(const QString &key, const Hold &hold)
 {
@@ -365,7 +373,10 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
         if (phase == 0 ? late > StandLate : mine(what, 2) == false)
             return;
         if (phase == 0)
+        {
+            onlyMine(phone, what);                               // TRACK_APP_TWOPHONES_R716
             hold(what, true, p);
+        }
         Hold &h = phone.holds[what];
         h.x = p;
         h.heard = h.said = now;
