@@ -24,6 +24,7 @@ Rectangle
         "BOUNCE": qsTr("Pull a ball back and let go: it hits a wall on every beat, softly pulled on every other. Catch it, or tap it and it bursts."),
         "SWING": qsTr("Pull the beams to one side and let go: they swing in time, the ends on the 1 and the 3."),
         "SPIN": qsTr("Turn the room like a record. A flick and it runs in time; a flick back spins it back and lands on the 1."),
+        "PILLAR": qsTr("The heads beat on the pillar with the kick. Pull out from it: the light runs out in rings. Let go: it bursts through the room on the 1."),
         "HARP": qsTr("Draw a finger across the laser beams. Let go: all you touched ring together on the 1."),
         "LASER": qsTr("The laser bars' beams are where your finger is. Go to the side and they tip up.") })
     readonly property var lines:
@@ -33,6 +34,10 @@ Rectangle
         for (var i = 0; i < keys.length; i++) if (words[keys[i]] !== undefined) l.push({ h: keys[i], t: words[keys[i]] })
         if (host.has && host.engine.controlNextLook !== undefined)
             l.push({ h: qsTr("NEXT LOOK"), t: qsTr("Pull the strip: the next look comes in over the room. Past the middle, or with a push, it is there on the 1.") })
+        // TRACK_APP_ONTOP_R717, TRACK_APP_MIDNIGHT_R717
+        if (host.has && host.engine.controlOnTop !== undefined) l.push({ h: qsTr("ON TOP"), t: qsTr("The room plays on under what you play.") })
+        if (host.has && host.engine.controlCount !== undefined)
+            l.push({ h: qsTr("MIDNIGHT"), t: qsTr("Tap on ten: ten lights, one goes out every second, and the room goes off in gold. Hold it: the last four beats before the drop.") })
         return l
     }
     radius: Math.round(14 * host.ks)

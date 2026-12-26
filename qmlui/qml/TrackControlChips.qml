@@ -56,12 +56,13 @@ Item
     readonly property real edge: Math.max(5, Math.round(7 * host.ks))
     readonly property real chipW: Math.ceil(widest.advanceWidth) + Math.round(20 * host.ks) + Math.round(6 * host.ks) + Math.max(11, Math.round(14 * host.ks)) + 4
     // (the words of page 3 are longer; the others share one width)
-    readonly property var long_: ({ "TWO FINGERS": m1.advanceWidth, "ROULETTE": m2.advanceWidth, "BOUNCE": m3.advanceWidth })
+    readonly property var long_: ({ "TWO FINGERS": m1.advanceWidth, "ROULETTE": m2.advanceWidth, "BOUNCE": m3.advanceWidth, "MIDNIGHT": m4.advanceWidth })     // MIDNIGHT: TRACK_APP_MIDNIGHT_R717
     function wide(word) { var w = long_[word]; return w === undefined ? chipW : Math.max(chipW, Math.ceil(chipW - widest.advanceWidth + w)) }
     component Long: TextMetrics { font.family: sample.font.family; font.weight: sample.font.weight; font.pixelSize: sample.font.pixelSize; font.letterSpacing: sample.font.letterSpacing }
     Long { id: m1; text: "TWO FINGERS" }
     Long { id: m2; text: "ROULETTE" }
     Long { id: m3; text: "BOUNCE" }
+    Long { id: m4; text: "MIDNIGHT" }
     // where the index'th stands: one row along the back wall from the left, then the next
     function spot(index)
     {

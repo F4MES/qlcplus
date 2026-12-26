@@ -70,6 +70,7 @@ Canvas
             c.beginPath(); c.moveTo(12, 2.5); c.bezierCurveTo(15.6, 7.1, 18.8, 10.5, 18.8, 14.5); c.arc(12, 14.5, 6.8, 0, Math.PI)
             c.bezierCurveTo(5.2, 10.5, 8.4, 7.1, 12, 2.5); c.closePath(); c.fillStyle = ink; c.fill()
         }
+        else if (kind === "midnight") { round(12, 12, 9.5); c.lineWidth = 1.35 * pen; draw("M12 12.5V6") }          // TRACK_APP_MIDNIGHT_R717: both hands at twelve
         else if (kind === "cross") draw("M5 5L19 19M19 5L5 19")
         // TRACK_APP_HANDS_R714: page 3's keys
         else if (kind.length > 4 && kind.substring(0, 4) === "hand")
@@ -83,6 +84,7 @@ Canvas
                 for (i = 1; i < 12; i++) full(12 + 9 * Math.sin(i * Math.PI / 6), 12 - 9 * Math.cos(i * Math.PI / 6), 1.7)
                 full(12, 3, 3.4); draw("M12 9v4.5M9.8 11.6L12 13.8l2.2 -2.2")
             }
+            else if (k === "PILLAR") { draw("M8 3h8M8 21h8M9.7 3v18M14.3 3v18"); c.globalAlpha = 0.7; draw("M6 8.2a6 6 0 0 0 0 7.6M18 8.2a6 6 0 0 1 0 7.6"); c.globalAlpha = 0.45; draw("M3.1 5.7a10 10 0 0 0 0 12.6M20.9 5.7a10 10 0 0 1 0 12.6") }     // TRACK_APP_PILLAR_R717
             else if (k === "HARP") { draw("M3 6h18M3 10h18M3 14h18M3 18h18"); c.lineWidth = 2.6; draw("M12 3c2 3 -2 5 0 9s-1 6 0 9") }
             else if (k === "FIRE") draw("M12 21.5c-4 0 -6.6 -2.7 -6.6 -6.3 0 -3.9 3.2 -5.6 3.6 -9.7C11.8 7 13 9.2 13 11.3c1 -.7 1.5 -1.7 1.6 -3 2.5 1.9 4 4.3 4 7 0 3.6 -2.6 6.2 -6.6 6.2z")
             else if (k === "LASER") { draw("M3.5 4v16M3.5 6h16M3.5 10.7h11.5M3.5 15.3h7.5M3.5 20h3.5"); full(20, 6, 2.2); full(15.5, 10.7, 2.2); full(11.5, 15.3, 2.2); full(7.5, 20, 2.2) }

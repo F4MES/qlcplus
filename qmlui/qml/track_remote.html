@@ -305,7 +305,10 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 /* lit under the finger = it was sent; a pad gets a white edge */
 #p-control .dn{filter:brightness(1.3)}#p-control .pd.dn{filter:none}#p-control .pd.dn::after{content:"";position:absolute;inset:0;border:4px solid #fff;border-radius:var(--r)}#p-control .st.on.dn,#p-control .t.dk.dn{filter:none}#p-control .t.bo.dn:not(.on){background:#3D3D47;filter:none}#p-control .turn.dn{filter:brightness(1.4)}
 /* no music, or the show is off: nothing here can be played but BLACKOUT, the page and the room's turn */
-#p-control.idle .phb>*:not(.bo):not(.pgk):not(.phw){opacity:.38}
+#p-control.idle .phb>*:not(.bo):not(.pgk):not(.phw):not(.mid):not(.tp){opacity:.38}
+/* TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717: MIDNIGHT (its number fills the key) and the switch ON TOP; both also without music */
+#p-control .t.tp{background:#3D3D47;color:#fff;font-weight:800;line-height:1.1}#p-control .t.tp.on,#p-control .t.mid.on{background:var(--gold);color:#1A1205}
+#p-control .t.mid{background:#3D3D47;color:#fff;font-weight:800;letter-spacing:.01em}#p-control .t.mid.num>span:not(.cnt){display:none}#p-control .mid .cnt{display:none;line-height:1;letter-spacing:-.03em}#p-control .t.mid.num .cnt{display:block}#p-control .t.mid.arm>span:not(.cnt){font-size:12px;letter-spacing:0}
 /* the phone hears nothing from the light PC: over the controls, so that he does not play on a dead phone */
 #p-control .cgone{position:absolute;left:0;right:0;top:0;bottom:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 20px;text-align:center;background:rgba(42,20,22,.93);color:#FFB4B4;font-weight:800;font-size:26px;letter-spacing:.06em}#p-control.gone .cgone{display:flex}#p-control .cgone small{font-weight:600;font-size:15px;line-height:1.4;letter-spacing:0;color:#E0B0B0;max-width:300px}
 #p-control video{position:absolute;right:0;top:0;width:2px;height:2px;pointer-events:none}
@@ -380,13 +383,15 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
         <button class="k again" id="cAgain" data-id="AGAIN" data-p="1"><span class="w">AGAIN</span><span class="rec"></span></button>
         <button class="k t" id="cBall" data-id="BALL" data-p="1"><svg viewBox="0 0 24 24"><path d="M12 1.5V5M3.5 14h17M5 9.5h14M5 18.5h14M12 5.5c-5 5-5 12 0 17M12 5.500c5 5 5 12 0 17"/><circle cx="12" cy="14" r="8.5"/></svg><span>BALL</span></button>
         <button class="k t" id="cWait" data-id="WAIT FOR" data-p="1"><span></span></button>
+        <button class="k t mid" id="cMid" data-id="MIDNIGHT" data-p="1"><span>MIDNIGHT</span><span class="cnt"></span></button><!-- TRACK_APP_MIDNIGHT_R717 -->
         <button class="k big wind" id="cWind" data-id="WIND UP" data-p="1"><i class="fl2"></i><span class="two">WIND UP</span><span class="cnt"></span></button>
         <div class="k lift" id="cLift" data-id="LIFT" data-p="2"><i class="fl"></i><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg><span>LIFT</span></div>
         <!-- TRACK_APP_CONTROL_PHONE3_R714: page 3, HANDS -->
-        <button class="k hk" data-id="ROULETTE" data-p="3" data-h="ROULETTE"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray=".1 4.6" stroke-width="3.4"/><circle cx="12" cy="3" r="2.6" fill="currentColor"/><path d="M12 9v4.5M9.8 11.6 12 13.8l2.2-2.2"/></svg><span>ROULETTE</span></button><button class="k hk" data-id="FIRE" data-p="3" data-h="FIRE"><svg viewBox="0 0 24 24"><path d="M12 21.5c-4 0-6.6-2.7-6.6-6.3 0-3.9 3.2-5.6 3.6-9.7C11.800 7 13 9.200 13 11.300c1-.7 1.500-1.700 1.600-3 2.500 1.900 4 4.300 4 7 0 3.600-2.600 6.200-6.600 6.200Z"/></svg><span>FIRE</span></button><button class="k hk" data-id="BOUNCE" data-p="3" data-h="BOUNCE"><svg viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M4 17 20 11 8 5"/><circle cx="6.8" cy="4.6" r="2.2" fill="currentColor"/></svg><span>BOUNCE</span></button><button class="k hk" data-id="SWING" data-p="3" data-h="SWING"><svg viewBox="0 0 24 24"><path d="M12 3v0M4 3h16M12 3 6 16"/><circle cx="5.2" cy="18" r="2.6"/><path d="M12 3l6 13" opacity=".45"/><circle cx="18.8" cy="18" r="2.6" opacity=".45"/></svg><span>SWING</span></button><button class="k hk" data-id="SPIN" data-p="3" data-h="SPIN"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 7.4V3M6.5 12a5.5 5.5 0 0 1 2-4.2M17.5 12a5.5 5.5 0 0 1-2 4.2"/></svg><span>SPIN</span></button><button class="k hk" data-id="HARP" data-p="3" data-h="HARP"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M12 3c2 3-2 5 0 9s-1 6 0 9" stroke-width="2.6"/></svg><span>HARP</span></button><button class="k hk" data-id="LASER" data-p="3" data-h="LASER"><svg viewBox="0 0 24 24"><path d="M3.500 4v16M3.500 6h16M3.500 10.700h11.500M3.500 15.300h7.500M3.500 20h3.500"/><circle cx="20" cy="6" r="1.500" fill="currentColor"/><circle cx="15.500" cy="10.700" r="1.500" fill="currentColor"/><circle cx="11.500" cy="15.300" r="1.500" fill="currentColor"/><circle cx="7.500" cy="20" r="1.500" fill="currentColor"/></svg><span>LASER</span></button>
+        <button class="k hk" data-id="ROULETTE" data-p="3" data-h="ROULETTE"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray=".1 4.6" stroke-width="3.4"/><circle cx="12" cy="3" r="2.6" fill="currentColor"/><path d="M12 9v4.5M9.8 11.6 12 13.8l2.2-2.2"/></svg><span>ROULETTE</span></button><button class="k hk" data-id="FIRE" data-p="3" data-h="FIRE"><svg viewBox="0 0 24 24"><path d="M12 21.5c-4 0-6.6-2.7-6.6-6.3 0-3.9 3.2-5.6 3.6-9.7C11.800 7 13 9.200 13 11.300c1-.7 1.500-1.700 1.600-3 2.500 1.900 4 4.300 4 7 0 3.600-2.600 6.200-6.600 6.200Z"/></svg><span>FIRE</span></button><button class="k hk" data-id="BOUNCE" data-p="3" data-h="BOUNCE"><svg viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M4 17 20 11 8 5"/><circle cx="6.8" cy="4.6" r="2.2" fill="currentColor"/></svg><span>BOUNCE</span></button><button class="k hk" data-id="SWING" data-p="3" data-h="SWING"><svg viewBox="0 0 24 24"><path d="M12 3v0M4 3h16M12 3 6 16"/><circle cx="5.2" cy="18" r="2.6"/><path d="M12 3l6 13" opacity=".45"/><circle cx="18.8" cy="18" r="2.6" opacity=".45"/></svg><span>SWING</span></button><button class="k hk" data-id="SPIN" data-p="3" data-h="SPIN"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 7.4V3M6.5 12a5.5 5.5 0 0 1 2-4.2M17.5 12a5.5 5.5 0 0 1-2 4.2"/></svg><span>SPIN</span></button><button class="k hk" data-id="PILLAR" data-p="3" data-h="PILLAR"><svg viewBox="0 0 24 24"><path d="M8 3h8M8 21h8M9.7 3v18M14.3 3v18"/><path d="M6 8.200a6 6 0 0 0 0 7.600M18 8.200a6 6 0 0 1 0 7.600" opacity=".7"/><path d="M3.100 5.700a10 10 0 0 0 0 12.600M20.900 5.700a10 10 0 0 1 0 12.600" opacity=".45"/></svg><span>PILLAR</span></button><button class="k hk" data-id="HARP" data-p="3" data-h="HARP"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M12 3c2 3-2 5 0 9s-1 6 0 9" stroke-width="2.6"/></svg><span>HARP</span></button><button class="k hk" data-id="LASER" data-p="3" data-h="LASER"><svg viewBox="0 0 24 24"><path d="M3.500 4v16M3.500 6h16M3.500 10.700h11.500M3.500 15.300h7.500M3.500 20h3.500"/><circle cx="20" cy="6" r="1.500" fill="currentColor"/><circle cx="15.500" cy="10.700" r="1.500" fill="currentColor"/><circle cx="11.500" cy="15.300" r="1.500" fill="currentColor"/><circle cx="7.500" cy="20" r="1.500" fill="currentColor"/></svg><span>LASER</span></button>
         <div class="k nlk" id="cNext" data-id="NEXT LOOK" data-p="3"><canvas></canvas></div>
         <button class="k t bo" id="cBlack" data-id="BLACKOUT" data-p="123"><span>BLACKOUT</span></button>
         <button class="k t dk" id="cDark" data-id="DARK" data-p="123"><span class="two">DARK TO THE&nbsp;1</span><span class="cnt"></span></button>
+        <button class="k t tp" id="cTop" data-id="ON TOP" data-p="123"><span>ON<br>TOP</span></button><!-- TRACK_APP_ONTOP_R717 -->
         <button class="k t pgk" id="cPage" data-id="PAGE" data-p="123"><span>LAMPS</span><b><i></i><i></i><i class="hid"></i></b></button>
         <div class="phw hid" id="cw">
           <div class="wm" id="cWm"></div>
@@ -1061,26 +1066,29 @@ const Ctl = (() => {
   /* ================= EVERY MEASURE OF THE LAYOUT stands here and nowhere else (r27/src/layout.js, Tobias 12-25 19:3x: the room as big as the glass allows,
      in the same place on every page). Each gives the room and every key as {id, x, y, w, h} in px of the whole page. k = what sort of key, side = the wall
      a place is, vert = its word stands up, row = icon beside the word. Page 3 (R714) is in them already ================= */
+  /* R717: which of MIDNIGHT, ON TOP and PILLAR the app has (an app without one: the page as it was) */
+  const NEW = {mid: true, top: true, pil: true};
   const MEASURES = (() => {
     const R=Math.round
     /* the phone. hd = the line on top, tb = the tabs. PHONE's own: `low` can be asked for (fit() takes the one with the bigger room), its column is never under 89 (LIFT and the colours, 42 each), and on 320 px the places are narrower */
     function phone(pg,W,H,low=H<700){
-      const hd=low?52:66,tb=low?44:54,p=low?6:8,g=low?5:6,x=p,y=hd+p,w=W-2*p,h=H-hd-tb-2*p,K=[]
+      const hd=low?52:66,tb=low?44:54,p=low?6:8,g=low?5:6,x=p,y=hd+p,w=W-2*p,h=H-hd-tb-2*p,K=[],kh=NEW.top||NEW.pil?44:40   /* R717: no key under 44 */
       const add=(id,x,y,w,h,o={})=>K.push(Object.assign({id,x:R(x),y:R(y),w:R(x+w)-R(x),h:R(y+h)-R(y)},o)),line=(ids,x,y,w,h,gap,o={})=>{const n=ids.length,q=(w-(n-1)*gap)/n;ids.forEach((id,i)=>add(id,x+i*(q+gap),y,q,h,typeof o==='function'?o(id):o))}
-      const INK=['blue','cyan','green','magenta','orange','red','white','AUTO'],ink=id=>({k:id==='AUTO'?'auto':'ink'}),PAD={k:'pad'},bh=low?42:52
+      const INK=['blue','cyan','green','magenta','orange','red','white','AUTO'],ink=id=>({k:id==='AUTO'?'auto':'ink'}),PAD={k:'pad'},bh=low?Math.max(42,kh):52
       /* wide enough: the strip is 48 and the width stops the room. Short: two rows of 40 and the bottom row stay under it, the height stops it, and the width left over is a column */
-      let rw=w-(low?89:48)-g,rh=R(rw*1.6);const under=2*40+g+bh+2*g;if(rh+(low?under:190+g)>h){rh=h-(low?2*40+g+bh+g+g:190+g);rw=R(rh*.625)}
+      let rw=w-(low?89:48)-g,rh=R(rw*1.6);const under=2*kh+g+bh+2*g;if(rh+(low?under:190+g)>h){rh=h-(low?under:190+g);rw=R(rh*.625)}
       const room={x,y,w:rw,h:rh,lying:0},sx=x+rw+g,sw=x+w-sx,uy=y+rh+g,uh=y+h-uy-bh-g,by=y+h-bh
       if(pg===1){line(['BARS','STROBES','HEADS','LASER'],x,uy,w,low?uh:uh-48-g,g,PAD)
-        if(low){const q=rh-3*g,a=[.20,.16,.24,.40];let yy=y;['WAIT FOR','BALL','AGAIN','WIND UP'].forEach((id,i)=>{add(id,sx,yy,sw,q*a[i],{k:id==='WIND UP'?'pad':id==='AGAIN'?'againt':'tile'});yy+=q*a[i]+g})}
-        else{add('AGAIN',x,by-g-48,w,48,{k:'again'});const q=rh-2*g;add('WAIT FOR',sx,y,sw,q*.29,{k:'tile',vert:1});add('BALL',sx,y+q*.29+g,sw,q*.16,{k:'tile'});add('WIND UP',sx,y+q*.45+2*g,sw,q*.55,{k:'pad',vert:1})}}
+        if(low){const M=NEW.mid,q=rh-(M?4:3)*g,a=M?[.165,.155,.155,.195,.33]:[.20,.16,.24,.40];let yy=y;(M?['WAIT FOR','BALL','MIDNIGHT','AGAIN','WIND UP']:['WAIT FOR','BALL','AGAIN','WIND UP']).forEach((id,i)=>{add(id,sx,yy,sw,q*a[i],{k:id==='WIND UP'?'pad':id==='AGAIN'?'againt':'tile'});yy+=q*a[i]+g})}
+        else{add('AGAIN',x,by-g-48,w,48,{k:'again'});if(NEW.mid){const q=rh-3*g;add('WAIT FOR',sx,y,sw,q*.29,{k:'tile',vert:1});add('BALL',sx,y+q*.29+g,sw,q*.13,{k:'tile'});add('MIDNIGHT',sx,y+q*.42+2*g,sw,q*.20,{k:'tile',vert:1});add('WIND UP',sx,y+q*.62+3*g,sw,q*.38,{k:'pad',vert:1})}else{const q=rh-2*g;add('WAIT FOR',sx,y,sw,q*.29,{k:'tile',vert:1});add('BALL',sx,y+q*.29+g,sw,q*.16,{k:'tile'});add('WIND UP',sx,y+q*.45+2*g,sw,q*.55,{k:'pad',vert:1})}}}
       if(pg===2){const bw=(uh-g)/2,ih=low?0:uh-86-g,cy=low?uy:uy+ih+g,ch=low?uh:86
-        if(low){const lw=R((sw-g)/2+.5);add('LIFT',sx+sw-lw,y,lw,rh,{k:'lift'});const iw=sw-lw-g,q=(rh-7*g)/8;INK.forEach((id,i)=>add(id,sx,y+i*(q+g),iw,q,ink(id)))}
+        if(low){const lw=R((sw-g)/2+.5);add('LIFT',sx+sw-lw,y,lw,rh,{k:'lift'});const iw=sw-lw-g,ig=NEW.top?Math.max(2,Math.min(g,(rh-8*44.3)/7)):g,q=(rh-7*ig)/8;INK.forEach((id,i)=>add(id,sx,y+i*(q+ig),iw,q,ink(id)))}
         else{add('LIFT',sx,y,sw,rh,{k:'lift'});line(INK,x,uy,w,ih,3,ink)}
         const s=W<340?44:low?47:50,a=W<340?44:low?54:56,L=['CROWD','ROOF','FLIP'];L.forEach((id,i)=>add(id,x+w-(3-i)*s-(2-i)*g,cy,s,ch,{k:'pad',small:1}));const cw=w-3*(s+g),m=cw-2*(a+g),q=(ch-g)/2
         add('LEFT',x,cy,a,ch,{k:'place',side:'left'});add('BACK',x+a+g,cy,m,q,{k:'place',side:'top',row:1});add('DJ',x+a+g,cy+q+g,m,q,{k:'place',side:'bottom',row:1});add('RIGHT',x+a+m+2*g,cy,a,ch,{k:'place',side:'right'})}
-      if(pg===3){add('NEXT LOOK',sx,y,sw,rh,{k:'next'});const q=(uh-g)/2;line(['ROULETTE','FIRE','BOUNCE','SWING'],x,uy,w,q,g,PAD);line(['SPIN','HARP','LASER'],x,uy+q+g,w,q,g,id=>({k:'pad',on:id==='LASER'}))}
-      const u=(w-2*g)/3.4;add('BLACKOUT',x,by,u,bh,{k:'dark',one:1});add('DARK',x+u+g,by,1.26*u,bh,{k:'dark',one:1});add('PAGE',x+2.26*u+2*g,by,1.14*u,bh,{k:'page'})
+      if(pg===3){add('NEXT LOOK',sx,y,sw,rh,{k:'next'});const q=(uh-g)/2;line(['ROULETTE','FIRE','BOUNCE','SWING'],x,uy,w,q,g,PAD);line(NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER'],x,uy+q+g,w,q,g,id=>({k:'pad',on:id==='LASER'}))}
+      if(NEW.top){const u=w-3*g,f=W<340?[.26,.26,.165,.315]:[.235,.295,.18,.29];let xx=x;['BLACKOUT','DARK','ON TOP','PAGE'].forEach((id,i)=>{add(id,xx,by,u*f[i],bh,{k:id==='PAGE'?'page':'dark',one:1});xx+=u*f[i]+g})}
+      else{const u=(w-2*g)/3.4;add('BLACKOUT',x,by,u,bh,{k:'dark',one:1});add('DARK',x+u+g,by,1.26*u,bh,{k:'dark',one:1});add('PAGE',x+2.26*u+2*g,by,1.14*u,bh,{k:'page'})}
       return{room,keys:K,low,hd,tb,W,H}}
     /* ==== THE iPAD: the phone's page on a tablet (the shorter side 600 px or more). ====
        Two columns for the thumbs, 72 wide, from the line on top to the lower edge; the room between them; the tabs only between the columns, so that a thumb in the corner never changes tab.
@@ -1094,28 +1102,29 @@ const Ctl = (() => {
       /* the slots: k is a key's height, gg the wider gap between the groups (felt in the dark) */
       const Hc=y1-y0,gg=ly?Math.min(20,Math.max(p,R((Hc-9*66-6*p)/2))):20,k=ly?Math.min(big?84:72,Math.floor((Hc-2*gg-6*p)/9)):72,k4=ly?k:88
       const yB=y1-k,yD=yB-p-k,y4=yD-gg-4*k4-3*p,y3=y4-gg-3*k-2*p,yM=y1-k                                  /* BLACKOUT, DARK, the four, the three over them, PAGE */
-      add('BLACKOUT',lx,yB,c,k,{k:'dark'});add('DARK',lx,yD,c,k,{k:'dark'});add('PAGE',rx,yM,c,k,{k:'page',col:1})
+      add('BLACKOUT',lx,yB,c,k,{k:'dark'});add('DARK',lx,yD,c,k,{k:'dark'});add('PAGE',rx,yM,c,k,{k:'page',col:1});const yT=NEW.top?yM-p-k:yM;if(NEW.top)add('ON TOP',rx,yT,c,k,{k:'dark'})
       const FOUR=[['BARS','STROBES','HEADS','LASER'],['LEFT','DJ','BACK','RIGHT'],['ROULETTE','FIRE','BOUNCE','SWING']][pg-1],SD=ly?(turn==='L'?{LEFT:'top',DJ:'left',BACK:'right',RIGHT:'bottom'}:{LEFT:'bottom',DJ:'right',BACK:'left',RIGHT:'top'}):(turn==='L'?{LEFT:'left',DJ:'bottom',BACK:'top',RIGHT:'right'}:{LEFT:'right',DJ:'top',BACK:'bottom',RIGHT:'left'})
       const four=pg===2?(ly?(turn==='L'?FOUR:['RIGHT','BACK','DJ','LEFT']):(turn==='L'?['BACK','LEFT','RIGHT','DJ']:['DJ','RIGHT','LEFT','BACK'])):FOUR;col(four,lx,y4,k4,id=>pg===2?{k:'place',side:SD[id]}:PAD)
-      const rEnd=yM-gg,ry=room.y+h+p                                                                        /* what stands over PAGE ends here */
+      const rEnd=yT-gg,ry=room.y+h+p                                                                        /* what stands over PAGE and ON TOP ends here */
       if(ly){const rw=w,rx0=room.x
-        if(pg===1){const s=R(rw*.17);add('AGAIN',rx0,ry,rw-2*(s+p),row,{k:'again'});add('BALL',rx0+rw-2*s-p,ry,s,row,{k:'tile',row:1});add('WAIT FOR',rx0+rw-s,ry,s,row,{k:'tile'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
+        if(pg===1&&NEW.mid){const s=R(rw*.15);add('AGAIN',rx0,ry,rw-3*(s+p),row,{k:'again'});add('MIDNIGHT',rx0+rw-3*s-2*p,ry,s,row,{k:'tile',row:1});add('BALL',rx0+rw-2*s-p,ry,s,row,{k:'tile',row:1});add('WAIT FOR',rx0+rw-s,ry,s,row,{k:'tile'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
+        else if(pg===1){const s=R(rw*.17);add('AGAIN',rx0,ry,rw-2*(s+p),row,{k:'again'});add('BALL',rx0+rw-2*s-p,ry,s,row,{k:'tile',row:1});add('WAIT FOR',rx0+rw-s,ry,s,row,{k:'tile'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
         if(pg===2){line(INK,rx0,ry,rw,row,p,ink);col(['CROWD','ROOF','FLIP'],lx,y3,k,PAD);add('LIFT',rx,y0,c,rEnd-y0,{k:'lift'})}
-        if(pg===3){add('NEXT LOOK',rx0,ry,rw,row,{k:'next',flat:1});const n=3;col(['SPIN','HARP','LASER'],rx,rEnd-n*k4-(n-1)*p,k4,id=>({k:'pad',on:id==='LASER'}))}}
+        if(pg===3){add('NEXT LOOK',rx0,ry,rw,row,{k:'next',flat:1});const l=NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER'],n=l.length;col(l,rx,rEnd-n*k4-(n-1)*p,k4,id=>({k:'pad',on:id==='LASER'}))}}
       else{const t=56
-        if(pg===1){col(['WAIT FOR','BALL'],lx,y3+k+p,k,{k:'tile'});add('AGAIN',rx,y3+k+p,c,2*k+p,{k:'againt'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
+        if(pg===1){if(NEW.mid){col(['WAIT FOR','MIDNIGHT','BALL'],lx,y3,k,{k:'tile'});add('AGAIN',rx,y3,c,3*k+2*p,{k:'againt'})}else{col(['WAIT FOR','BALL'],lx,y3+k+p,k,{k:'tile'});add('AGAIN',rx,y3+k+p,c,2*k+p,{k:'againt'})}add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
         if(pg===2){col(['CROWD','ROOF','FLIP'],lx,y3,k,PAD);const q=Math.min(t,Math.floor((y3-gg-y0-3*p)/4));if(q>=44){col(INK.slice(0,4),lx,y0,q,ink);col(INK.slice(4),rx,y0,q,ink);add('LIFT',rx,y0+4*(q+p)-p+gg,c,rEnd-y0-4*(q+p)+p-gg,{k:'lift'})}else{const L=rEnd-y0,z=Math.min(t,52);col(INK,rx,y0,z,ink);add('LIFT',rx,y0+8*(z+p)-p+gg,c,L-8*(z+p)+p-gg,{k:'lift'})}}
-        if(pg===3){col(['SPIN','HARP','LASER'],lx,y3,k,id=>({k:'pad',on:id==='LASER'}));add('NEXT LOOK',rx,y0,c,rEnd-y0,{k:'next'})}}
+        if(pg===3){const l=NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER'];col(l,lx,y4-gg-l.length*(k+p)+p,k,id=>({k:'pad',on:id==='LASER'}));add('NEXT LOOK',rx,y0,c,rEnd-y0,{k:'next'})}}
       return{room,keys:K,hd,tb,tabs:{x:room.x,y:H-tb,w,h:tb},W,H,ly,k,k4,c,gg}}
     /* a phone on its side (he had no picture of it): the room lies between two columns, all the height that is free */
     function flat(pg,W,H,turn='L'){
       const hd=44,tb=44,p=6,y0=hd+p,h=H-hd-tb-2*p,w=Math.min(R(h*1.6),W-2*(150+2*p)),rh=R(w/1.6),c=Math.floor((W-w-4*p)/2),room={x:R((W-w)/2),y:y0+R((h-rh)/2),w,h:rh,lying:1,turn},lx=p,rx=W-p-c,K=[]
       const add=(id,x,y,w,h,o={})=>K.push(Object.assign({id,x:R(x),y:R(y),w:R(x+w)-R(x),h:R(y+h)-R(y)},o)),line=(ids,x,y,w,h,o={})=>{const q=(w-(ids.length-1)*p)/ids.length;ids.forEach((id,i)=>add(id,x+i*(q+p),y,q,h,typeof o==='function'?o(id):o))},b=44,u=h-b-p,yb=y0+h-b
-      line(['BLACKOUT','DARK'],lx,yb,c,b,{k:'dark'});add('PAGE',rx,yb,c,b,{k:'page'})
-      if(pg===1){const q=(u-p)/2,s=(u-3*p)/4;line(['BARS','STROBES'],lx,y0,c,q,{k:'pad'});line(['HEADS','LASER'],lx,y0+q+p,c,q,{k:'pad'});add('AGAIN',rx,y0,c,s*1.1,{k:'again'});line(['BALL','WAIT FOR'],rx,y0+s*1.1+p,c,s,{k:'tile'});add('WIND UP',rx,y0+s*2.1+2*p,c,u-s*2.1-2*p,{k:'pad'})}
+      line(['BLACKOUT','DARK'],lx,yb,c,b,{k:'dark'});if(NEW.top){const t=R(c*.4);add('ON TOP',rx,yb,t,b,{k:'dark'});add('PAGE',rx+t+p,yb,c-t-p,b,{k:'page',col:1})}else add('PAGE',rx,yb,c,b,{k:'page'})
+      if(pg===1){const q=(u-p)/2,s=(u-3*p)/4;line(['BARS','STROBES'],lx,y0,c,q,{k:'pad'});line(['HEADS','LASER'],lx,y0+q+p,c,q,{k:'pad'});if(NEW.mid){const v=(u-3*p)/5;add('AGAIN',rx,y0,c,v,{k:'again'});line(['BALL','MIDNIGHT'],rx,y0+v+p,c,v,{k:'tile'});add('WAIT FOR',rx,y0+2*(v+p),c,v,{k:'tile'});add('WIND UP',rx,y0+3*(v+p),c,2*v,{k:'pad'})}else{add('AGAIN',rx,y0,c,s*1.1,{k:'again'});line(['BALL','WAIT FOR'],rx,y0+s*1.1+p,c,s,{k:'tile'});add('WIND UP',rx,y0+s*2.1+2*p,c,u-s*2.1-2*p,{k:'pad'})}}
       if(pg===2){const q=(u-3*p)/4,SD=turn==='L'?{LEFT:'top',DJ:'left',BACK:'right',RIGHT:'bottom'}:{LEFT:'bottom',DJ:'right',BACK:'left',RIGHT:'top'},P=id=>({k:'place',side:SD[id]}),T=turn==='L'?['LEFT','DJ','BACK','RIGHT']:['RIGHT','BACK','DJ','LEFT'],lw=44,cw=c-lw-p
         ;[[T[0]],[T[1],T[2]],[T[3]]].forEach((l,i)=>line(l,lx,y0+i*(q+p),c,q,P));line(['CROWD','ROOF','FLIP'],lx,y0+3*(q+p),c,q,{k:'pad'});add('LIFT',rx+cw+p,y0,lw,u,{k:'lift'});[['blue','cyan'],['green','magenta'],['orange','red'],['white','AUTO']].forEach((l,i)=>line(l,rx,y0+i*(q+p),cw,q,id=>({k:id==='AUTO'?'auto':'ink'})))}
-      if(pg===3){const q=(u-p)/2,lw=44,cw=c-lw-p;line(['ROULETTE','FIRE'],lx,y0,c,q,{k:'pad'});line(['BOUNCE','SWING'],lx,y0+q+p,c,q,{k:'pad'});['SPIN','HARP','LASER'].forEach((id,i)=>add(id,rx,y0+i*((u-2*p)/3+p),cw,(u-2*p)/3,{k:'pad'}));add('NEXT LOOK',rx+cw+p,y0,lw,u,{k:'next'})}
+      if(pg===3){const q=(u-p)/2,lw=44,cw=c-lw-p;line(['ROULETTE','FIRE'],lx,y0,c,q,{k:'pad'});line(['BOUNCE','SWING'],lx,y0+q+p,c,q,{k:'pad'});(NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER']).forEach((id,i,l)=>{const n=l.length,v=(u-(n-1)*p)/n;add(id,rx,y0+i*(v+p),cw,v,{k:'pad'})});add('NEXT LOOK',rx+cw+p,y0,lw,u,{k:'next'})}
       return{room,keys:K,low:true,hd,tb,W,H}}
     return {phone, pad, flat};
   })();
@@ -1327,7 +1336,7 @@ const Ctl = (() => {
      on the 1, one more while it blinks at once. It is painted on his sheet, not a key over it: a stroke that begins or runs there is a stroke */
   let chips = [];
   function running() {
-    const here = pg === 3 ? P3.KEYS : pg === 1 ? ['AGAIN', 'BALL'] : ['CROWD', 'ROOF', 'FLIP', 'LIFT'], d = spots().find(d => d[3] >= 1), end = w => () => { ver = 0; line('end|' + w); };
+    const here = pg === 3 ? P3.KEYS : pg === 1 ? ['AGAIN', 'BALL', 'MIDNIGHT'] : ['CROWD', 'ROOF', 'FLIP', 'LIFT'], d = spots().find(d => d[3] >= 1), end = w => () => { ver = 0; line('end|' + w); };
     const all = (J.go || []).filter(g => !here.includes(g[0])), a = all.map(g => ({n: g[0] === 'SPOT' && d ? 'SPOT ' + d[0] : g[0], s: g[1], tap: end(g[0])}));
     if (all.length > 1) a.push({n: 'ALL', all: true, s: all.every(g => g[1] === 2) ? 2 : 1, tap: () => all.forEach(g => end(g[0])())});     // (all that has a chip here; what has a key of its own on this page keeps it)
     return a;
@@ -1349,7 +1358,7 @@ const Ctl = (() => {
        four beams nearest to his finger are drawn here at once; the light itself comes with the room's drawing
      - what runs comes with each answer (trackphone3.cpp movingHands()) and glides between two of them */
   const P3 = (() => {
-    const KEYS = ['ROULETTE', 'FIRE', 'BOUNCE', 'SWING', 'SPIN', 'HARP', 'LASER'], WHOLE = {LASER: 1, HARP: 1, FIRE: 1}, QUICK = 16, TAU = 2 * Math.PI;
+    const KEYS = ['ROULETTE', 'FIRE', 'BOUNCE', 'SWING', 'SPIN', 'PILLAR', 'HARP', 'LASER'], WHOLE = {LASER: 1, HARP: 1, FIRE: 1}, QUICK = 16, TAU = 2 * Math.PI;
     const has = () => !!(J.hk && J.hk.length), chosen = () => st('kc') || '', goes = w => { const g = (J.go || []).find(a => a[0] === w); return g ? g[1] : 0; }, lit = w => (J.hn || []).includes(w);
     let geo = null, geoAt = -9999, geoOf = null, none = false, came_ = true;
 
@@ -1459,6 +1468,8 @@ const Ctl = (() => {
         else if (w === 'F') o.F = {v: [TH(n[0]), TH(n[1]), TH(n[2])], full: n[3], down: n[4]};
         else if (w === 'H') o.H = {lit: a[0] || '', sw: a[1] || ''};
         else if (w === 'L') o.L = {lit: a[0] || ''};
+        else if (w === 'M') o.M = {s: a[0], left: n[1], frac: TH(n[2])};                                                    // TRACK_APP_MIDNIGHT_R717
+        else if (w === 'C') o.C = {s: a[0], x: TH(n[1]), y: TH(n[2]), r: TH(n[3]), b: TH(n[4])};                            // TRACK_APP_PILLAR_R717
         else if (w === 'P') o.P = {s: a[0], a: TH(n[1]), rate: TH(n[2]), left: TH(n[3])};
         else if (w === 'N') o.N = {y: TH(n[0]), from: n[1], s: a[2], left: TH(n[3])};
         else if (w === 'B') o.B = q.slice(2).split('~').filter(b => b).map(b => { const a = b.split(' '), n = a.map(Number), hand = a[0] === 'h', at = hand ? 9 : 5, way = []; for (let i = at; i + 1 < n.length; i += 2) way.push([TH(n[i]), TH(n[i + 1])]);
@@ -1472,10 +1483,11 @@ const Ctl = (() => {
       if (o.S && was.S) o.S = {v: L(was.S.v, is.S.v), held: is.S.held};
       if (o.F && was.F) o.F = Object.assign({}, is.F, {v: L(was.F.v, is.F.v)});
       if (o.P && was.P) { const w = is.P.a - was.P.a; o.P = Object.assign({}, is.P, {a: was.P.a + (FR(w / TAU + .5) * TAU - Math.PI) * u}); }
+      if (o.C) { const w = was.C, rate = w ? FR(is.C.b - w.b + 1) / d : 0; o.C = Object.assign({}, is.C, {b: FR(is.C.b + rate * Math.min(150, Math.max(0, app() - is.at))), r: w ? M(w.r, is.C.r) : is.C.r}); }
       if (o.N && was.N) o.N = Object.assign({}, is.N, {y: M(was.N.y, is.N.y)});
       if (o.B && was.B) o.B = is.B.map(b => { const a = was.B.find(q => q.n === b.n); return a && a.hand === b.hand ? Object.assign({}, b, {x: M(a.x, b.x), y: M(a.y, b.y), way: a.way.length === b.way.length ? b.way.map((p, i) => [M(a.way[i][0], p[0]), M(a.way[i][1], p[1])]) : b.way}) : b; });
       return o; }
-    const running3 = () => !!(is.T || is.S || is.R || is.F || is.H || is.P || is.B || is.N);
+    const running3 = () => !!(is.T || is.S || is.R || is.F || is.H || is.P || is.C || is.B || is.N);
 
     /* the thin lines of the 48 beams, and those that are plucked or under a finger */
     const HEAT = ['#3a0602', '#8a1406', '#e03010', '#ff7a1a', '#ffc04a', '#ffecc0'], heat = t => { t = CL(t) * 5; const i = Math.min(4, Math.floor(t)); return mixc(HEAT[i], HEAT[i + 1], t - i); };
@@ -1503,6 +1515,10 @@ const Ctl = (() => {
       else if (key === 'BOUNCE') ring(C, 13 * k, 2.5, .45);
       /* SPIN: the record, its two arms */
       if (o.P || key === 'SPIN') { const s = o.P, R = .27, t = s ? s.a : -Math.PI / 2, u = Math.cos(t), v = Math.sin(t), arm = m => [off(C, m * u * .05, m * v * .05), off(C, m * u * R, m * v * R)]; ring(C, R * H, 2, s ? .55 : .32); ring(C, 5 * k, 2, .7); path(arm(1), 5, s ? 1 : .4); if (s) path(arm(-1), 3, .5); }
+      /* PILLAR (TRACK_APP_PILLAR_R717): it beats, and what runs out from it runs as far as his finger */
+      if (o.C) { const q = o.C, p = [q.x, q.y], f = (1 - q.b) * (1 - q.b), core = 15 * k, own = hands.filter(f => f.w === 'PILLAR'), s = own.length === 1 && q.s === 'ring' ? spot(own[0]) : null, r = (s ? Math.hypot((s.x - q.x) * A, s.y - q.y) : q.r) * H;
+        if (q.s === 'burst') ring(p, core, 3, .6); else { ring(p, core * (.45 + .55 * f), 0, .25 + .6 * f, '#fff'); ring(p, core, 3); if (r > core) { ring(p, r, 2, .9); if (q.b > .02 && q.b < .98) ring(p, core + (r - core) * q.b, 3.5, .65 * (1 - .6 * q.b)); } } }
+      else if (key === 'PILLAR') { ring([.350, .3165], 15 * k, 2.5, .5); ring([.350, .3165], .16 * H, 2, .3); }
       /* ROULETTE */
       if (o.R || key === 'ROULETTE') { const r = o.R; if (geo) geo.ri.forEach(p => ring(p, 5 * k, 1.6, r ? .35 : .5)); if (r) { if (r.s === 'win') ring(r.g || [r.x, r.y], 24 * k, 3.5); else { if (!(r.s === 'run' && r.left < 1)) ring([r.x, r.y], 13 * k, 3.5); if (r.g) ring(r.g, 18 * k, 2, .8); } } }
       /* FIRE: how hot it is, round the finger */
@@ -1540,6 +1556,7 @@ const Ctl = (() => {
       burst: a => { bursts.push({w: a[3], x: a[4] / 1000, y: a[5] / 1000, at: +a[2], ms: +a[6] || 500}); if (bursts.length > 12) bursts.shift(); },
       on: () => !!pair || of('hand').length > 0,                 // a finger of page 3's is on the room
       tool: () => !mine && !point && !pair && of('hand').every(f => f.w === 'LASER'),       // ... only LASER's: the room plays on, and so does its drawing
+      count: () => is.M && app() - is.at < 1500 ? is.M : null, countAt: () => is.at,           // TRACK_APP_MIDNIGHT_R717
       moves: () => F.size > 0 || !!pull || running3() || bursts.length > 0,
       fast: () => running3() && (pg === 3 || !!is.T),            // something moves by itself: twenty answers a second instead of ten
       since: () => sentAt,
@@ -1584,6 +1601,16 @@ const Ctl = (() => {
     up: (e, good, dead) => { if (!q) return; if (hold.dark === q) delete hold.dark; if (!dead) line('dark|0|' + q, TS(e)); }}); }
   { const el = $('cWind'); let q = 0; finger(el, {down: e => { q = line('wind|1', TS(e)); if (!q) return false; hold.wind = q; }, up: (e, good, dead) => { if (hold.wind === q) delete hold.wind; if (!dead) line('wind|0|' + q, TS(e)); }}); }
   { const el = $('cAgain'); finger(el, {down: e => { const o = !!(J.ag && J.ag[1]); if (!o && !(J.ag && J.ag[0])) return false; line('again|' + (o ? 0 : 1), TS(e)); }}); }
+  /* TRACK_APP_MIDNIGHT_R717: a tap on "ten!" and the room counts: seen here at once, on the app's own clock from when he tapped. Held, the app makes TO THE DROP of it. What
+     runs or waits is ended by a tap. Whatever takes his finger away: the tap has been made */
+  let tapped = null, ended = 0;
+  const night = () => { const m = now() > ended ? P3.count() : null; if (m) { tapped = null; const one = m.s === 'drop' ? clk.ms || 500 : 1000; return {s: m.s, n: m.s === 'count' || m.s === 'drop' ? Math.max(1, Math.min(m.left, Math.ceil(m.left - m.frac - (app() - P3.countAt()) / one))) : 0}; }
+    if (tapped && now() < tapped.till) return {s: 'count', n: Math.max(1, Math.min(10, Math.ceil(10 - (now() - tapped.at) / 1000)))}; tapped = null; return {s: '', n: 0}; };
+  { let q = 0, held = 0; const still = ms => { held = setTimeout(() => { if (!q) return; line('mid|1|' + q); still(1000); }, Math.max(0, ms)); };          // (a hold is what this finger says it is, not a lift that did not come through)
+    finger($('cMid'), {free: true, down: e => { q = 0; clearTimeout(held); if (!alive()) return false; if (night().s) { if (!line('end|MIDNIGHT', TS(e))) return false; tapped = null; ended = now() + 500; return true; } if (J.mn !== 1) return false; q = line('mid|0', TS(e)); if (!q) return false; ended = 0; hold.mid = q; tapped = {at: TS(e), till: now() + 700}; still(600 - (now() - TS(e))); },
+      up: (e, good, dead) => { clearTimeout(held); if (!q) return; if (hold.mid === q) delete hold.mid; if (!dead) line('mid|2|' + q, TS(e)); q = 0; }}); }
+  /* TRACK_APP_ONTOP_R717: a switch, said as what it shall be */
+  finger($('cTop'), {free: true, down: e => { if (!alive()) return false; const v = st('tp') ? 0 : 1; if (!line('top|' + v, TS(e))) return false; guess('tp', v); }});
   tapOn($('cBall'), e => { const v = st('ba') ? 0 : 1; line('ball|' + v, TS(e)); guess('ba', v); });
   let waitAt = 0;
   const padsAgain = () => { if (J.wa && J.wa[0] && !J.wa[2]) line('wait|0'); waitPage = false; };
@@ -1636,12 +1663,12 @@ const Ctl = (() => {
     $$('#cKeys>.k').forEach(e => { let id = e.dataset.id, k = at[id], word = id; const kind = e.dataset.k;
       if (e.classList.contains('pl')) { if (!pad && !side && turn) { const o = OTHER[kind].toUpperCase(); k = at[o]; word = kind === 'left' || kind === 'right' ? o : id; } if (k) { const s = k.side || SLOT[k.id]; e.dataset.side = s; put(e.children[1], SIDES[s]); put(e.lastElementChild, word); } }
       const there = !!k && (e.dataset.p || '123').includes(pg) && !(w && !pad) && !(e.classList.contains('ink') && !e.dataset.k); cls(e, 'hid', !there); if (!there) return;
-      put_(e, k); cls(e, 'v', k.vert); cls(e, 'high', k.k === 'againt'); cls(e, 'row', k.row || k.k === 'page' && !k.col || !pad && k.h < 50 && k.w >= 90 && (k.k === 'pad' || k.k === 'tile' || k.k === 'place'));
+      put_(e, k); cls(e, 'v', k.vert); cls(e, 'high', k.k === 'againt'); cls(e, 'row', k.row || k.k === 'page' && !k.col || !pad && k.h < 50 && k.w >= (NEW.pil && k.k === 'pad' ? 104 : 90) && (k.k === 'pad' || k.k === 'tile' || k.k === 'place'));
       const m = Math.min(k.w, k.h), svg = e.querySelector('svg'), low = lay.low; let f = pad ? k.w < 80 ? 11.5 : k.w < 100 ? 12.5 : 14 : k.w < 60 ? 11 : k.w < 100 ? 12 : 14, s = pad ? Math.min(32, k.h * .4) : m < 50 ? 20 : Math.min(28, m * .46);
       if (k.k === 'place') s = pad ? 28 : k.row ? 17 : 20; if (k.k === 'ink') s = pad ? 34 : 26; if (k.k === 'lift') { s = Math.min(44, k.w * .66); f = k.w < 62 ? 13 : 18; } if (k.k === 'auto') { s = 15; f = pad ? 13 : 11; }
       if (k.k === 'page') f = pad ? f + .5 : low ? 11.5 : 12.5; if (k.k === 'dark') f = pad ? f : id === 'DARK' && k.w >= 140 ? 14.5 : k.w < 110 ? 12 : 13.5; if (k.vert) { f = 14; s = 24; }
       e.style.fontSize = f + 'px'; e.style.letterSpacing = k.w < 60 && !k.vert || pad && k.w < 80 ? '0' : ''; if (svg) svg.style.width = svg.style.height = Math.round(s) + 'px';
-      if (id === 'WIND UP') e.lastElementChild.style.fontSize = Math.min(54, Math.round(k.w * .55)) + 'px'; });
+      if (id === 'WIND UP') e.lastElementChild.style.fontSize = Math.min(54, Math.round(k.w * .55)) + 'px'; if (id === 'MIDNIGHT') { e.dataset.f = [1.12, .72].map(v => Math.round(Math.min(k.h * .86, k.w * v)) + 'px').join(); if (!k.vert && k.w < 86) e.style.fontSize = '11px'; } });
     dirty = true; Room.again();
   }
   function tiles() {                                          // the colours the rig has, in the desk's order
@@ -1659,6 +1686,7 @@ const Ctl = (() => {
     if (!S) return; tiles();
     const were = $('cw').classList.contains('hid'), w = which(), alive_ = J.r === 1; if (w === were) fit();       // it has come or gone
     cls(root, 'idle', !alive_ && !w);
+    if (J.r !== undefined) { const has = {mid: J.mn !== undefined, top: J.tp !== undefined, pil: (J.hk || []).includes('PILLAR') || !(J.hk || []).length && NEW.pil}; if (Object.keys(has).some(k => has[k] !== NEW[k])) { Object.assign(NEW, has); fit(); } cls($('cMid'), 'offg', J.mn === 0 && !night().s); }     // R717
     const hue = col(J.hu || S.colour || 'blue'); if (hue !== wasHue) { wasHue = hue; root.style.setProperty('--hc', hue); }
     // the line on top
     const kind = S.override || S.state || 'normal', pill = $('cPill'); put(pill, S.beats > 0 ? kind.toUpperCase() : '—'); pill.style.background = S.beats > 0 ? SECTION_COL[kind] || SECTION_COL.normal : '#2A2A30'; cls(pill, 'pinned', S.override);
@@ -1705,6 +1733,7 @@ const Ctl = (() => {
     for (const s in STAND) { const v = st(STAND[s]); cls(root.querySelector('[data-s=' + s + ']'), 'on', v === 1 ? (s !== 'flip' || J.fd !== 0 || FR(b * 4) < .5 || !hold.flip) : v === 2 && blink); }
     cls($('cBlack'), 'on', st('bo') === 1);
     const ba = st('ba'); cls($('cBall'), 'gold', ba === 2 || ba === 1 && blink);
+    { const m = night(), e = $('cMid'), n = m.n > 0; cls(e, 'on', m.s === 'armed' ? blink : m.s); cls(e, 'num', n); cls(e, 'arm', m.s === 'armed'); put(e.firstElementChild, m.s === 'armed' ? 'TO THE DROP' : 'MIDNIGHT'); if (n && e._n !== m.n + e.dataset.f) { e._n = m.n + e.dataset.f; put(e.lastElementChild, String(m.n)); e.lastElementChild.style.fontSize = (e.dataset.f || '').split(',')[m.n > 9 ? 1 : 0]; } cls($('cTop'), 'on', st('tp') === 1); }     // R717
     const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, String(d));
     const wi = J.wi || [0, 0, '']; cls($('cWind'), 'on', wi[0]); if (wi[0]) { const n = down_(wi[1], jAt), p = CL(mov.wind ); $('cWind').firstElementChild.style.transform = 'translateY(' + (p * 88).toFixed(1) + '%)'; put($('cWind').lastElementChild, (wi[2] === 'drop' && hold.wind ? '<small>DROP</small>' : '') + (n > 8 ? Math.ceil(n / 4) + '<small>BARS</small>' : n)); }
     const ag = J.ag || [0, 0], u = ag[0] ? $('cAgain').querySelector('u') : null; if (u) u.style.left = 1 + 97.6 * FR(mov.again + ran(mov.at) / (ag[0] * 4)) + '%';

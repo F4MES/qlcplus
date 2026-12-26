@@ -39,13 +39,20 @@ Rectangle
 
     // ---------------------------------------------------------------- WHERE EVERYTHING STANDS: the room, the strip, DARK and the block as on every page
     // (TrackControlCard.qml); this page's own: four keys in the block, the others over it, one a row
-    readonly property var four: keys.filter(k => k !== "SPIN" && k !== "HARP" && k !== "LASER")
-    readonly property var over: keys.filter(k => k === "SPIN" || k === "HARP" || k === "LASER")
+    readonly property var four: keys.filter(k => k !== "SPIN" && k !== "HARP" && k !== "LASER" && k !== "PILLAR")
+    // TRACK_APP_PILLAR_R717: SPIN | PILLAR over HARP | LASER, two by two in the space of the three rows
+    readonly property bool pairs: keys.indexOf("PILLAR") >= 0
+    readonly property var over: pairs ? [ "SPIN", "PILLAR", "HARP", "LASER" ].filter(k => keys.indexOf(k) >= 0) : keys.filter(k => k === "SPIN" || k === "HARP" || k === "LASER")
     function atKey(word)
     {
         var i = four.indexOf(word)
         if (i >= 0) return host.atPad(i, four.length)
         i = over.indexOf(word)
+        if (pairs)
+        {
+            var n = over.length, rows = Math.ceil(n / 2), rh = (host.freeH - (rows - 1) * host.g) / rows, ry = host.pad + Math.floor(i / 2) * (rh + host.g), alone = i === n - 1 && n % 2 === 1
+            return host.beside(Qt.rect(host.keyX, Math.round(ry), host.keyW, Math.round(ry + rh) - Math.round(ry)), alone ? 0 : i % 2, alone ? 1 : 2, host.cg)
+        }
         var h = (host.freeH - (over.length - 1) * host.g) / Math.max(1, over.length), y = host.pad + i * (h + host.g)
         return Qt.rect(host.keyX, Math.round(y), host.keyW, Math.round(y + h) - Math.round(y))
     }
@@ -256,13 +263,14 @@ Rectangle
             Repeater
             {
                 model: [ { t: "control:hand-two",       a: qsTr("TWO FINGERS"), b: qsTr("POINT \u2013 WALL"), k: "" },  { t: "control:hand-two-go",    a: qsTr("TWO FINGERS"), b: qsTr("LET GO"), k: "" },
-                         { t: "control:hand-spin-turn", a: qsTr("SPIN"),        b: qsTr("TURN"), k: "SPIN" },           { t: "control:hand-spin-back", a: qsTr("SPIN"),        b: qsTr("BACK"), k: "SPIN" } ]
+                         { t: "control:hand-spin-turn", a: qsTr("SPIN"),        b: qsTr("TURN"), k: "SPIN" },           { t: "control:hand-spin-back", a: qsTr("SPIN"),        b: qsTr("BACK"), k: "SPIN" },
+                         { t: "control:hand-pillar-reach", a: qsTr("PILLAR"),   b: qsTr("REACH"), k: "PILLAR" } ]        // TRACK_APP_PILLAR_R717
                 Rectangle
                 {
                     objectName: modelData.t
                     readonly property real gap: three.host.g
                     visible: modelData.k === "" || three.keys.indexOf(modelData.k) >= 0
-                    width: Math.floor((surface.width - 3 * gap) / 2); height: Math.floor((surface.height - 5 * gap) / 4)
+                    width: Math.floor((surface.width - 3 * gap) / 2); height: Math.floor((surface.height - 5 * gap) / 4)       // (room for eight)
                     x: gap + (index % 2) * (width + gap); y: gap + Math.floor(index / 2) * (height + gap)
                     radius: three.page.tileR
                     color: three.page.cBtn
@@ -311,11 +319,12 @@ Rectangle
             host: three.host
             readonly property rect at: three.atKey(word)
             x: at.x; y: at.y; width: at.width; height: at.height
-            wide: three.over.indexOf(word) >= 0
+            wide: !three.pairs && three.over.indexOf(word) >= 0
             can: three.plays(word)
             chosen: three.chosen === word
             others: three.golds > 1
         }
     }
     TrackControlDark { host: three.host; x: three.host.atDark.x; y: three.host.atDark.y; width: three.host.atDark.width; height: three.host.atDark.height }
+    TrackControlTop { host: three.host; visible: three.host.hasTop; x: three.host.atTop.x; y: three.host.atTop.y; width: three.host.atTop.width; height: three.host.atTop.height }     // TRACK_APP_ONTOP_R717
 }

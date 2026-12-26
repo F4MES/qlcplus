@@ -79,7 +79,15 @@ Item
     readonly property int line: two && engine.controlFigure.points !== undefined ? engine.controlFigure.state : 0
     // TRACK_APP_HANDS_R714: page 3
     readonly property bool three: two && engine.controlKeys !== undefined && engine.controlKeys.length > 0
-    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP" ]
+    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP", "PILLAR" ]
+    // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717: two that need no music. An engine without them: no key
+    readonly property bool hasNight: has && engine.controlMidnightReady !== undefined
+    readonly property bool nightReady: hasNight && engine.controlMidnightReady === true
+    readonly property var count: hasNight && engine.controlCount ? engine.controlCount : ({})       // { state, left, frac }, or nothing
+    readonly property string countIs: count.state !== undefined ? count.state : ""
+    readonly property int countLeft: count.left !== undefined ? count.left : 0
+    readonly property bool hasTop: has && engine.controlOnTop !== undefined
+    readonly property bool onTop: hasTop && engine.controlOnTop === true
 
     // ---------------------------------------------------------------- which side is up. Forgotten when the app closes
     property bool up: false                     // the CONTROL card
@@ -140,6 +148,7 @@ Item
         if (flip === 1) l.push(qsTr("FLIP"))
         if (three) for (var i = 0; i < handWords.length; i++) if (goes(handWords[i]) === 1) l.push(handWords[i])       // TRACK_APP_HANDS_R714
         if (waiting) l.push(qsTr("WAIT FOR"))
+        if (onTop) l.push(qsTr("ON TOP"))                   // TRACK_APP_ONTOP_R717
         return l
     }
     function giveBack()
@@ -157,6 +166,7 @@ Item
             for (var i = 0; i < handWords.length; i++) if (goes(handWords[i]) === 1) engine.controlEnd(handWords[i])
             if (engine.controlKey !== "") engine.controlChoose("")
         }
+        if (onTop) engine.controlOnTop = false              // TRACK_APP_ONTOP_R717. (Last: what ran steps back once more with it.) MIDNIGHT is his alone to end
     }
 
     // ---------------------------------------------------------------- the grid: ten columns over LOOK's seven rows
@@ -199,7 +209,10 @@ Item
     readonly property real keyX: atStrip.x + atStrip.width + g
     readonly property real keyW: width - pad - keyX
     readonly property rect atBlock: Qt.rect(keyX, cardH - pad - darkH - 2 * g - 2 * playH, keyW, 2 * playH + g)
-    readonly property rect atDark: Qt.rect(keyX, atBlock.y + atBlock.height + 18, keyW, darkH + g - 18)       // 18 away from what is played: hit too low it would be dark
+    readonly property rect atDarkRow: Qt.rect(keyX, atBlock.y + atBlock.height + 18, keyW, darkH + g - 18)       // 18 away from what is played: hit too low it would be dark
+    // TRACK_APP_ONTOP_R717: DARK two thirds of it, ON TOP one
+    readonly property rect atDark: hasTop ? Qt.rect(atDarkRow.x, atDarkRow.y, Math.round((atDarkRow.width - cg) * 2 / 3), atDarkRow.height) : atDarkRow
+    readonly property rect atTop: Qt.rect(atDark.x + atDark.width + cg, atDarkRow.y, Math.max(0, atDarkRow.width - atDark.width - cg), atDarkRow.height)
     readonly property real freeH: atBlock.y - g - pad               // over the block
     readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // page 2's colours and its CROWD, ROOF, FLIP ...
     readonly property real standH: Math.round(0.30 * (freeH - 2 * g - cg))
@@ -210,7 +223,9 @@ Item
     function beside(r, i, n, gap) { var w = (r.width - (n - 1) * gap) / n, a = Math.round(r.x + i * (w + gap)); return Qt.rect(a, r.y, Math.round(r.x + i * (w + gap) + w) - a, r.height) }
     // page 1's own
     readonly property rect atWait: Qt.rect(atOwn.x, atOwn.y, atOwn.width, Math.round((atOwn.height - g) / 2))
-    readonly property rect atBall: Qt.rect(atOwn.x, atWait.y + atWait.height + g, atOwn.width, atOwn.height - g - atWait.height)
+    readonly property rect atBallRow: Qt.rect(atOwn.x, atWait.y + atWait.height + g, atOwn.width, atOwn.height - g - atWait.height)
+    readonly property rect atBall: hasNight ? beside(atBallRow, 0, 2, cg) : atBallRow                   // TRACK_APP_MIDNIGHT_R717: half and half
+    readonly property rect atNight: beside(atBallRow, 1, 2, cg)
     // the pads two and two; the odd one last has the whole row
     function atPad(i, n)
     {
@@ -299,7 +314,7 @@ Item
 
     // the half beats: what waits, and the ball on its way, blink on them. On the beat: the new
     property bool half: true
-    readonly property bool blinks: (waits && waitCount > 0) || (live && ball === 1) || (live && (leaves || (twoUp && (crowd === 2 || roof === 2 || flip === 1 || spotGoes > 0))))
+    readonly property bool blinks: (waits && waitCount > 0) || (live && ball === 1) || (live && countIs === "armed") || (live && (leaves || (twoUp && (crowd === 2 || roof === 2 || flip === 1 || spotGoes > 0))))
     onBlinksChanged: half = true
     readonly property int beat: page.currentBeat
     onBeatChanged: if (blinks) { half = true; halves.restart() }
@@ -573,15 +588,18 @@ Item
                 color: surface.color; radius: surface.radius
                 Repeater
                 {
-                    model: [ { t: "control:throw-away",  a: qsTr("THROW"), b: qsTr("TO BACK WALL") },         { t: "control:throw-back",  a: qsTr("THROW"), b: qsTr("TO DJ") },
+                    id: learn
+                    model: (control.hasNight ? [ { t: "control:count-in", a: qsTr("MIDNIGHT"), b: qsTr("TO THE DROP") } ] : []).concat([   // TRACK_APP_MIDNIGHT_R717
+                             { t: "control:throw-away",  a: qsTr("THROW"), b: qsTr("TO BACK WALL") },         { t: "control:throw-back",  a: qsTr("THROW"), b: qsTr("TO DJ") },
                              { t: "control:throw-left",  a: qsTr("THROW"), b: qsTr("LEFT") },         { t: "control:throw-right", a: qsTr("THROW"), b: qsTr("RIGHT") },
                              { t: "control:touch-x",     a: qsTr("TOUCH"), b: qsTr("LEFT \u2013 RIGHT") }, { t: "control:touch-y", a: qsTr("TOUCH"), b: qsTr("DJ \u2013 BACK WALL") },
-                             { t: "control:clear",       a: qsTr("WAIT FOR"), b: qsTr("CLEAR") },     { t: "control:the1",        a: qsTr("WAIT FOR"), b: qsTr("ON THE 1") } ]
+                             { t: "control:clear",       a: qsTr("WAIT FOR"), b: qsTr("CLEAR") },     { t: "control:the1",        a: qsTr("WAIT FOR"), b: qsTr("ON THE 1") } ])
                     Rectangle
                     {
                         objectName: modelData.t
                         readonly property real gap: control.g
-                        width: Math.floor((surface.width - 3 * gap) / 2); height: Math.floor((surface.height - 5 * gap) / 4)
+                        readonly property int rows: Math.ceil(learn.count / 2)
+                        width: Math.floor((surface.width - 3 * gap) / 2); height: Math.floor((surface.height - (rows + 1) * gap) / rows)
                         x: gap + (index % 2) * (width + gap); y: gap + Math.floor(index / 2) * (height + gap)
                         radius: control.page.tileR
                         color: control.page.cBtn
@@ -606,7 +624,7 @@ Item
             id: chips
             objectName: "controlChips"
             host: control
-            keys: [ "AGAIN", "BALL" ]
+            keys: control.hasNight ? [ "AGAIN", "BALL", "MIDNIGHT" ] : [ "AGAIN", "BALL" ]
             x: surface.x; y: surface.y; width: surface.width; height: surface.height
             visible: !control.page.midiLearnOn
             faint: surface.walks
@@ -629,6 +647,13 @@ Item
                 Drawing { anchors.verticalCenter: parent.verticalCenter; width: Math.max(18, Math.round(24 * control.ks)); kind: "ball"; pen: 2; ink: ballTile.ink }
                 Words { anchors.verticalCenter: parent.verticalCenter; room: ballTile.width - Math.round(50 * control.ks); text: qsTr("BALL"); px: control.page.ts(17); air: control.page.tileAir; font.weight: Font.Bold; color: ballTile.ink }
             }
+        }
+        // TRACK_APP_MIDNIGHT_R717, beside it
+        Loader
+        {
+            x: control.atNight.x; y: control.atNight.y; width: control.atNight.width; height: control.atNight.height
+            active: control.hasNight
+            sourceComponent: TrackControlMidnight { host: control }
         }
         Tap
         {
@@ -703,6 +728,7 @@ Item
 
         // ------------------------------------------------ DARK TO THE 1
         TrackControlDark { host: control; x: control.atDark.x; y: control.atDark.y; width: control.atDark.width; height: control.atDark.height }
+        TrackControlTop { host: control; visible: control.hasTop; x: control.atTop.x; y: control.atTop.y; width: control.atTop.width; height: control.atTop.height }     // TRACK_APP_ONTOP_R717
 
         // ------------------------------------------------ WIND UP: the light sinks as the room is pulled in towards the DJ
         Rectangle
