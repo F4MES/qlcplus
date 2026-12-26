@@ -175,6 +175,8 @@ struct TrackHandLight                    // one lamp, one frame
     double m = 1.0;                      // the engine's own light on it (0 = out)
     double l = 0.0;                      // the play's (the brighter of the two is seen)
     TrackHandColour colour;
+    double glow = 0.0;                   // TRACK_APP_WHITE_R718: so much of l is only the room's glow round the play (trackHandOut()) ...
+    bool heat = false;                   // ... and this lamp's light has colours of its own (FIRE): WHITE leaves both alone
     unsigned char eyes[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };          // a bar: TrackHandBeamColour for each beam (l > 0 and all 0 = the whole bar in the room's colour)
     /* a head */
     enum Aim { NoAim = 0, Place, Lean, Motor };          // NoAim: the engine's; Place: a place in the room (u, v), also beyond a wall; Lean:
@@ -208,6 +210,7 @@ inline void trackHandOut(const TrackHandStage &s, TrackHandFrame &f, double glow
         TrackHandLight clean;
         clean.m = 0.0;
         clean.l = s.lamps[i].kind == TrackHandLamp::Heads && s.black == false && s.top == false ? glow : 0.0;
+        clean.glow = clean.l;            // TRACK_APP_WHITE_R718
         f[i] = clean;
     }
 }
@@ -273,6 +276,8 @@ public:
     virtual void robbed(TrackHandStage &s) { (void)s; }
     /** the breath before a bang of its own: everything is black */
     virtual bool hushes(double b) const { (void)b; return false; }
+    /** TRACK_APP_WHITE_R718: its colours are what it is (FIRE's heat): WHITE does not take them */
+    virtual bool ownHeat() const { return false; }
     virtual void marks(const TrackHandStage &s, TrackHandMarks *m) const { (void)s; (void)m; }
 
     double back = -1.0;                  // given back: over on this beat (the frame's)

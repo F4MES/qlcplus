@@ -65,6 +65,9 @@
 #define MIDNIGHT_PALE_HUE   "#~ffb450"   // ... and the paler gold of a flash. White stays off: on the strobe lamps it is far too bright
 
 /* ---- ON TOP ---- */
+#define WHITE_HOLD          400          // TRACK_APP_WHITE_R718: ms: held so long, WHITE is off again when he lets go
+#define WHITE_PAGE_MS       3000         // "still held" (CONTROL_HAND_MS): nobody has said so for this long, the finger is gone ...
+#define WHITE_PHONE_MS      1000         // ... and a phone's (its own door has noticed after 600 ms)
 #define ONTOP_BEATS         0.5          // from one to the other
 #define ONTOP_KEEPS         1.05         // beats a lamp that a play of page 3 has lit stays his: out between two hits, never the engine's light under them
 #define ONTOP_WARM          "#ffb86e"    // CONTROL_WARM: when the look has no second colour
@@ -527,6 +530,7 @@ void TrackControl::countPut(Lamp &p, qreal v, bool pale, bool hit)
     // spark): that is the whole of their red and green, never their white. A laser bar's colours are fixed: yellow (countGold())
     p.m = p.l = 0.0;
     p.eyes = 0xFF;
+    p.white = false;                             // TRACK_APP_WHITE_R718
     p.mild = false;
     p.kept = false;
     if (v <= 0.004)
@@ -717,6 +721,7 @@ void TrackControl::topRooms()
         p.roomM = p.m;
         p.roomL = p.l;
         p.roomColour = p.colour;
+        p.roomWhite = p.white;                   // TRACK_APP_WHITE_R718
         p.roomMild = p.mild;
     }
 }
@@ -753,7 +758,7 @@ void TrackControl::topMine(bool dark)
         if (p.his)
         {
             // his own light in the look's own colour would drown in the look
-            if (m_topNow >= 0.5 && p.kind != Laser && p.colour == m_hues.value(p.group))
+            if (m_topNow >= 0.5 && p.kind != Laser && p.white == false && p.colour == m_hues.value(p.group))        // (R718: white is seen as it is)
             {
                 p.colour = topColour(p);
                 if (p.colour.startsWith(QLatin1Char('#')) && p.kind != Heads)
@@ -769,6 +774,7 @@ void TrackControl::topMine(bool dark)
         if (p.roomL > 0.0 && m_topNow >= 0.5)
         {
             p.colour = p.roomColour;
+            p.white = p.roomWhite;
             p.eyes = 0xFF;
         }
         p.l += (l - p.l) * m_topNow;
@@ -798,9 +804,170 @@ bool TrackControl::over(quint32 fixture) const
 }
 
 /* =====================================================================
+ *  WHITE (TRACK_APP_WHITE_R718, Tobias 12-26: "maaske skal vi ogsaa have en hvid i control paa hver side ... ovenpaa resten af lyset"):
+ *  what he plays is white, the rest of the room keeps its colours. Each lamp type's own white, the one his white tile gives, at COLOUR
+ *  LAB's level for it; the group fader and MASTER as on every colour. Who plays, how it moves and what the engine draws: untouched.
+ *  A tap: on, the next one off. Held from 0.4 s: only as long as he holds. AGAIN's hits come round as he played them
+ * ===================================================================== */
+
+void TrackControl::setWhite(bool on, bool atOnce)
+{
+    m_whiteKey.down = false;
+    m_whiteGone.stop();
+    if (on == m_white)
+        return;
+    m_white = on;
+    log(on ? QStringLiteral("white") : QStringLiteral("white-off"));
+    if (m_awake && atOnce)
+        frame();                                 // whatever runs
+    tell(false);
+}
+
+void TrackControl::whiteKey(int phase, int hand, int late)
+{
+    const qint64 now = e->m_clock.elapsed();
+    if (phase == 0)
+    {
+        if (m_white)
+        {
+            setWhite(false);                     // it is on already: off at the touch
+            return;
+        }
+        setWhite(true);
+        m_whiteKey.down = true;
+        m_whiteKey.hand = hand;
+        m_whiteKey.start = now - late;
+    }
+    else if (m_whiteKey.down == false || m_whiteKey.hand != hand)
+        return;                                  // (turned off meanwhile, or another hand's)
+    if (phase <= 1)
+    {
+        if (hand != HandButton)                  // (a controller says it once)
+            m_whiteGone.start(hand == HandPhone ? WHITE_PHONE_MS : WHITE_PAGE_MS);
+        return;
+    }
+    m_whiteKey.down = false;
+    m_whiteGone.stop();
+    if (phase >= 3 || now - late - m_whiteKey.start >= WHITE_HOLD)
+        setWhite(false);
+}
+
+const TrackControl::White &TrackControl::whiteOf(const Lamp &lamp) const
+{
+    // the group's own white scene (colourFunction() gives another look where there is none), and COLOUR LAB's level where the scene does
+    // not carry it itself (as TrackEngine::colourLevel(), which only knows the colour that is on)
+    const auto it = m_whites.constFind(lamp.group);
+    if (it != m_whites.constEnd())
+        return it.value();
+    White w;
+    const QString name = QStringLiteral("white");
+    const quint32 id = e->colourFunction(lamp.group, name);
+    if (id != Function::invalidId() && e->m_funcs.value(id).colour == name)
+    {
+        w.colour = name;
+        qreal level = 1.0;
+        const qreal peak = e->m_r541BakedIds.contains(id) || e->r541Saved(lamp.group, name, &level) == false ? 0.0 : e->r541Peak(id, lamp.group);
+        if (peak > 0.0)
+            w.level = qBound(0.0, level * 255.0 / peak, 1.0);
+    }
+    else if (lamp.kind != Bars && lamp.kind != Laser)
+        w.colour = QStringLiteral("#ffffff");    // a lamp that mixes
+    return m_whites.insert(lamp.group, w).value();
+}
+
+void TrackControl::whites()
+{
+    for (Lamp &p : m_lamps)
+    {
+        if (p.white == false || p.kind == Laser || p.colour.startsWith(QLatin1String("#~")))
+            continue;                            // (the animation laser: whiteLaser(). A bar's beams one by one: paint3())
+        const White &w = whiteOf(p);
+        if (w.colour.isEmpty())
+            p.white = false;                     // it has no white: its own colour
+        else
+            p.colour = w.colour;
+    }
+}
+
+void TrackControl::whiteLaser(Lamp &lamp, bool wait)
+{
+    // the colour channel of the group's own white over whatever picture is on it, and nothing else of that scene (it aims too)
+    if (lamp.kind != Laser)
+        return;
+    quint32 want = Function::invalidId();
+    // (what is flashed last lies on top: a picture that comes while he holds LASER would take the white. So it goes on again after it,
+    // still in the two frames of dark before the picture is lit)
+    if (lamp.white && lamp.l > 0.0 && wait == false)
+    {
+        const QString key = QStringLiteral("white|%1").arg(lamp.dmx);
+        want = m_litIds.value(key, Function::invalidId());
+        if (want == Function::invalidId() || m_litFresh.contains(want) == false || e->m_doc->function(want) == nullptr)
+        {
+            // (his "Flad vifte (hvid default)" is white by name and says nothing of the colour channel: the one that does, "AniWhite")
+            const Fixture *fxi = e->m_doc->fixture(lamp.fixture);
+            QList<SceneValue> values;
+            const QList<TrackFuncInfo *> list = fxi != nullptr ? e->candidates(ENGINE_ROLE_COLOR, lamp.group) : QList<TrackFuncInfo *>();
+            for (const TrackFuncInfo *info : list)
+            {
+                const Scene *source = values.isEmpty() && info->colour == QLatin1String("white") ? qobject_cast<const Scene *>(e->m_doc->function(info->id)) : nullptr;
+                const QList<SceneValue> all = source != nullptr ? source->values() : QList<SceneValue>();
+                for (const SceneValue &sv : all)
+                {
+                    const QLCChannel *qch = sv.fxi == lamp.fixture ? fxi->channel(sv.channel) : nullptr;
+                    if (qch != nullptr && qch->group() == QLCChannel::Colour)
+                        values.append(sv);
+                }
+            }
+            want = values.isEmpty() ? Function::invalidId() : sceneOf(want, key, QStringLiteral("TRACK R718: control %1").arg(key), values);
+        }
+    }
+    if (want == lamp.pale)
+        return;
+    Function *next = e->m_doc->function(want), *old = e->m_doc->function(lamp.pale);
+    if (next != nullptr)
+        next->flash(e->m_doc->masterTimer(), true, true);
+    if (old != nullptr)
+        old->unFlash(e->m_doc->masterTimer());
+    lamp.pale = want;
+}
+
+void TrackControl::whiteBall()
+{
+    // BALL's look is one scene for all its heads, and it is on: only its colour channels change (as mixScene()'s do)
+    const bool on = m_white;
+    if (on == m_ballWhite)
+        return;
+    m_ballWhite = on;
+    Scene *look = qobject_cast<Scene *>(e->m_doc->function(m_ball.look));
+    Lamp head;
+    head.group = m_ball.group;
+    const White &w = whiteOf(head);
+    const Scene *source = w.colour == QLatin1String("white") ? qobject_cast<const Scene *>(e->m_doc->function(e->colourFunction(m_ball.group, w.colour))) : nullptr;
+    if (look == nullptr || source == nullptr)
+        return;
+    for (const SceneValue &sv : std::as_const(m_ballOwn))
+        look->setValue(on ? SceneValue(sv.fxi, sv.channel, uchar(qRound(source->value(sv.fxi, sv.channel) * w.level))) : sv, false, false);
+}
+
+int TrackControl::orangeCode(const Lamp &lamp)
+{
+    // FIRE's middle heat. His bars have no orange, and barCode() then falls back on the room's colour: blue in a fire. Their yellow, as MIDNIGHT's
+    const QString orange = QStringLiteral("orange");
+    const quint32 id = e->colourFunction(lamp.group, orange);
+    if (id != Function::invalidId() && e->m_funcs.value(id).colour == orange)
+        return barCode(lamp, orange);
+    countGold();
+    const int code = m_gold.value(lamp.dmx, 0);
+    return code != 0 ? code : barCode(lamp, orange);
+}
+
+/* =====================================================================
  *  TrackEngine's side of it
  * ===================================================================== */
 
+bool TrackEngine::controlWhite() const { return m_control->white(); }
+void TrackEngine::setControlWhite(bool on) { m_control->setWhite(on); }
+void TrackEngine::controlWhiteKey(int phase) { m_control->whiteKey(phase, m_control->hand(), m_control->late()); }
 QVariantMap TrackEngine::controlCount() const { return m_control->count(); }
 bool TrackEngine::controlMidnightReady() const { return m_control->countReady(); }
 void TrackEngine::controlMidnight(int phase) { m_control->midnight(phase); }

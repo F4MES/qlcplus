@@ -274,6 +274,9 @@ public:
                     continue;
                 const TrackHandFrame before = *f;
                 p->light(with(p.get()), *f);
+                for (size_t i = 0; i < f->size(); i++)                       // TRACK_APP_WHITE_R718: whose light this lamp has now
+                    if ((*f)[i].l > before[i].l || (*f)[i].l < before[i].l || std::equal((*f)[i].eyes, (*f)[i].eyes + 8, before[i].eyes) == false)
+                        (*f)[i].heat = p->ownHeat();
                 const std::map<const TrackHand *, double>::const_iterator t = m_touched.find(p.get());
                 const bool his = held(p.get()) || (t != m_touched.end() && t->second >= dark);
                 if ((dark >= 0.0 && his == false) || (landing && p->tool() == false && p->runs()))

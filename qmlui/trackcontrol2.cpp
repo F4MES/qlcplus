@@ -246,7 +246,7 @@ int TrackControl::strobeTurn(int place, int step) const
     return there.isEmpty() ? -1 : there.at(toAndFro(step, int(there.count())));
 }
 
-void TrackControl::strike(int kind, qreal at, bool loop, int strobe)
+void TrackControl::strike(int kind, qreal at, bool loop, int strobe, bool pale)
 {
     if (placesThere(true).contains(nameOf(kind)) == false)
         return;
@@ -255,6 +255,7 @@ void TrackControl::strike(int kind, qreal at, bool loop, int strobe)
     h.place = strobe == -2 ? strobeTurn(kind, m_placeStep[kind - PlaceBack]++) : strobe;
     h.at = at;
     h.longOne = quiet();
+    h.white = loop == false ? -1 : pale ? 1 : 0;         // TRACK_APP_WHITE_R718
     m_hits.append(h);
     while (m_hits.count() > 80)
         m_hits.removeFirst();
@@ -1426,6 +1427,7 @@ void TrackControl::under(qreal at, qreal in)
                 p.m = 0.0;
                 p.l = v;
                 p.colour = m_hues.value(p.group);
+                p.white = m_white;               // TRACK_APP_WHITE_R718
                 p.mild = true;
             }
     }
@@ -1436,6 +1438,7 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
     // what stands: over the engine's room, under his fingers and his hits
     m_stood.resize(m_lamps.count());
     m_stoodColour.resize(m_lamps.count());
+    m_stoodWhite.resize(m_lamps.count());
     std::fill(m_stood.begin(), m_stood.end(), 0.0);
     if (m_dark.on || thrown)
         return;
@@ -1443,12 +1446,13 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
     const bool chopped = e->m_stutter && e->m_autoDark;      // STUTTER is his hand too
     const bool finger = m_touch.on || m_ghost.on;
     const qreal beatMs = e->m_beatMs > 0.0 ? e->m_beatMs : 500.0;
-    auto put = [](Lamp &p, qreal v, const QString &colour) {
+    auto put = [](Lamp &p, qreal v, const QString &colour, bool pale) {
         if (v > p.l)
         {
             p.l = v;
             p.colour = colour;
             p.eyes = 0xFF;
+            p.white = pale;                      // TRACK_APP_WHITE_R718: his light. The glow of the other heads is the room's
         }
     };
     if (stood())
@@ -1457,7 +1461,7 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
     else if (m_line.on && resting() && finger == false && m_wind.on == false && (m_ball.on && m_ball.lit) == false)
         for (Lamp &p : m_lamps)                  // under a pad the rest is out, but his line runs on
             if (p.kind == Heads && e->r493DiscoHolds(p.fixture) == false)
-                put(p, lineLight(in), m_hues.value(p.group));
+                put(p, lineLight(in), m_hues.value(p.group), m_white);
     auto there = [this](const Lamp &p) {
         if (m_atFinger.contains(p.fixture))
             return 0.0;                          // the finger's: its light is drawn there
@@ -1474,10 +1478,10 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
             if (m_spot.heads.contains(p.fixture))
             {
                 p.m = p.l = 0.0;
-                put(p, up * there(p), QStringLiteral(CONTROL_WARM));
+                put(p, up * there(p), QStringLiteral(CONTROL_WARM), m_white);
             }
             else if (chopped == false)
-                put(p, qMin(qreal(CONTROL_SPOT_REST), glow()), m_hues.value(p.group));
+                put(p, qMin(qreal(CONTROL_SPOT_REST), glow()), m_hues.value(p.group), false);
         }
     }
     if (m_crowd.on && m_lift.on == false && chopped == false)
@@ -1487,7 +1491,7 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
         const qreal v = up * (1.0 + CONTROL_CROWD_LOW + (1.0 - CONTROL_CROWD_LOW) * std::sin(6.283185307 * b / CONTROL_CROWD_BEATS - 0.5)) / 2.0;
         for (Lamp &p : m_lamps)
             if (p.kind == Heads && e->r493DiscoHolds(p.fixture) == false)
-                put(p, v * there(p), QStringLiteral(CONTROL_AMBER));
+                put(p, v * there(p), QStringLiteral(CONTROL_AMBER), m_white);
     }
     if (m_lift.on && chopped == false)
     {
@@ -1497,9 +1501,9 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
         for (Lamp &p : m_lamps)
         {
             if (p.kind == Heads && e->r493DiscoHolds(p.fixture) == false)
-                put(p, v * there(p), m_hues.value(p.group));
+                put(p, v * there(p), m_hues.value(p.group), m_white);
             else if (p.kind == Bars && p.home >= 0 && bars > 0.0)
-                put(p, v * bars, m_hues.value(p.group));
+                put(p, v * bars, m_hues.value(p.group), m_white);
         }
     }
     if (m_roof.on && chopped == false)
@@ -1520,11 +1524,11 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
                 const bool out = wave % 2 == 0;  // the first wave runs out from the DJ and paints the second colour
                 const bool reached = wave >= 0 && (out ? p.place : n - 1 - p.place) < done;
                 const bool second = wave < 0 ? false : reached ? out : out == false;
-                put(p, v, second ? m_others.value(p.group) : m_hues.value(p.group));
+                put(p, v, second ? m_others.value(p.group) : m_hues.value(p.group), m_white);
             }
             else if (p.kind == Heads && m_crowd.on == false && m_lift.on == false && m_spot.on == false
                      && e->r493DiscoHolds(p.fixture) == false && soloed(p) == false)
-                put(p, CONTROL_ROOF_HEADS, m_hues.value(p.group));
+                put(p, CONTROL_ROOF_HEADS, m_hues.value(p.group), false);
         }
     }
     for (int i = 0; i < m_lamps.count(); i++)
@@ -1532,6 +1536,7 @@ void TrackControl::stands(qreal at, qreal in, bool thrown)
         {
             m_stood[i] = m_lamps.at(i).l;
             m_stoodColour[i] = m_lamps.at(i).colour;
+            m_stoodWhite[i] = m_lamps.at(i).white;
         }
     Q_UNUSED(at);
 }
@@ -1546,6 +1551,7 @@ void TrackControl::standsAgain()
         {
             m_lamps[i].l = m_stood.at(i);
             m_lamps[i].colour = m_stoodColour.at(i);
+            m_lamps[i].white = m_stoodWhite.at(i);       // TRACK_APP_WHITE_R718
             m_lamps[i].eyes = 0xFF;
         }
 }
@@ -1554,13 +1560,13 @@ void TrackControl::inks()
 {
     // last: a lamp that has been poured on shows that colour, whatever lights it. Only light on people is warm
     for (Lamp &p : m_lamps)
-        if (p.tint.isEmpty() == false && p.colour.startsWith(QLatin1Char('#')) == false)
+        if (p.tint.isEmpty() == false && p.white == false && p.colour.startsWith(QLatin1Char('#')) == false)
             p.colour = p.tint;
 }
 
 qreal TrackControl::colourOut(const Lamp &p) const
 {
-    return p.colour.startsWith(QLatin1Char('#')) ? 1.0 : e->colourLevel(p.group);
+    return p.colour.startsWith(QLatin1Char('#')) ? 1.0 : p.white ? whiteOf(p).level : e->colourLevel(p.group);       // (TRACK_APP_WHITE_R718)
 }
 
 /* ---- the scenes ---- */

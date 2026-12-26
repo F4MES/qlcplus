@@ -300,7 +300,10 @@ void TrackControl::said3()
     const int land = set.stage.land;
     set.stage.land = TrackHandStage::NoLanding;
     if (land == TrackHandStage::OwnLanding)
+    {
         this->land(false);                       // his own bang: BLACKOUT does not take it
+        m_land.his = true;                       // TRACK_APP_WHITE_R718
+    }
     else if (land == TrackHandStage::RoomLanding)
         landBack();
     for (size_t i = 0; i < set.stage.rings.size(); i++)
@@ -976,6 +979,7 @@ void TrackControl::compose3()
             continue;
         p.l = l;
         p.eyes = 0xFF;
+        p.white = m_white && f.heat == false && f.l > f.glow + 1e-6;     // TRACK_APP_WHITE_R718
         paint3(p, f);
     }
 }
@@ -990,6 +994,19 @@ void TrackControl::paint3(Lamp &p, const TrackHandLight &f)
     p.colour = room;
     if (p.kind == Laser)
         return;
+    if (p.white)
+    {
+        // TRACK_APP_WHITE_R718: a bar's beams that are lit; everything else gets its colour last (whites()), and its level with it (colourOut())
+        if (p.kind == Bars && std::any_of(f.eyes, f.eyes + 8, [](unsigned char eye) { return eye != TrackBeamOff; }))
+        {
+            QString eyes;
+            for (int eye = 0; eye < 8; eye++)
+                eyes += QStringLiteral("%1").arg(f.eyes[eye] != TrackBeamOff ? barCode(p, QStringLiteral("white")) : 0, 2, 16, QLatin1Char('0'));
+            p.colour = QStringLiteral("#~") + eyes;
+            p.l *= whiteOf(p).level;
+        }
+        return;
+    }
     if (p.kind == Bars)
     {
         QString eyes;
@@ -1002,7 +1019,7 @@ void TrackControl::paint3(Lamp &p, const TrackHandLight &f)
             case TrackBeamOff: break;
             case TrackBeamOther: code = barCode(p, other); break;
             case TrackBeamRed: code = barCode(p, QStringLiteral("red")); break;
-            case TrackBeamOrange: code = barCode(p, QStringLiteral("orange")); break;
+            case TrackBeamOrange: code = orangeCode(p); break;       // (TRACK_APP_WHITE_R718)
             case TrackBeamWhite: code = barCode(p, QStringLiteral("white")); break;
             default: code = barCode(p, room); break;
             }

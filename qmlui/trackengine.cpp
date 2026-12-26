@@ -38684,7 +38684,11 @@ void TrackEngine::setLastStage(int stage)
     if (stage == m_lastStage)
         return;
     if (stage != 0)
+    {
         r707End(QStringLiteral("last-track"));   // TRACK_APP_SOLO_R707: the section's own lamps on the next beat
+        if (m_control != nullptr)
+            m_control->setWhite(false, false);   // TRACK_APP_WHITE_R718
+    }
     m_lastStage = stage;
     // R479_LAST_WHITE_STAGE: off the last track (undone, another track, SHOW OFF) or into its
     // house light - the white over the track goes, and the show's colours are its own again

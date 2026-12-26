@@ -203,6 +203,10 @@ public:
     /* ---- ON TOP (TRACK_APP_ONTOP_R717: there too) ---- */
     void setOnTop(bool on);
     bool onTop() const { return m_onTop; }
+    /* ---- WHITE (TRACK_APP_WHITE_R718: there too) ---- */
+    void setWhite(bool on, bool atOnce = true);          // atOnce false: from CONTROL's next frame (the engine is inside a beat)
+    bool white() const { return m_white; }
+    void whiteKey(int phase, int hand, int late);        // his finger: 0 down, 1 still held, 2 up, 3 taken away
     bool over(quint32 fixture) const;                    // over(), for this lamp
 
     /* ---- the engine's side: few and small places ---- */
@@ -214,6 +218,7 @@ public:
     void blackout(bool on);                              // setBlackout(), just before the room goes, or is back
     void lands(int beatInBar);                           // tick(), before the beat is drawn: DARK or WIND UP lands on it, and BLACKOUT lets go
     int hand() const { return m_hand; }                  // whose the calls are: 0 the page, 1 a button, 2 a phone
+    int late() const { return m_late; }                  // ... and how many ms ago (R718)
     qreal poolNow() const;                               // the light at his finger on the floor, across, in room widths: the ring round it
     void mirrors(const QString &group, quint32 aim);     // the bars' mirrors are about to move (to this aim, where there is one)
     bool over() const { return m_over; }                 // CONTROL has the room: the engine's own flashed masks step aside
@@ -253,9 +258,14 @@ private:
         qreal roomM = 1.0, roomL = 0.0;  // the room without his hand: the engine's share, a landing's light and its colour
         QString roomColour;
         bool roomMild = false;
+        /* TRACK_APP_WHITE_R718 */
+        bool white = false, roomWhite = false;           // this frame: the light on it is his, and it is white
+        quint32 pale = 0xFFFFFFFFu;      // the animation laser: the white that lies over its picture
+        bool litWhite = false;           // what lights it now is his white ...
+        qint64 whiteMs = -1000;          // ... since then, over a light in colour
     };
     enum Finger { FingerDark = Kinds, FingerWind };
-    struct Hit { int kind; int place; qreal at; bool longOne; QString colour; };
+    struct Hit { int kind; int place; qreal at; bool longOne; QString colour; int white = -1; };          // white (R718): -1 as WHITE is now; AGAIN's: 1 or 0, as he played it
     struct Held { qreal since; qint64 heardMs; };
     struct Played                        // what AGAIN has heard
     {
@@ -264,9 +274,10 @@ private:
         int kind = 0, place = 0;
         qreal x = 0.0, y = 0.0, dx = 0.0, dy = 0.0;
         bool fast = false;
+        bool white = false;              // TRACK_APP_WHITE_R718: played while WHITE was on
         qreal in = 0.0;                  // its place in the loop
     };
-    struct Wave { qreal x, y, dx, dy, len, at, beats; bool loop; };
+    struct Wave { qreal x, y, dx, dy, len, at, beats; bool loop; bool white = false; };       // (white, R718: only read where it goes round)
     struct Mirrors { bool lost = true; qint64 lowMs = -1000000; };   // the bars': nobody knows where they stand; last seen too low
     enum { NoHome = -1000 };
 
@@ -303,8 +314,8 @@ private:
     bool onStage(int kind) const;
 
     /* playing */
-    void hit(int kind, qreal at, bool loop, int place = -2);
-    void wave(qreal x, qreal y, qreal dx, qreal dy, bool fast, bool loop);
+    void hit(int kind, qreal at, bool loop, int place = -2, bool pale = false);              // pale: AGAIN's, played white (R718)
+    void wave(qreal x, qreal y, qreal dx, qreal dy, bool fast, bool loop, bool pale = false);
     void heard(const Played &p);
     void listen();
     void loopRun(qreal from, qreal to);
@@ -379,7 +390,7 @@ private:
     static QString nameOf(int kind);     // a lamp type or a place
     bool hangsAt(const Lamp &lamp, int place) const;
     int strobeTurn(int place, int step) const;
-    void strike(int kind, qreal at, bool loop, int strobe);
+    void strike(int kind, qreal at, bool loop, int strobe, bool pale);
     bool struck(const Hit &h, const Lamp &p) const;
     bool looped(const QSet<int> &his, const Lamp &p) const;
     bool placePlayed(int place, qreal at) const;
@@ -515,6 +526,13 @@ private:
     bool barsTaken3() const;                             // ... LASER or HARP has the bars, till the 1 that gives them back
     QString topColour(const Lamp &p) const;              // his own colour in a room that is lit: the look's second, or warm white
     void topTurned();                                    // other lamps are his: the engine's own flashed pictures look again
+    /* WHITE (there too) */
+    struct White { QString colour; qreal level = 1.0; }; // what a lamp type calls white ("": it has none), and COLOUR LAB's level for it
+    const White &whiteOf(const Lamp &lamp) const;
+    void whites();                                       // compose(), last: his lamps get the colour
+    void whiteLaser(Lamp &lamp, bool wait = false);      // the animation laser: white over its picture, or off again (wait: the picture has just come)
+    void whiteBall();                                    // BALL's heads
+    int orangeCode(const Lamp &lamp);                    // FIRE's middle heat on a laser bar: its orange, else its yellow
 
     /* the frame */
     void frame();
@@ -566,10 +584,10 @@ private:
     QHash<QString, Mirrors> m_mirrors;
 
     struct { bool on = false; bool held = false; bool drop = false; qreal at = 0.0; } m_dark;       // drop: tapped in the last half beat before one (the count)
-    struct { bool on = false; bool out = false; qreal at = 0.0; bool soft = false; } m_land;       // soft: only the heads (R713)
+    struct { bool on = false; bool out = false; qreal at = 0.0; bool soft = false; bool his = false; } m_land;       // soft: only the heads (R713)
     struct { bool on = false; bool held = false; bool drop = false; bool build = false; qreal at = 0.0, beats = 16.0, let = -1.0; } m_wind;
     struct { bool on = false; bool down = false; bool lit = true; qreal x = 0.5, y = 0.5, up = 0.0, wrote = -1.0; qint64 heardMs = 0; bool knob = false; bool two = false; int hand = 0; qreal late = 0.0; } m_touch;       // two: page 2's (point())
-    struct { bool on = false; qreal x = 0.5, y = 0.5, till = 0.0; } m_ghost;
+    struct { bool on = false; qreal x = 0.5, y = 0.5, till = 0.0; bool white = false; } m_ghost;
     struct { bool on = false; bool lit = false; bool leaving = false; qreal at = 0.0, home = -1.0; quint32 look = 0xFFFFFFFFu, darkId = 0xFFFFFFFFu; bool homing = false; QList<quint32> heads; QString group; qreal since = 0.0; } m_ball;
     QVector<Wave> m_waves;
 
@@ -653,6 +671,7 @@ private:
     qint64 m_frame2Ms = -1;
     QVector<qreal> m_stood;
     QVector<QString> m_stoodColour;
+    QVector<bool> m_stoodWhite;          // TRACK_APP_WHITE_R718
     QHash<int, Aim> m_aims;              // m_turns' index -> where, when it is not at his finger
     QSet<quint32> m_atFinger;            // the heads that are
     QVector<Mirror> m_mirrors2;
@@ -688,6 +707,13 @@ private:
     qint64 m_topMs = -1;
     QSet<int> m_topPads;                 // the lamp types and places he has played since he began
     QVector<qreal> m_topSeen;            // a lamp a play of page 3 has lit: when last (played beats)
+    /* TRACK_APP_WHITE_R718 */
+    bool m_white = false;
+    struct { bool down = false; int hand = 0; qint64 start = 0; } m_whiteKey;             // the finger that turned it on, while nobody knows yet whether it is a tap
+    QTimer m_whiteGone;                  // "still held": nobody has said so for so long, the finger is gone (CONTROL's own frames only run while it has light on)
+    mutable QHash<QString, White> m_whites;              // group -> its white, as m_hues
+    bool m_ballWhite = false;
+    QList<SceneValue> m_ballOwn;         // BALL's heads: the colour channels, as the room has them
 };
 
 #endif

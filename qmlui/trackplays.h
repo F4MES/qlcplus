@@ -870,6 +870,7 @@ class TrackFire : public TrackHand
 public:
     struct Spark { double t = 0.0, v = 0.0, l = 0.2, s = 0.5; };
     const char *name() const override { return "FIRE"; }
+    bool ownHeat() const override { return true; }       // TRACK_APP_WHITE_R718
     bool runs() const override { return m_on; }
     bool goesOn() const override { return false; }
     bool lives() const override { return m_on || m_bang >= 0.0; }

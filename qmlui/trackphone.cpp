@@ -21,6 +21,7 @@
 
 #define TRACK_PHONE_NIGHT 1              // the engine has MIDNIGHT and ON TOP (patch_17b.py writes 0 where it has not)
 #define TRACK_PHONE_TOP 1
+#define TRACK_PHONE_WHITE 1              // ... and WHITE (R718)
 
 namespace
 {
@@ -191,6 +192,19 @@ void TrackPhone::night(int phase, int late)
 #endif
 }
 
+/** TRACK_APP_WHITE_R718: his finger on WHITE: 0 down, 1 still there, 2 up, 3 gone without a word. Tap or hold is reckoned from when it was, not from when the line came */
+void TrackPhone::white(int phase, int late)
+{
+#if TRACK_PHONE_WHITE
+    m_engine->controlBy(PhoneHand, qBound(0, late, StandLate));
+    m_engine->controlWhiteKey(phase);
+    m_engine->controlBy(0, 0);
+#else
+    Q_UNUSED(phase)
+    Q_UNUSED(late)
+#endif
+}
+
 /** the finger is gone - lifted, or nobody has named it. (The hold itself is out of its phone's list already.) */
 void TrackPhone::letGo(const QString &key, const Hold &hold)
 {
@@ -212,6 +226,11 @@ void TrackPhone::letGo(const QString &key, const Hold &hold)
     if (key == QLatin1String("mid"))             // TRACK_APP_MIDNIGHT_R717: a phone gone quiet has made its tap all the same: he let go when it was last heard
     {
         night(2, int(qBound(qint64(0), m_clock.elapsed() - hold.heard, qint64(StandLate))));
+        return;
+    }
+    if (key == QLatin1String("white"))           // TRACK_APP_WHITE_R718: ... on WHITE it is off: nobody knows whether he still holds
+    {
+        white(3, 0);
         return;
     }
     m_engine->controlBy(PhoneHand, 0);
@@ -247,6 +266,11 @@ void TrackPhone::again(const QString &key, const Hold &hold)
     }
     if (key == QLatin1String("mid"))             // TRACK_APP_MIDNIGHT_R717: only the phone's own word makes a hold of it ("mid|1")
         return;
+    if (key == QLatin1String("white"))           // TRACK_APP_WHITE_R718
+    {
+        white(1, 0);
+        return;
+    }
     m_engine->controlBy(PhoneHand, 0);
     if (key == QLatin1String("touch"))
         m_engine->controlTouch(1, hold.x, hold.y);
@@ -501,6 +525,30 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
         night(0, late);
     }
 #endif
+#if TRACK_PHONE_WHITE
+    else if (what == QLatin1String("white"))                     // TRACK_APP_WHITE_R718: "white|0" (on), "white|2|<press>" (lifted), "white|3|<press>" (taken away). It is on: "whiteoff"
+    {
+        const int phase = a.value(0).toInt();
+        if (phase > 0)
+        {
+            if (mine(what, 1) == false)
+                return;
+            phone.holds.remove(what);
+            white(phase == 2 ? 2 : 3, late);
+            return;
+        }
+        // (a touch here is "on", never "the other way": two phones, or a line that comes twice, do not turn it off again)
+        if (late > StandLate || m_engine->controlWhite())
+            return;
+        hold(what, true);
+        white(0, late);
+    }
+    else if (what == QLatin1String("whiteoff"))
+    {
+        if (late <= StandLate)
+            m_engine->setControlWhite(false);
+    }
+#endif
     else if (carryHands(phone, number, late, what, a))
         return;                                                  // TRACK_APP_CONTROL_PHONE3_R714: page 3's
     else if (late > StandLate && what != QLatin1String("move") && what != QLatin1String("drop"))
@@ -696,6 +744,9 @@ QString TrackPhone::state()
 #endif
 #if TRACK_PHONE_TOP
     s += QStringLiteral(",\"tp\":") + b(e->controlOnTop());              // TRACK_APP_ONTOP_R717
+#endif
+#if TRACK_PHONE_WHITE
+    s += QStringLiteral(",\"wh\":") + b(e->controlWhite());              // TRACK_APP_WHITE_R718. (Not there: no key)
 #endif
     return s + QLatin1Char('}');
 }

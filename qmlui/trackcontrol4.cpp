@@ -576,6 +576,7 @@ void TrackControl::pullUnder(qreal at)
                 p.l = level;
                 p.eyes = eyes;
                 p.colour = his ? colour : m_hues.value(p.group);
+                p.white = false;             // TRACK_APP_WHITE_R718
             }
             continue;
         }
@@ -583,6 +584,7 @@ void TrackControl::pullUnder(qreal at)
         if (flare > 0.03 && flare > p.l)
         {
             p.l = flare;
+            p.white = false;
             p.colour = his ? colour : p.kind == Strobes ? m_others.value(p.group) : m_hues.value(p.group);
         }
     }

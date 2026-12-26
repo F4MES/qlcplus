@@ -102,6 +102,7 @@ private:
     int freeFinger() const;
     void looks(const QString &what);
     void night(int phase, int late);     // TRACK_APP_MIDNIGHT_R717
+    void white(int phase, int late);     // TRACK_APP_WHITE_R718
     QString stateHands() const;
     QString movingHands() const;
     QString placesHands() const;

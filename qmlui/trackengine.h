@@ -548,6 +548,8 @@ class TrackEngine : public QObject
     Q_PROPERTY(QVariantMap controlCount READ controlCount NOTIFY controlMoved)
     Q_PROPERTY(bool controlMidnightReady READ controlMidnightReady NOTIFY controlChanged)
     Q_PROPERTY(bool controlOnTop READ controlOnTop WRITE setControlOnTop NOTIFY controlChanged)
+    // TRACK_APP_WHITE_R718 (trackcontrol5.cpp): everything he plays in CONTROL is white
+    Q_PROPERTY(bool controlWhite READ controlWhite WRITE setControlWhite NOTIFY controlChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -3304,6 +3306,10 @@ public:
     Q_INVOKABLE void controlMidnight(int phase);
     bool controlOnTop() const;
     Q_INVOKABLE void setControlOnTop(bool on);
+    // TRACK_APP_WHITE_R718: a state; and his finger on the key: 0 down, 1 still held, 2 up, 3 taken away (a tap or a hold: decided here)
+    bool controlWhite() const;
+    Q_INVOKABLE void setControlWhite(bool on);
+    Q_INVOKABLE void controlWhiteKey(int phase);
     // TRACK_APP_CONTROL2_R713 (all of it in trackcontrol2.cpp)
     void controlBy(int hand, int late);                      // whose the next calls are (0 the page, 1 a button, 2 a phone), played so many ms ago
     void controlLetGo();                                     // every finger of that hand is off

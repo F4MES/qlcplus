@@ -125,6 +125,8 @@ TrackControl::TrackControl(TrackEngine *engine)
     m_timer.setInterval(CONTROL_FRAME_MS);
     m_timer.setTimerType(Qt::PreciseTimer);
     QObject::connect(&m_timer, &QTimer::timeout, e, [this]() { frame(); });
+    m_whiteGone.setSingleShot(true);         // TRACK_APP_WHITE_R718
+    QObject::connect(&m_whiteGone, &QTimer::timeout, e, [this]() { whiteKey(3, m_whiteKey.hand, 0); });
 }
 
 TrackControl::~TrackControl()
@@ -590,11 +592,11 @@ int TrackControl::walk(int kind)
  *  The pads
  * ===================================================================== */
 
-void TrackControl::hit(int kind, qreal at, bool loop, int place)
+void TrackControl::hit(int kind, qreal at, bool loop, int place, bool pale)
 {
     if (kind >= PlaceBack)
     {
-        strike(kind, at, loop, place);       // TRACK_APP_CONTROL2_R713
+        strike(kind, at, loop, place, pale); // TRACK_APP_CONTROL2_R713
         return;
     }
     QString group;
@@ -609,6 +611,7 @@ void TrackControl::hit(int kind, qreal at, bool loop, int place)
     h.at = at;
     h.longOne = quiet();
     h.colour = hue(group);
+    h.white = loop == false ? -1 : pale ? 1 : 0;         // TRACK_APP_WHITE_R718
     m_hits.append(h);
     while (m_hits.count() > 80)
         m_hits.removeFirst();
@@ -726,6 +729,7 @@ void TrackControl::giveBack()
     pullOff();                               // TRACK_APP_NEXT_R714
     giveBack3();                             // TRACK_APP_HANDS_R714
     setOnTop(false);                         // TRACK_APP_ONTOP_R717
+    setWhite(false);                         // TRACK_APP_WHITE_R718
 }
 
 bool TrackControl::busy() const { return m_held.isEmpty() == false || (m_touch.on && m_touch.down); }
@@ -736,6 +740,7 @@ void TrackControl::land(bool outwards)
 {
     // the landing: the whole room once - from everywhere, or out from the DJ
     m_land.on = true;
+    m_land.his = false;                      // TRACK_APP_WHITE_R718
     m_land.soft = false;
     m_land.out = outwards;
     m_land.at = played(e->m_clock.elapsed());
@@ -852,6 +857,7 @@ int TrackControl::darkBeats() const
 void TrackControl::heard(const Played &p)
 {
     m_heard.append(p);
+    m_heard.last().white = m_white;          // TRACK_APP_WHITE_R718: it comes round as he played it
     while (m_heard.isEmpty() == false && (m_heard.first().at < p.at - 21.0 || m_heard.count() > 400))
         m_heard.removeFirst();
 }
@@ -876,7 +882,7 @@ void TrackControl::listen()
     // the same thing twice in a row is one loop, not two
     auto name = [](const Played &p, int len) {
         const qreal f = p.at / len - std::floor(p.at / len);
-        return (p.what == 0 ? p.kind : 9) * 1000 + int(std::floor(f * len * 4 + 0.5)) % (len * 4);
+        return (p.what == 0 ? p.kind : 9) * 1000 + int(std::floor(f * len * 4 + 0.5)) % (len * 4) + (p.white ? 1000000 : 0);      // (R718: once in colour and once white is not twice the same)
     };
     for (int len = 4; len <= 8; len += 4)
     {
@@ -965,15 +971,16 @@ void TrackControl::loopRun(qreal from, qreal to)
             if (t <= m_loopFrom + 0.05)
                 continue;
             if (p.what == 0)
-                hit(p.kind, at - (to - t), true, p.place);
+                hit(p.kind, at - (to - t), true, p.place, p.white);
             else if (p.what == 2)
-                wave(p.x, p.y, p.dx, p.dy, p.fast, true);
+                wave(p.x, p.y, p.dx, p.dy, p.fast, true, p.white);
             else
             {
                 m_ghost.on = true;
                 m_ghost.x = p.x;
                 m_ghost.y = p.y;
                 m_ghost.till = at + 0.6;
+                m_ghost.white = p.white;         // TRACK_APP_WHITE_R718
             }
         }
     }
@@ -1098,6 +1105,8 @@ void TrackControl::midi(const QString &what, bool down)
         dark(down, true);
     else if (what == QLatin1String("wind"))
         wind(down, true);
+    else if (what == QLatin1String("white"))
+        whiteKey(down ? 0 : 2, HandButton, 0);           // TRACK_APP_WHITE_R718
     else if (down == false)
         return;
     else if (what == QLatin1String("again"))
@@ -1149,7 +1158,7 @@ void TrackControl::throwLight(qreal x, qreal y, qreal dx, qreal dy, bool fast)
     tell(false);
 }
 
-void TrackControl::wave(qreal x, qreal y, qreal dx, qreal dy, bool fast, bool loop)
+void TrackControl::wave(qreal x, qreal y, qreal dx, qreal dy, bool fast, bool loop, bool pale)
 {
     const qreal at = played(e->m_clock.elapsed()), l = std::hypot(dx, dy);
     if (l < 1e-9)
@@ -1166,6 +1175,7 @@ void TrackControl::wave(qreal x, qreal y, qreal dx, qreal dy, bool fast, bool lo
     w.at = at;
     w.beats = std::ceil(at + (fast ? 0.7 : 1.5)) - at;       // it starts at once and reaches the far wall on a beat
     w.loop = loop;
+    w.white = pale;                          // TRACK_APP_WHITE_R718
     m_waves.append(w);
     while (m_waves.count() > 12)
         m_waves.removeFirst();
@@ -1856,6 +1866,20 @@ bool TrackControl::ballBuild()
     m_ball.darkId = mineDark->id();
     m_ball.heads = heads;
     m_ball.group = group;
+    // TRACK_APP_WHITE_R718: the heads' colour channels as the room has them (one the look does not write stands at nought)
+    m_ballWhite = false;
+    m_ballOwn.clear();
+    for (quint32 f : heads)
+    {
+        const Fixture *fxi = e->m_doc->fixture(f);
+        const quint32 dimmer = fxi != nullptr ? e->dimmerChannel(e->m_doc->fixture(f)) : QLCChannel::invalid();
+        for (quint32 ch = 0; fxi != nullptr && ch < fxi->channels(); ch++)
+        {
+            const QLCChannel *qch = fxi->channel(ch);
+            if (qch != nullptr && ch != dimmer && (qch->group() == QLCChannel::Colour || (qch->group() == QLCChannel::Intensity && qch->colour() != QLCChannel::NoColour)))
+                m_ballOwn.append(SceneValue(f, ch, mine->value(f, ch)));
+        }
+    }
     return true;
 }
 
@@ -2375,6 +2399,8 @@ void TrackControl::stop(const QString &why)
     {
         m_onTop = false;                     // TRACK_APP_ONTOP_R717
         m_topNow = 0.0;
+        m_white = m_whiteKey.down = false;   // TRACK_APP_WHITE_R718
+        m_whiteGone.stop();
     }
     if (m_landing && why == QLatin1String("stop"))
         m_wait.on = false;                   // ENERGY 0 has just fallen: the start scene
@@ -2530,6 +2556,7 @@ void TrackControl::wake()
         lamp.levelNow = -1.0;
         lamp.levelOn = false;
         lamp.lit = Function::invalidId();
+        lamp.pale = Function::invalidId();   // TRACK_APP_WHITE_R718
     }
     m_timer.start();
 }
@@ -2549,6 +2576,8 @@ void TrackControl::letGo()
         for (Lamp &lamp : m_lamps)
         {
             lampOff(lamp);
+            lamp.white = false;
+            whiteLaser(lamp);                // TRACK_APP_WHITE_R718
             Function *rest = e->m_doc->function(lamp.rest);
             if (rest != nullptr)
             {
@@ -2807,6 +2836,7 @@ void TrackControl::compose(qint64 now)
         m_hueMs = now;
         m_hues.clear();
         m_others.clear();
+        m_whites.clear();                    // TRACK_APP_WHITE_R718
         for (const Lamp &p : std::as_const(m_lamps))
             if (m_hues.contains(p.group) == false)
             {
@@ -2821,13 +2851,16 @@ void TrackControl::compose(qint64 now)
         p.l = 0.0;
         p.eyes = 0xFF;
         p.colour = hues.value(p.group);
+        p.white = false;
     }
-    auto raise = [](Lamp &p, qreal v, const QString &colour) {
+    // (TRACK_APP_WHITE_R718: `pale`: this light is his, and white. The colour itself comes last: whites())
+    auto raise = [](Lamp &p, qreal v, const QString &colour, bool pale = false) {
         if (v > p.l)
         {
             p.l = v;
             p.colour = colour;
             p.eyes = 0xFF;
+            p.white = pale;
         }
     };
     auto all = [this](qreal f) {
@@ -2890,7 +2923,8 @@ void TrackControl::compose(qint64 now)
                 // first beat every lamp of them is CONTROL's (never bars that may not be lit now), from the next the programme's
                 if (x < 0.9995 && (p.kind == Strobes || p.kind == Minis || (p.kind == Bars && safe(p.group, now))))
                     p.m = 0.0;
-                raise(p, std::exp(-1.25 * x), p.kind == Strobes ? others.value(p.group) : hues.value(p.group));
+                raise(p, std::exp(-1.25 * x), p.kind == Strobes ? others.value(p.group) : hues.value(p.group),
+                      m_land.his && m_white && x < 0.9995);      // (R718: a bang of his own: its first beat, from the next one the room is the engine's)
             }
         }
     topRooms();                              // TRACK_APP_ONTOP_R717: the room without his hand
@@ -2905,6 +2939,7 @@ void TrackControl::compose(qint64 now)
             p.m = 0.0;
             p.l = p.kind == Laser || soloed(p) ? 0.0 : p.kind == Minis || p.y <= wall ? v : 0.0;
             p.colour = p.kind == Strobes ? others.value(p.group) : hues.value(p.group);
+            p.white = m_white;               // TRACK_APP_WHITE_R718
             p.eyes = 0xFF;
             if (p.kind == Bars)
             {
@@ -2929,6 +2964,7 @@ void TrackControl::compose(qint64 now)
     {
         const qreal fx = finger ? m_touch.x : m_ghost.x, fy = finger ? m_touch.y : m_ghost.y;
         const qreal pump = quiet() ? 1.0 : 0.5 + 0.5 * std::exp(-2.6 * in);
+        const bool pale = finger ? m_white : m_ghost.white;      // TRACK_APP_WHITE_R718
         qreal head = 9.0, strobe = 9.0;
         for (const Lamp &p : std::as_const(m_lamps))
         {
@@ -2954,13 +2990,14 @@ void TrackControl::compose(qint64 now)
                 const qreal w = qMax(0.0, d - head * 0.8);
                 const Turn *t = turnOf(p.fixture);
                 raise(p, m_turns.isEmpty() ? std::exp(-(w * w) / (2.0 * 0.15 * 0.15)) * pump
-                                           : t != nullptr && t->on ? t->there * pump : 0.0, own);
+                                           : t != nullptr && t->on ? t->there * pump : 0.0, own, pale);
                 glows(p, qMin(CONTROL_REST_TOUCH, soft));
             }
             else if (p.kind == Strobes)
             {
                 p.l = d <= strobe + 1e-9 && strobe < 0.2 ? 0.6 * pump : 0.0;
                 p.colour = own;
+                p.white = pale;
             }
             else if (p.kind == Bars)
             {
@@ -2976,12 +3013,14 @@ void TrackControl::compose(qint64 now)
                 }
                 p.l = best;
                 p.colour = own;
+                p.white = pale;
                 p.eyes = eyes;
             }
             else if (p.kind == Minis)
             {
                 p.l = d < 0.16 ? pump : 0.0;
                 p.colour = own;
+                p.white = pale;
             }
             p.his = p.l > (p.kind == Heads ? 0.05 : 0.0);        // TRACK_APP_ONTOP_R717: (a head that turns to him is his by its aim)
         }
@@ -3004,7 +3043,7 @@ void TrackControl::compose(qint64 now)
                 continue;                    // behind his hand
             const qreal since = x - qBound(0.0, along / w.len, 1.0) * w.beats;
             const qreal g = since < -0.05 * w.beats ? 0.0 : since < 0.0 ? 1.0 : std::exp(-since / (0.2 * w.beats));
-            raise(p, g > 0.02 ? g : 0.0, p.kind == Minis ? hues.value(p.group) : others.value(p.group));
+            raise(p, g > 0.02 ? g : 0.0, p.kind == Minis ? hues.value(p.group) : others.value(p.group), w.loop ? w.white : m_white);
             p.his = p.his || g > 0.02;       // TRACK_APP_ONTOP_R717: while the crest is on it
         }
     }
@@ -3016,12 +3055,16 @@ void TrackControl::compose(qint64 now)
             continue;
         for (Lamp &p : m_lamps)
             if (h.kind >= PlaceBack ? struck(h, p) : p.kind == h.kind && (h.place < 0 || h.place == p.place))
-                raise(p, p.kind == Laser ? (v > 0.18 ? 1.0 : 0.0) : v, h.kind >= PlaceBack ? hues.value(p.group) : h.colour);
+                raise(p, p.kind == Laser ? (v > 0.18 ? 1.0 : 0.0) : v, h.kind >= PlaceBack ? hues.value(p.group) : h.colour,
+                      h.white < 0 ? m_white : h.white > 0);
     }
     if (m_held.contains(Laser) && in < 0.8)
         for (Lamp &p : m_lamps)
             if (p.kind == Laser)
+            {
                 p.l = 1.0;
+                p.white = m_white;           // TRACK_APP_WHITE_R718
+            }
     if (counted())
         for (Lamp &p : m_lamps)
             if (p.kind == Laser)
@@ -3049,6 +3092,7 @@ void TrackControl::compose(qint64 now)
                     p.m = 0.0;
             }
     inks();                                  // TRACK_APP_CONTROL2_R713: a lamp that has been poured on shows that colour
+    whites();                                // TRACK_APP_WHITE_R718: ... but what he plays while WHITE is on
 }
 
 void TrackControl::show(qint64 now)
@@ -3157,6 +3201,8 @@ void TrackControl::show(qint64 now)
         }
         qreal out = p.l * e->masterOut() * e->m_groupTrim.value(p.group, 1.0) * colourOut(p);
         if (p.kind == Laser)
+            whiteLaser(p, m_pictureMs >= 0 && now - m_pictureMs < qint64(MasterTimer::tick()));     // TRACK_APP_WHITE_R718: before it is lit
+        if (p.kind == Laser)
             out = p.l > 0.0 && (laserStage || (m_pictureMs >= 0 && now - m_pictureMs >= 2 * qint64(MasterTimer::tick()))) ? 1.0 : 0.0;
         if (out <= 0.004)
         {
@@ -3168,7 +3214,8 @@ void TrackControl::show(qint64 now)
         {
             // its colour: over an engine's light that is down, or on a lamp the engine has dark. On a lamp of the engine's own
             // picture at full the engine's colour stays, and CONTROL only lifts the level
-            const bool lifts = p.m >= 0.999 && e->m_cast.contains(p.group) && e->m_autoDark == false && e->m_blackout == false
+            // (TRACK_APP_WHITE_R718: white is white on it all the same)
+            const bool lifts = p.m >= 0.999 && p.white == false && e->m_cast.contains(p.group) && e->m_autoDark == false && e->m_blackout == false
                             && (e->m_active.contains(QStringLiteral("col:") + p.group) || e->m_active.contains(QStringLiteral("mot:") + p.group));
             const quint32 want = lifts ? tinted(p) : litScene(p, p.colour, p.eyes);
             if (want == Function::invalidId() && lifts == false)
@@ -3184,7 +3231,14 @@ void TrackControl::show(qint64 now)
                 if (old != nullptr)
                     old->unFlash(timer);
                 p.lit = want;
+                if (p.white && p.litWhite == false && p.levelOn)
+                    p.whiteMs = now;                     // TRACK_APP_WHITE_R718
+                p.litWhite = p.white;
             }
+            // (TRACK_APP_WHITE_R718: a level is on the lamp a tick before a colour is: a white hit out of the glow would begin in the glow's
+            // colour, at full. So it waits for its white, and never sinks meanwhile)
+            if (p.white && p.levelOn && now - p.whiteMs < 3 * qint64(MasterTimer::tick()) / 2)
+                out = qMin(out, p.levelNow);
         }
         Function *level = e->m_doc->function(p.level);
         if (level == nullptr)
@@ -3205,6 +3259,7 @@ void TrackControl::show(qint64 now)
     m_rest = rest;
     if (m_ball.on)
     {
+        whiteBall();                         // TRACK_APP_WHITE_R718
         Function *look = e->m_doc->function(m_ball.look);
         const bool dark = m_ball.lit == false || black || m_dark.on || e->m_groupOff.contains(m_ball.group) || full(m_ball.group);
         if (look != nullptr)
@@ -3278,7 +3333,7 @@ void TrackControl::tell(bool moved)
           .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
     now += pullTold() + told2() + told3();                // TRACK_APP_CONTROL2_R713, TRACK_APP_HANDS_R714
     m_countTold = countReady();
-    now += QStringLiteral("|%1|%2|%3").arg(m_count.state).arg(m_countTold).arg(m_onTop);      // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717
+    now += QStringLiteral("|%1|%2|%3|%4").arg(m_count.state).arg(m_countTold).arg(m_onTop).arg(m_white);        // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717, TRACK_APP_WHITE_R718
     if (now == m_told)
         return;
     m_told = now;
@@ -3377,6 +3432,7 @@ QList<QStringList> TrackEngine::controlMidiTargets()
     add(QStringLiteral("midnight"), QStringLiteral("MIDNIGHT"), 1);                 // TRACK_APP_MIDNIGHT_R717
     add(QStringLiteral("count-in"), QStringLiteral("COUNT TO THE DROP"), 1);
     add(QStringLiteral("on-top"), QStringLiteral("ON TOP"), 1);                     // TRACK_APP_ONTOP_R717
+    add(QStringLiteral("white"), QStringLiteral("WHITE"), 2);                       // TRACK_APP_WHITE_R718: a tap, or held
     add(QStringLiteral("wait"), QStringLiteral("WAIT FOR"), 1);
     add(QStringLiteral("the1"), QStringLiteral("ON THE 1"), 1);
     add(QStringLiteral("clear"), QStringLiteral("CLEAR"), 1);
