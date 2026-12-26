@@ -165,6 +165,8 @@ void TrackControl::letGoHand()
             wind(false);
         else if (key == FingerLift)
             lift(m_lift.p, false);
+        else if (key == FingerMidnight)
+            midnight(3);                     // TRACK_APP_MIDNIGHT_R717
         else if (key == FingerCrowd || key == FingerRoof || key == FingerFlip)
         {
             if (standOf(key).held)
@@ -402,6 +404,11 @@ void TrackControl::landBack()
     // on the same beat (the way out of it is DARK TO THE 1 and WIND UP: lands())
     if (e->m_blackout)
         return;
+    if (m_topNow >= 1.0)
+    {
+        m_backBeat = m_backOne = m_backAt = -1.0;            // TRACK_APP_ONTOP_R717: the room was never away
+        return;
+    }
     land(false);
     m_land.soft = quiet();
 }
@@ -1217,7 +1224,8 @@ bool TrackControl::runs2() const { return m_crowd.on || m_roof.on || m_lift.on |
 
 QString TrackControl::running() const
 {
-    return m_loopL > 0 ? QStringLiteral("AGAIN") : m_ball.on ? QStringLiteral("BALL") : m_crowd.on ? QStringLiteral("CROWD")
+    return m_count.state != CountOff ? QStringLiteral("MIDNIGHT")            // TRACK_APP_MIDNIGHT_R717
+         : m_loopL > 0 ? QStringLiteral("AGAIN") : m_ball.on ? QStringLiteral("BALL") : m_crowd.on ? QStringLiteral("CROWD")
          : m_roof.on ? QStringLiteral("ROOF") : m_spot.on ? QStringLiteral("SPOT") : m_line.on ? QStringLiteral("DRAW")
          : m_lift.on ? QStringLiteral("LIFT") : m_flip.on ? QStringLiteral("FLIP") : running3();
 }
@@ -1236,6 +1244,7 @@ QVariantList TrackControl::going() const
         m.insert(QStringLiteral("state"), leaves ? 2 : 1);
         out << m;
     };
+    add(QStringLiteral("MIDNIGHT"), m_count.state != CountOff, m_count.state == CountArmed);     // TRACK_APP_MIDNIGHT_R717: armed, it blinks
     add(QStringLiteral("AGAIN"), m_loopL > 0 || m_restKinds.isEmpty() == false, m_loopL <= 0);
     add(QStringLiteral("BALL"), m_ball.on, m_ball.leaving);
     add(QStringLiteral("CROWD"), m_crowd.on, m_crowd.off >= 0.0);
@@ -1277,6 +1286,8 @@ void TrackControl::end(const QString &what)
             else
                 again();
         }
+        else if (name == QLatin1String("MIDNIGHT"))
+            countOff(QStringLiteral("chip"));    // TRACK_APP_MIDNIGHT_R717
         else if (name == QLatin1String("BALL"))
             ball();                              // (it knows both)
         else if (name == QLatin1String("SPOT"))
@@ -1994,7 +2005,7 @@ void TrackControl::mirrors2(qint64 now, qreal dt)
     const bool runs = m_roof.on || m_lift.on;
     const bool homes = runs && barsLeft(played(now)) <= CONTROL_BARS_HOMES
                     && (m_barsMine.isEmpty() || std::none_of(m_lamps.constBegin(), m_lamps.constEnd(), [](const Lamp &p) { return p.kind == Bars && p.levelOn; }));
-    const bool want = (runs && homes == false) || bars3();
+    const bool want = (runs && homes == false) || bars3() || countBars();       // TRACK_APP_MIDNIGHT_R717: and the count, at home
     if (want)
         for (const Mirror &m : std::as_const(m_mirrors2))
             if (m_barsMine.contains(m.group) == false)
@@ -2057,6 +2068,8 @@ void TrackControl::mirrors2(qint64 now, qreal dt)
             const quint32 theirs = e->m_active.value(QStringLiteral("pos:") + group, Function::invalidId());
             if (theirs != Function::invalidId() && tooLow(underHome(group, theirs)))
                 m_barsBack.insert(group, now + CONTROL_FAR2_MS);
+            else if (m_count.dark > now)
+                m_barsBack.insert(group, m_count.dark);          // TRACK_APP_MIDNIGHT_R717: he tapped the count away: they go over in the dark
             mirrors(group, theirs);
         }
     }

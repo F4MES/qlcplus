@@ -47,6 +47,7 @@
 #else
 #define CONTROL_HANDS2 0
 #endif
+#include "trackpillar.h"                 // TRACK_APP_PILLAR_R717
 #if __has_include("trackaim.h")
 #include "trackaim.h"
 #include "trackbeam.h"
@@ -93,7 +94,7 @@ struct TrackControl::Hands
 
 namespace
 {
-const char *const handOrder[] = { "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP", "LASER" };      // the mockup's, four over three
+const char *const handOrder[] = { "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "PILLAR", "HARP", "LASER" };      // the mockup's, and PILLAR (R717)
 const qreal beamLong = 0.085;            // a laser bar is this long, of the room's length (trackcontrol.cpp's barLong)
 
 QVariantMap marksMap(const TrackHandMarks &m)
@@ -140,6 +141,7 @@ TrackControl::Hands *TrackControl::hands()
         set.add(new TrackSwing);
         set.add(new TrackHarp);
         set.add(new TrackLaser);
+        set.add(new TrackPillar);                // TRACK_APP_PILLAR_R717
 #if CONTROL_HANDS2
         std::vector<TrackHand *> more;
         trackHandsMore(&more);
@@ -195,6 +197,17 @@ void TrackControl::clock3(qint64 now)
         h->built = true;
         s.lamps.clear();
         s.beams.clear();
+        // TRACK_APP_PILLAR_R717: how he himself aims each head at the pillar: CENTER COLUMN's scene (headHoldFunction())
+        const Scene *column = nullptr;
+        const QString columnName = QString::fromUtf8("S\xc3\xb8jle stop");
+        const QList<Function *> all = e->m_doc->functions();
+        for (const Function *f : all)
+        {
+            const Scene *sc = column == nullptr ? qobject_cast<const Scene *>(f) : nullptr;
+            if (sc != nullptr && sc->name().startsWith(columnName, Qt::CaseInsensitive))
+                column = sc;
+        }
+        const QList<SceneValue> columnValues = column != nullptr ? column->values() : QList<SceneValue>();
         for (int i = 0; i < m_lamps.count(); i++)
         {
             const Lamp &p = m_lamps.at(i);
@@ -203,6 +216,21 @@ void TrackControl::clock3(qint64 now)
             l.dmx = p.dmx;
             l.u = p.x * TRACK_HAND_WIDE;
             l.v = p.kind == Minis ? 0.04 : p.y;
+            const Fixture *fxi = p.kind == Heads ? e->m_doc->fixture(p.fixture) : nullptr;
+            int aim[4] = { -1, 0, -1, 0 };               // pan, its fine, tilt, its fine
+            for (const SceneValue &sv : columnValues)
+            {
+                const QLCChannel *qch = fxi != nullptr && sv.fxi == p.fixture ? fxi->channel(sv.channel) : nullptr;
+                const int k = qch == nullptr ? -1 : qch->preset() == QLCChannel::PositionPan ? 0 : qch->preset() == QLCChannel::PositionPanFine ? 1
+                            : qch->preset() == QLCChannel::PositionTilt ? 2 : qch->preset() == QLCChannel::PositionTiltFine ? 3 : -1;
+                if (k >= 0)
+                    aim[k] = int(sv.value);
+            }
+            if (aim[0] >= 0 && aim[2] >= 0)
+            {
+                l.columnPan = 256 * aim[0] + aim[1];
+                l.columnTilt = 256 * aim[2] + aim[3];
+            }
             s.lamps.push_back(l);
             if (p.kind != Bars)
                 continue;
@@ -223,7 +251,9 @@ void TrackControl::clock3(qint64 now)
     }
     s.beat = e->m_beatMs > 0.0 ? e->m_beatMs / 1000.0 : 0.5;
     s.quiet = quiet();
+    s.kick = quiet() == false && e->r501KickAt(m_beat, false) != 0;      // TRACK_APP_PILLAR_R717 (-1: nobody has measured it: there is one)
     s.black = e->m_blackout;
+    s.top = m_topNow >= 0.5;                     // TRACK_APP_ONTOP_R717
     s.still = stalled(now);
     s.end = m_toNext > 0 && m_next.isEmpty() == false ? 4.0 * m_bar + m_inBar + m_toNext : 1e9;
     h->set.clock(grid(now), qreal(now) / 1000.0);
@@ -520,6 +550,17 @@ bool TrackControl::hand3(const QString &what, bool down)
             set.said(p);
         }
     }
+    else if (what == QLatin1String("hand-pillar"))
+    {
+        TrackPillar *p = static_cast<TrackPillar *>(set.play("PILLAR"));         // TRACK_APP_PILLAR_R717
+        if (set.state(p) != 0)
+            set.give("PILLAR");
+        else if (handBegins(p))
+        {
+            p->heart(set.begins(p));
+            set.said(p);
+        }
+    }
     else if (what == QLatin1String("hand-two-go"))
     {
         if (m_hands->heard.contains(HAND_KNOB_TWO))
@@ -557,6 +598,19 @@ bool TrackControl::handKnob(const QString &what, qreal v)
         run(QStringLiteral("HARP"), HAND_KNOB_HARP, 0.5, v);
     else if (what == QLatin1String("hand-laser"))
         run(QStringLiteral("LASER"), HAND_KNOB_LASER, 0.5, v);
+    else if (what == QLatin1String("hand-pillar-reach"))
+    {
+        TrackPillar *p = static_cast<TrackPillar *>(h->set.play("PILLAR"));      // TRACK_APP_PILLAR_R717
+        clock3(now);
+        if (handBegins(p))
+        {
+            p->pull(v, p->runs() ? h->set.stage : h->set.begins(p));
+            h->set.said(p);
+            said3();
+            frame();
+            tell(false);
+        }
+    }
     else if (what == QLatin1String("hand-fire"))
     {
         TrackFire *p = static_cast<TrackFire *>(h->set.play("FIRE"));
@@ -603,6 +657,8 @@ QList<QStringList> TrackControl::midiTargets3() const
         add("hand-roulette", "ROULETTE", 1);
         add("hand-fire", "FIRE", 0);
         add("hand-swing", "SWING", 1);
+        add("hand-pillar", "PILLAR", 1);         // TRACK_APP_PILLAR_R717
+        add("hand-pillar-reach", "PILLAR REACH", 0);
 #if CONTROL_HANDS2
         const std::vector<TrackHandTarget> &more = trackHandsMoreTargets();
         for (const TrackHandTarget &t : more)
@@ -866,6 +922,9 @@ void TrackControl::frame3(qint64 now)
     h->shown = true;
 }
 
+bool TrackControl::hushed3() const { return m_hands.isNull() == false && m_hands->shown && m_hands->set.hushed; }          // TRACK_APP_ONTOP_R717
+bool TrackControl::barsTaken3() const { return m_hands.isNull() == false && (m_hands->set.play("LASER")->lives() || m_hands->set.play("HARP")->lives()); }
+
 bool TrackControl::isDrop3() const { return m_state == QLatin1String("drop") && m_beat == m_section; }
 
 /* =====================================================================
@@ -880,6 +939,9 @@ void TrackControl::compose3()
     if (m_hands.isNull() || m_hands->shown == false || m_hands->frame.size() != size_t(m_lamps.count()))
         return;
     const bool room = m_hands->set.room();
+    const qreal seenAt = played(e->m_clock.elapsed());
+    if (m_topSeen.count() != m_lamps.count())
+        m_topSeen = QVector<qreal>(m_lamps.count(), -1000.0);
     auto thereOf = [this](const Lamp &p) {
         const Turn *t = turnOf(p.fixture);
         return t == nullptr || t->on == false ? (m_turns.isEmpty() ? 1.0 : 0.0) : t->there;
@@ -896,6 +958,11 @@ void TrackControl::compose3()
             if (f.clear && f.aim == TrackHandLight::Place && sees3(p, f) == false)
                 l = 0.0;
         }
+        // TRACK_APP_ONTOP_R717: this lamp is his: the play turns it, or has lit it within the last beat (topMine())
+        if (f.m <= 0.0 && f.aim != TrackHandLight::NoAim && m_hands->set.stage.lamps.at(size_t(i)).on)
+            p.his = true;
+        if (l > 0.02)
+            m_topSeen[i] = seenAt;
         if (f.m <= 0.0)
         {
             p.m = p.l = 0.0;
@@ -916,7 +983,9 @@ void TrackControl::compose3()
 void TrackControl::paint3(Lamp &p, const TrackHandLight &f)
 {
     // the lamp's colour: the group's own scene where it is one of the room's two, else mixed on the lamp's own live scene
-    const QString room = p.tint.isEmpty() ? m_hues.value(p.group) : p.tint, other = p.tint.isEmpty() ? m_others.value(p.group) : p.tint;
+    QString room = p.tint.isEmpty() ? m_hues.value(p.group) : p.tint, other = p.tint.isEmpty() ? m_others.value(p.group) : p.tint;
+    if (m_topNow >= 0.5 && p.kind != Laser)
+        room = other = topColour(p);             // TRACK_APP_ONTOP_R717: the room is lit in the look's colour: his light is not
     const qreal level = e->colourLevel(p.group);
     p.colour = room;
     if (p.kind == Laser)
@@ -952,12 +1021,17 @@ void TrackControl::paint3(Lamp &p, const TrackHandLight &f)
     if (f.colour.from != TrackHandColour::Own && white < 0.004)
     {
         p.colour = name;
+        if (name.startsWith(QLatin1Char('#')) && p.kind != Heads)
+            p.l *= level;                        // (TRACK_APP_ONTOP_R717: colourOut() knows only the group's own colours)
         return;
     }
     qreal c[3] = { 0.0, 0.0, 0.0 };
     if (f.colour.from == TrackHandColour::Own)
         for (int k = 0; k < 3; k++)
             c[k] = qreal((f.colour.rgb >> (16 - 8 * k)) & 255u) / 255.0;
+    else if (name.startsWith(QLatin1Char('#')))
+        for (int k = 0; k < 3; k++)              // (TRACK_APP_ONTOP_R717: the warm white, as it goes out on the DMX)
+            c[k] = onScreen(int((name.mid(1).toUInt(nullptr, 16) >> (16 - 8 * k)) & 255u));
     else if (mixOf(p, name, c) == false)
     {
         p.colour = name;                         // a lamp that does not mix
@@ -1156,7 +1230,7 @@ void TrackControl::aims3(QSet<int> *chosen)
     // turns(): a head that a play turns goes where the play has it, whatever stands or loops under it
     if (m_hands.isNull() || m_hands->shown == false || m_hands->frame.size() != size_t(m_lamps.count()))
         return;
-    const TrackHand *fire = m_hands->set.play("FIRE");
+    const TrackHand *fire = m_hands->set.play("FIRE"), *pillar = m_hands->set.play("PILLAR");
     for (int i = 0; i < m_turns.count(); i++)
     {
         Turn &t = m_turns[i];
@@ -1204,7 +1278,7 @@ void TrackControl::aims3(QSet<int> *chosen)
         }
         a.quick = qBound(1.0, f.quick, 200.0);
         a.zoom = f.pool > 0.0 ? trackBeamFor(f.way >= 0.0 ? f.way : qMin(way, 1.5), f.pool) : -1.0;
-        t.open = fire != nullptr && fire->lives() ? CONTROL_HANDS_OPEN_BANG : CONTROL_HANDS_OPEN;
+        t.open = (fire != nullptr && fire->lives()) || (pillar != nullptr && pillar->lives()) ? CONTROL_HANDS_OPEN_BANG : CONTROL_HANDS_OPEN;
         m_aims.insert(i, a);
         m_atFinger.remove(t.fixture);
         chosen->insert(i);

@@ -26,6 +26,7 @@ public:
     TrackHandStage stage;
     std::string chosen;                  // the chosen key ("": none)
     std::vector<std::string> burstOf;    // whose stage.rings are
+    bool hushed = false;                 // TRACK_APP_ONTOP_R717: light(): the breath before a bang, everything is black
 
     void add(TrackHand *play) { plays.push_back(std::unique_ptr<TrackHand>(play)); }
     TrackHand *play(const std::string &name) const
@@ -288,6 +289,7 @@ public:
                     }
                 }
             }
+        hushed = hush && landing == false;
         if (hush && landing == false)
             for (TrackHandLight &p : *f)
             {

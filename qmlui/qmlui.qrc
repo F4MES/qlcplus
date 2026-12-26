@@ -78,6 +78,8 @@
     <file alias="TrackControlNext.qml">qml/TrackControlNext.qml</file>
     <file alias="TrackControlTwo.qml">qml/TrackControlTwo.qml</file>
     <file alias="TrackControlMark.qml">qml/TrackControlMark.qml</file>
+    <file alias="TrackControlMidnight.qml">qml/TrackControlMidnight.qml</file>
+    <file alias="TrackControlTop.qml">qml/TrackControlTop.qml</file>
     <file alias="TrackControlPad.qml">qml/TrackControlPad.qml</file>
     <file alias="TrackControlPlaces.qml">qml/TrackControlPlaces.qml</file>
     <file alias="TrackControlRoom.qml">qml/TrackControlRoom.qml</file>

@@ -6719,6 +6719,10 @@ void TrackEngine::r588Backup()
     const qint64 now = m_clock.elapsed();
     if (now < 60000 || now - m_r588BackupMs < 60000 || m_funcs.isEmpty() || m_testTrack)
         return;
+    // TRACK_APP_MIDNIGHT_R717: the date turns at twelve, and the DJ has cut the music for the count: "a quiet moment" would be the
+    // middle of MIDNIGHT, and the light would stand still for as long as the export takes. When nothing of CONTROL runs any more
+    if (m_control != nullptr && m_control->runs())
+        return;
     m_r588BackupMs = now;
     if (m_beatStartMs > 0 && now - m_beatStartMs < 30000)
         return;                          // the music plays: later
@@ -39210,6 +39214,7 @@ void TrackEngine::lastTrackTick(bool showOn)
 {
     // from closingTick(), every 200 ms
     m_showOnNow = showOn;
+    m_control->countTell();              // TRACK_APP_MIDNIGHT_R717: with no deck nobody else says that its key can be played
     casambiTick();                       // TRACK_APP_CASAMBI_R620: the restaurant's Casambi lights with LAST TRACK
     if (showOn == false && m_lastStage > 0)
     {
@@ -47518,7 +47523,11 @@ bool TrackEngine::r497BloomFrame(qint64 now)
         const int want = on ? 2 : 1;
         Function *litF = r < m_r497BloomLit.count() ? m_doc->function(m_r497BloomLit.at(r)) : nullptr;
         Function *darkF = r < m_r497BloomDark.count() ? m_doc->function(m_r497BloomDark.at(r)) : nullptr;
-        if (r711Over())                  // TRACK_APP_CONTROL_R711: it runs on, unseen, for as long as his hand has the room
+        bool r717His = false;            // TRACK_APP_ONTOP_R717: ... or one of this ring's lamps is his
+        const QList<quint32> &r717Fx = m_groups[m_r497BloomKey].fixtures;
+        for (int i = 0; i < r717Fx.count() && i < m_r497BloomRing.count(); i++)
+            r717His = r717His || (m_r497BloomRing.at(i) == r && r711Over(r717Fx.at(i)));
+        if (r711Over() || r717His)       // TRACK_APP_CONTROL_R711: it runs on, unseen, for as long as his hand has the room
         {
             if (m_r497BloomShown.at(r) != 0 && litF != nullptr)
                 litF->unFlash(m_doc->masterTimer());
@@ -49690,7 +49699,7 @@ bool TrackEngine::r498RushFrame(qint64 now)
             const bool on = pos >= at && pos < at + (isStrobe ? strobeSlice : washSlice);
             want = on ? 2 : (isStrobe ? 1 : 0);
         }
-        if (r711Over())
+        if (r711Over(m_r498RushFx.at(i)))        // (TRACK_APP_ONTOP_R717: lamp by lamp)
             want = 0;                    // TRACK_APP_CONTROL_R711
         Function *litF = i < m_r498RushLit.count() ? m_doc->function(m_r498RushLit.at(i)) : nullptr;
         Function *dimF = i < m_r498RushDim.count() ? m_doc->function(m_r498RushDim.at(i)) : nullptr;
@@ -50653,7 +50662,7 @@ void TrackEngine::r507SuckApply()
         const int from = i < m_r507SuckDarkAt.count() ? m_r507SuckDarkAt.at(i) : -1;
         Function *darkF = i < m_r507SuckDark.count() ? m_doc->function(m_r507SuckDark.at(i)) : nullptr;
         const bool want = m_r507SuckPaused == false && from >= 0 && m_r507SuckBeatNow >= from && darkF != nullptr
-                       && r711Over() == false;   // TRACK_APP_CONTROL_R711
+                       && r711Over(m_r507SuckFx.at(i)) == false;   // TRACK_APP_CONTROL_R711, TRACK_APP_ONTOP_R717
         if (m_r507SuckShown.at(i) == want)
             continue;
         if (want)
@@ -51733,7 +51742,7 @@ bool TrackEngine::r509PauseFrame(qint64 now)
             want = pos < R509_PAUSE_WASH_SLICE ? 2 : 0;
         else if (m_r509PauseWithStrobes)
             want = pos < R509_PAUSE_STROBE_SLICE ? 2 : 1;   // then dark until the next beat
-        if (r711Over())
+        if (r711Over(m_r509PauseFx.at(i)))       // (TRACK_APP_ONTOP_R717: lamp by lamp)
             want = 0;                    // TRACK_APP_CONTROL_R711
         Function *litF = i < m_r509PauseLit.count() ? m_doc->function(m_r509PauseLit.at(i)) : nullptr;
         Function *dimF = i < m_r509PauseDim.count() ? m_doc->function(m_r509PauseDim.at(i)) : nullptr;

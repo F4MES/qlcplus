@@ -27,6 +27,7 @@ const double Pi = 3.14159265358979323846;
 const double Wide = 0.625;                   // the room's width in its own lengths
 const QRgb Dark = qRgb(0x07, 0x07, 0x0A);
 const QRgb White = qRgb(255, 255, 255);
+const double PillarX = 0.350, PillarY = 0.3165;      // TRACK_APP_PILLAR_R717: the one just under the wine shelf (trackaim.h's first), while nobody plays on it
 
 double number(const QVariantMap &m, const char *name, double other = 0.0) { return m.value(QLatin1String(name), other).toDouble(); }
 QString word(const QVariantMap &m, const char *name) { return m.value(QLatin1String(name)).toString(); }
@@ -343,6 +344,23 @@ void TrackRoomHands::spin(const QVariantMap &m)
     stroke(c - d * 0.05 * height(), c - d * r, 3.0 * m_k, 0.5);
 }
 
+/** TRACK_APP_PILLAR_R717: the pillar beats, and what runs out from it runs as far as his finger */
+void TrackRoomHands::pillar(const QVariantMap &m)
+{
+    const QPointF p = at(m, "x", "y");
+    const double beat = qBound(0.0, number(m, "beat"), 1.0), falls = (1.0 - beat) * (1.0 - beat), core = 15.0 * m_k, reach = qBound(0.0, number(m, "r"), 1.5) * height();
+    if (word(m, "state") == QLatin1String("burst"))
+        return circle(p, core, 3.0 * m_k, 0.6);              // (half a beat of dark, and its ring runs out: burst())
+    spot(p, core * (0.45 + 0.55 * falls), 0.25 + 0.6 * falls);
+    circle(p, core, 3.0 * m_k, 1.0);
+    if (reach <= core)
+        return;
+    circle(p, reach, 2.0 * m_k, 0.9);
+    const double runs = core + (reach - core) * beat;
+    if (beat > 0.02 && beat < 0.98)
+        circle(p, runs, 3.5 * m_k, 0.65 * (1.0 - 0.6 * beat));
+}
+
 /** HARP and LASER lie on the same 48 */
 void TrackRoomHands::beams(const QVariantMap &harp, const QVariantMap &laser)
 {
@@ -393,6 +411,12 @@ void TrackRoomHands::rest()
         circle(c, 5.0 * m_k, 2.0 * m_k, 0.6);
         stroke(c + QPointF(0.0, 0.05 * height()), c + QPointF(0.0, r), 5.0 * m_k, 0.4);
     }
+    else if (m_key == QLatin1String("PILLAR"))              // TRACK_APP_PILLAR_R717
+    {
+        const QPointF p = at(QPointF(PillarX, PillarY));
+        circle(p, 15.0 * m_k, 2.5 * m_k, 0.5);
+        circle(p, 0.16 * height(), 2.0 * m_k, 0.3);
+    }
     else if (m_key == QLatin1String("ROULETTE"))
     {
         for (const QPointF &p : std::as_const(m_ring))
@@ -429,7 +453,7 @@ void TrackRoomHands::out(const Burst &b)
         return;
     const QPointF p = at(b.at);
     // a pinch and a fire go through the whole room, a ball on a wall is a small one
-    if (b.what == QLatin1String("TWO FINGERS") || b.what == QLatin1String("FIRE"))
+    if (b.what == QLatin1String("TWO FINGERS") || b.what == QLatin1String("FIRE") || b.what == QLatin1String("PILLAR") || b.what == QLatin1String("MIDNIGHT"))
         circle(p, t * 0.99 * height(), (5.0 * (1.0 - t) + 0.4) * m_k, 1.0 - t);
     else if (b.what == QLatin1String("ROULETTE"))
         circle(p, (24.0 + 108.0 * t) * m_k, (4.0 * (1.0 - t) + 0.4) * m_k, 1.0 - t);
@@ -456,6 +480,8 @@ void TrackRoomHands::paint()
         spin(of("SPIN"));
     if (m_hands.contains(QStringLiteral("SWING")))
         swing(of("SWING"));
+    if (m_hands.contains(QStringLiteral("PILLAR")))          // TRACK_APP_PILLAR_R717
+        pillar(of("PILLAR"));
     if (m_hands.contains(QStringLiteral("BOUNCE")))
         bounce(of("BOUNCE"));
     if (m_hands.contains(QStringLiteral("FIRE")))

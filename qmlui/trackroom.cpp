@@ -55,7 +55,7 @@ const int s_inkCount = 12;
 
 /* the colour wheels of the two lasers, as his own scenes use them: value on the wire, colour */
 struct Wheel { int value; int ink; };
-const Wheel s_barWheel[] = { { 22, 0 }, { 58, 1 }, { 85, 2 }, { 137, 3 }, { 176, 4 }, { 220, 5 } };
+const Wheel s_barWheel[] = { { 22, 0 }, { 58, 1 }, { 85, 2 }, { 137, 3 }, { 176, 4 }, { 220, 5 }, { 106, 6 } };       // (106, his yellow: TRACK_APP_MIDNIGHT_R717)
 const Wheel s_aniWheel[] = { { 15, 0 }, { 60, 1 }, { 20, 2 }, { 30, 3 }, { 40, 4 } };
 
 template <int N> int wheelInk(const Wheel (&wheel)[N], int value, int most)

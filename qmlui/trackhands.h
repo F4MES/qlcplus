@@ -107,6 +107,7 @@ struct TrackHandLamp
     bool known = false;                  // a head whose aim CONTROL knows (else it only lights)
     TrackHandVec lean;                   // ... how it leans NOW, degrees off straight down
     double pan = -1.0, tilt = -1.0;      // ... and its motors, 0 .. 65535 (-1: nobody knows)
+    int columnPan = -1, columnTilt = -1; // TRACK_APP_PILLAR_R717: his own aim at the pillar under the wine shelf, "Soejle stop" (-1: his show has none)
 };
 
 struct TrackHandBeam                     // one beam of a laser bar: from its eye straight across to the wall or the shelf
@@ -145,7 +146,9 @@ struct TrackHandStage
     bool still = false;                  // the deck stands still: no 1 will come. Only a tool (LASER) plays on then
     double end = 1e9;                    // where the section ends (1e9: nobody knows)
     bool quiet = false;                  // a break, an intro, an outro: no kick, soft landings
+    bool kick = true;                    // TRACK_APP_PILLAR_R717: there is a kick on the beat that plays now
     bool black = false;                  // BLACKOUT is on: only what he plays is lit
+    bool top = false;                    // TRACK_APP_ONTOP_R717: the rest of the room plays on: nothing glows round what he plays
     double next1(double least = 0.25) const { return std::ceil((b + least) / 4.0) * 4.0; }
     /* the room */
     std::vector<TrackHandLamp> lamps;
@@ -204,7 +207,7 @@ inline void trackHandOut(const TrackHandStage &s, TrackHandFrame &f, double glow
     {
         TrackHandLight clean;
         clean.m = 0.0;
-        clean.l = s.lamps[i].kind == TrackHandLamp::Heads && s.black == false ? glow : 0.0;
+        clean.l = s.lamps[i].kind == TrackHandLamp::Heads && s.black == false && s.top == false ? glow : 0.0;
         f[i] = clean;
     }
 }

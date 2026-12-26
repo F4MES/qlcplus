@@ -101,6 +101,7 @@ private:
     bool againHand(const QString &key, const Hold &hold);
     int freeFinger() const;
     void looks(const QString &what);
+    void night(int phase, int late);     // TRACK_APP_MIDNIGHT_R717
     QString stateHands() const;
     QString movingHands() const;
     QString placesHands() const;

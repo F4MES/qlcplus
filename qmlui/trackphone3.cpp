@@ -497,6 +497,12 @@ QString TrackPhone::movingHands() const
             v << state;
             n(m, "angle"); n(m, "rate"); n(m, "left");
         }
+        else if (name == QLatin1String("PILLAR"))                // TRACK_APP_PILLAR_R717
+        {
+            sign = QStringLiteral("C");
+            v << state;
+            n(m, "x"); n(m, "y"); n(m, "r"); n(m, "beat");
+        }
         else if (name == QLatin1String("BOUNCE"))
         {
             sign = QStringLiteral("B");

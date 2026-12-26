@@ -544,6 +544,10 @@ class TrackEngine : public QObject
     // TRACK_APP_NEXT_R714: the strip beside the room (r25/CONTRACT.md)
     Q_PROPERTY(QVariantMap controlNextLook READ controlNextLook NOTIFY controlChanged)
     Q_PROPERTY(QVariantMap controlNextAt READ controlNextAt NOTIFY controlMoved)
+    // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717 (trackcontrol5.cpp): the ten seconds, and the room that plays on under what he plays
+    Q_PROPERTY(QVariantMap controlCount READ controlCount NOTIFY controlMoved)
+    Q_PROPERTY(bool controlMidnightReady READ controlMidnightReady NOTIFY controlChanged)
+    Q_PROPERTY(bool controlOnTop READ controlOnTop WRITE setControlOnTop NOTIFY controlChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -3294,6 +3298,12 @@ public:
     Q_INVOKABLE void controlFingerPath(const QString &key, int finger, const QVariantList &points);
     Q_INVOKABLE void controlTwo(int phase, qreal x1, qreal y1, qreal x2, qreal y2);
     bool controlHandKnob(const QString &what, qreal v);      // a controller's fader: "hand-fire", "hand-two" ...
+    // TRACK_APP_MIDNIGHT_R717: his finger on the key: 0 down, 1 still held, 2 up, 3 taken away. TRACK_APP_ONTOP_R717: a state, never a toggle
+    QVariantMap controlCount() const;
+    bool controlMidnightReady() const;                       // the key can be played (with no deck and no track too)
+    Q_INVOKABLE void controlMidnight(int phase);
+    bool controlOnTop() const;
+    Q_INVOKABLE void setControlOnTop(bool on);
     // TRACK_APP_CONTROL2_R713 (all of it in trackcontrol2.cpp)
     void controlBy(int hand, int late);                      // whose the next calls are (0 the page, 1 a button, 2 a phone), played so many ms ago
     void controlLetGo();                                     // every finger of that hand is off
@@ -3352,6 +3362,7 @@ public:
     QList<QStringList> controlMidiTargets();                 // for MIDI LEARN: { target, name, kind }
     friend class TrackControl;
     TrackControl *m_control = nullptr;
+    bool r711Over(quint32 fixture) const;        // TRACK_APP_ONTOP_R717: ... or only this lamp, and the room plays on
     bool r711Over() const;                       // CONTROL has the room: the engine's own flashed pictures step aside
     bool r711Holds(const QString &group) const;  // ... these lamps: no dark mask, no eye picture on top of his light
     qreal r711Rest(const QString &group) const;  // ... and how far down the engine's light on them is

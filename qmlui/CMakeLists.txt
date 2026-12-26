@@ -73,7 +73,7 @@ set(SRC_FILES
     tardis/simplecrypt.cpp tardis/simplecrypt.h
     tardis/tardis.cpp tardis/tardis.h
     trackmanager.cpp trackmanager.h
-    trackcontrol.cpp trackcontrol.h trackbeam.h trackcontrol2.cpp trackline.h trackcontrol4.cpp tracknext.h trackhands2.h trackball.h trackspin.h trackcontrol3.cpp trackhands.h trackplays.h trackhandset.h trackhandaim.h
+    trackcontrol.cpp trackcontrol.h trackbeam.h trackcontrol2.cpp trackline.h trackcontrol4.cpp trackcontrol5.cpp trackpillar.h tracknext.h trackhands2.h trackball.h trackspin.h trackcontrol3.cpp trackhands.h trackplays.h trackhandset.h trackhandaim.h
     trackengine.cpp trackengine.h trackstagepolicy.h barcoverage.h showphrases.h programlottery.h
     treemodel.cpp treemodel.h
     treemodelitem.cpp treemodelitem.h

@@ -112,6 +112,7 @@ private:
     void fire(const QVariantMap &m);
     void bounce(const QVariantMap &m);
     void spin(const QVariantMap &m);
+    void pillar(const QVariantMap &m);       // TRACK_APP_PILLAR_R717
     void beams(const QVariantMap &harp, const QVariantMap &laser);
     void rest();
     void out(const Burst &b);

@@ -19,6 +19,9 @@
 #include "trackphone.h"
 #include "trackengine.h"
 
+#define TRACK_PHONE_NIGHT 1              // the engine has MIDNIGHT and ON TOP (patch_17b.py writes 0 where it has not)
+#define TRACK_PHONE_TOP 1
+
 namespace
 {
 constexpr int HitLate = 150;             // a hit, a touch, a throw older than this is not played any more
@@ -175,6 +178,19 @@ void TrackPhone::onlyMine(const Phone &phone, const QString &key)
             other.holds.remove(key);
 }
 
+/** TRACK_APP_MIDNIGHT_R717: his finger on MIDNIGHT: 0 down, 1 still there, 2 up. The engine counts from when it was, not from when the line came */
+void TrackPhone::night(int phase, int late)
+{
+#if TRACK_PHONE_NIGHT
+    m_engine->controlBy(PhoneHand, qBound(0, late, StandLate));
+    m_engine->controlMidnight(phase);
+    m_engine->controlBy(0, 0);
+#else
+    Q_UNUSED(phase)
+    Q_UNUSED(late)
+#endif
+}
+
 /** the finger is gone - lifted, or nobody has named it. (The hold itself is out of its phone's list already.) */
 void TrackPhone::letGo(const QString &key, const Hold &hold)
 {
@@ -191,6 +207,11 @@ void TrackPhone::letGo(const QString &key, const Hold &hold)
     if (key == QLatin1String("crowd") || key == QLatin1String("roof") || key == QLatin1String("flip") || key == QLatin1String("black"))
     {
         stands(key, false, false);
+        return;
+    }
+    if (key == QLatin1String("mid"))             // TRACK_APP_MIDNIGHT_R717: a phone gone quiet has made its tap all the same: he let go when it was last heard
+    {
+        night(2, int(qBound(qint64(0), m_clock.elapsed() - hold.heard, qint64(StandLate))));
         return;
     }
     m_engine->controlBy(PhoneHand, 0);
@@ -224,6 +245,8 @@ void TrackPhone::again(const QString &key, const Hold &hold)
         stands(key, true, true);
         return;
     }
+    if (key == QLatin1String("mid"))             // TRACK_APP_MIDNIGHT_R717: only the phone's own word makes a hold of it ("mid|1")
+        return;
     m_engine->controlBy(PhoneHand, 0);
     if (key == QLatin1String("touch"))
         m_engine->controlTouch(1, hold.x, hold.y);
@@ -456,6 +479,28 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
         m_engine->controlWind(true);
         m_engine->controlBy(0, 0);
     }
+#if TRACK_PHONE_NIGHT
+    else if (what == QLatin1String("mid"))                       // TRACK_APP_MIDNIGHT_R717: "mid|0", "mid|1|<press>" (0.6 s after the touch, then every second), "mid|2|<press>". What runs is ended with "end|MIDNIGHT"
+    {
+        const int phase = a.value(0).toInt();
+        if (phase > 0)
+        {
+            if (mine(what, 1) == false)
+                return;
+            if (phase == 1)
+                phone.holds[what].heard = now;
+            else
+                phone.holds.remove(what);
+            night(phase == 1 ? 1 : 2, late);
+            return;
+        }
+        // (a tap is "begin", never "the other way": two phones, or a line that comes twice, do not take the count away again)
+        if (late > StandLate || m_engine->controlMidnightReady() == false || m_engine->controlCount().isEmpty() == false)
+            return;
+        hold(what, true);
+        night(0, late);
+    }
+#endif
     else if (carryHands(phone, number, late, what, a))
         return;                                                  // TRACK_APP_CONTROL_PHONE3_R714: page 3's
     else if (late > StandLate && what != QLatin1String("move") && what != QLatin1String("drop"))
@@ -465,6 +510,13 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
         if (m_engine->controlAgainOn() != on)
             m_engine->controlAgain();
     }
+#if TRACK_PHONE_TOP
+    else if (what == QLatin1String("top"))                       // TRACK_APP_ONTOP_R717: "top|1", "top|0": what it shall be
+    {
+        if (m_engine->controlOnTop() != on)
+            m_engine->setControlOnTop(on);
+    }
+#endif
     else if (what == QLatin1String("ball"))
     {
         if ((m_engine->controlBallState() > 0) != on)
@@ -639,6 +691,12 @@ QString TrackPhone::state()
     }
     s += QStringLiteral(",\"hu\":") + word(e->controlHue()) + QStringLiteral(",\"pa\":") + word(e->controlPartner()) + QStringLiteral(",\"co\":") + words(e->colourOverrides());
     s += stateHands();                           // TRACK_APP_CONTROL_PHONE3_R714
+#if TRACK_PHONE_NIGHT
+    s += QStringLiteral(",\"mn\":") + b(e->controlMidnightReady());      // TRACK_APP_MIDNIGHT_R717. (Not there: no key)
+#endif
+#if TRACK_PHONE_TOP
+    s += QStringLiteral(",\"tp\":") + b(e->controlOnTop());              // TRACK_APP_ONTOP_R717
+#endif
     return s + QLatin1Char('}');
 }
 
@@ -668,7 +726,13 @@ QString TrackPhone::answer(Phone &phone, quint32 number, uint version)
         out += comma + n(spot.value(QStringLiteral("x")).toDouble()) + comma + n(spot.value(QStringLiteral("y")).toDouble()) + comma
              + (spot.value(QStringLiteral("down")).toBool() ? QLatin1Char('1') : QLatin1Char('0')) + comma + QString::number(spot.value(QStringLiteral("page"), 1).toInt())
              + comma + n(spot.value(QStringLiteral("pool")).toDouble());
-    const QString hands = movingHands();         // TRACK_APP_CONTROL_PHONE3_R714: the tenth
+    QString hands = movingHands();               // TRACK_APP_CONTROL_PHONE3_R714: the tenth
+#if TRACK_PHONE_NIGHT
+    const QVariantMap count = e->controlCount();                 // TRACK_APP_MIDNIGHT_R717: "M:<state> <left> <thousandths of the one that runs>"
+    if (count.isEmpty() == false)
+        hands = QStringLiteral("M:%1 %2 %3").arg(count.value(QStringLiteral("state")).toString()).arg(count.value(QStringLiteral("left")).toInt()).arg(thousandth(count.value(QStringLiteral("frac")).toDouble()))
+              + (hands.isEmpty() ? QString() : QLatin1Char(';') + hands);
+#endif
     if (hands.isEmpty() == false)
         out += (spot.isEmpty() ? QStringLiteral(",,,,,") : QString()) + comma + hands;
     out += bar;

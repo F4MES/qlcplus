@@ -133,7 +133,7 @@ public:
 
     /* ---- page 2 (TRACK_APP_CONTROL2_R713, all of it in trackcontrol2.cpp) ---- */
     enum PadPlace { PlaceBack = 16, PlaceDj, PlaceLeft, PlaceRight, PlaceEnd };             // a pad that is a place: beside the Kinds
-    enum Finger2 { FingerCrowd = 32, FingerRoof, FingerFlip, FingerLift };
+    enum Finger2 { FingerCrowd = 32, FingerRoof, FingerFlip, FingerLift, FingerMidnight };
     enum Hand { HandPage = 0, HandButton, HandPhone };
     void by(int hand, int late) { m_hand = hand; m_late = qBound(0, late, 1000); }       // whose the next calls are, played so many ms ago
     void letGoHand();                                    // every finger of that hand is off
@@ -193,6 +193,18 @@ public:
     void pullTakes(bool one);                            // tick(), before it reads NEXT: is one through on this beat?
     void pullCast();                                     // ... and when the beat's lamps are written down
 
+    /* ---- MIDNIGHT, the ten seconds (TRACK_APP_MIDNIGHT_R717: all of it in trackcontrol5.cpp) ---- */
+    void midnight(int phase);                            // his finger on the key: 0 down, 1 still held, 2 up, 3 taken away
+    void midnightTap();                                  // a controller's button: a tap
+    void midnightIn();                                   // ... and the other one: the count to the drop, on and off
+    QVariantMap count() const;                           // what the key shows
+    bool countReady() const;                             // the show is on: it needs no deck and no track
+    void countTell();
+    /* ---- ON TOP (TRACK_APP_ONTOP_R717: there too) ---- */
+    void setOnTop(bool on);
+    bool onTop() const { return m_onTop; }
+    bool over(quint32 fixture) const;                    // over(), for this lamp
+
     /* ---- the engine's side: few and small places ---- */
     void top(const QString &state, int beat, int secStart, const QString &nextState, int beatsToNext);   // tick(), before it draws
     void drawn(int beatInBar);                           // tick(), the beat drawn: what lands on a beat lands here
@@ -235,6 +247,12 @@ private:
         QString tint;                    // R713: poured on: the engine's picture on it wears this colour
         bool mild = false;               // ... his line, a poured crest: the room plays on round it
         bool kept = false;               // R714: a bar whose beams he plays: his, also where none is lit
+        /* TRACK_APP_ONTOP_R717 */
+        bool his = false;                // this frame: he plays this lamp. The others are the room's, that plays on
+        bool hisNow = false;             // ... as show() has put it on the DMX
+        qreal roomM = 1.0, roomL = 0.0;  // the room without his hand: the engine's share, a landing's light and its colour
+        QString roomColour;
+        bool roomMild = false;
     };
     enum Finger { FingerDark = Kinds, FingerWind };
     struct Hit { int kind; int place; qreal at; bool longOne; QString colour; };
@@ -470,6 +488,34 @@ private:
     void pullUnder(qreal at);
     QString pullTold() const;
 
+    /* MIDNIGHT (trackcontrol5.cpp) */
+    enum CountState { CountOff = 0, CountRuns, CountBang, CountGlow, CountArmed, CountDrop };
+    bool counts() const { return m_count.state == CountRuns || m_count.state == CountBang || m_count.state == CountGlow; }      // by the clock on the wall
+    bool counted() const { return counts() || m_count.state == CountDrop; }                 // the room is the count's
+    bool countStays(const QString &why) const;           // stop(): the deck or the track is gone, and the count goes on
+    void countBegin(int hand, int late, bool held);
+    void countArm();
+    void countOff(const QString &why);
+    void countTakes();                                   // everything else he had running is over
+    void countLamps();
+    void countGold();
+    int countToDrop() const;                             // beats to the drop (0: none is known)
+    void countTop(bool turned);
+    void countBeat(int beatInBar);
+    void countFrame(qint64 now);
+    void countAims(QSet<int> *chosen);
+    bool countBars() const;                              // it holds the bars' mirrors, at home
+    void countCompose(qint64 now);
+    void countPut(Lamp &p, qreal v, bool pale = false, bool hit = false);
+    /* ON TOP (there too) */
+    void topRooms();                                     // compose(): the room as it is before his fingers
+    void topMine(bool dark);                             // ... and at the end: which lamps are his, and the others the room's again
+    bool topPad(const Lamp &p) const;
+    bool hushed3() const;                                // (trackcontrol3.cpp) the breath before a bang: everything is black
+    bool barsTaken3() const;                             // ... LASER or HARP has the bars, till the 1 that gives them back
+    QString topColour(const Lamp &p) const;              // his own colour in a room that is lit: the look's second, or warm white
+    void topTurned();                                    // other lamps are his: the engine's own flashed pictures look again
+
     /* the frame */
     void frame();
     void compose(qint64 now);
@@ -616,6 +662,32 @@ private:
     mutable bool m_downRead = false;
 
     QSharedPointer<Hands> m_hands;       // TRACK_APP_HANDS_R714: nothing of page 3 exists before CONTROL is opened
+
+    /* TRACK_APP_MIDNIGHT_R717 */
+    struct
+    {
+        int state = CountOff;
+        qint64 start = 0;                // his finger came down: second ten
+        bool down = false;               // ... and nobody knows yet whether it is a tap or a hold
+        qint64 seen0 = -1;               // the page's finger: how long the frames have seen it down (a program that stood still has not)
+        int held = 0;
+        int hand = 0, late = 0;
+        QVector<int> group;              // a lamp (m_lamps' order) -> which of the ten it is in, 0 the back wall's .. 9 the DJ's (-1: none)
+        QVector<bool> empty;             // a second in which no lamp goes out (few lamps are on): those that are left beat
+        QSet<int> seen;                  // the lamps that were lit in its first second: only they are in it
+        QVector<qreal> away;             // a lamp -> how long the bang takes to it, 0 .. 1
+        int left = 0;                    // CountDrop, CountArmed: beats to the drop
+        qint64 dark = -1;                // the bars are kept dark until then: their mirrors go back to the engine
+    } m_count;
+    QHash<int, int> m_gold;              // a laser bar -> what it calls yellow, and the rig that was read for
+    QString m_goldKey;
+    bool m_countTold = false;            // countReady(), as the page has heard it
+    /* TRACK_APP_ONTOP_R717 */
+    bool m_onTop = false;
+    qreal m_topNow = 0.0;                // 0 the rest of the room steps back .. 1 it plays on: half a beat from one to the other
+    qint64 m_topMs = -1;
+    QSet<int> m_topPads;                 // the lamp types and places he has played since he began
+    QVector<qreal> m_topSeen;            // a lamp a play of page 3 has lit: when last (played beats)
 };
 
 #endif

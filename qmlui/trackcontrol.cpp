@@ -679,6 +679,7 @@ void TrackControl::pad(const QString &type, bool down, bool button, bool still)
     h.since = at;
     h.heardMs = now;
     m_held.insert(kind, h);
+    m_topPads.insert(kind);                  // TRACK_APP_ONTOP_R717
     // he plays on: the room is not given back between two taps of one run (out and in again it would blink with his hits)
     const qreal gap = at - m_tapAt;
     m_tapAt = at;
@@ -724,6 +725,7 @@ void TrackControl::giveBack()
     giveBack2();                             // TRACK_APP_CONTROL2_R713
     pullOff();                               // TRACK_APP_NEXT_R714
     giveBack3();                             // TRACK_APP_HANDS_R714
+    setOnTop(false);                         // TRACK_APP_ONTOP_R717
 }
 
 bool TrackControl::busy() const { return m_held.isEmpty() == false || (m_touch.on && m_touch.down); }
@@ -1100,6 +1102,12 @@ void TrackControl::midi(const QString &what, bool down)
         return;
     else if (what == QLatin1String("again"))
         again();
+    else if (what == QLatin1String("midnight"))
+        midnightTap();                       // TRACK_APP_MIDNIGHT_R717
+    else if (what == QLatin1String("count-in"))
+        midnightIn();
+    else if (what == QLatin1String("on-top"))
+        setOnTop(m_onTop == false);          // TRACK_APP_ONTOP_R717
     else if (what == QLatin1String("ball"))
         ball();
     else if (what == QLatin1String("wait"))
@@ -1324,6 +1332,7 @@ void TrackControl::turns(qint64 now)
             chosen.insert(close.at(k).second);
     aims2(now, &chosen);                     // TRACK_APP_CONTROL2_R713: LIFT, CROWD, a SPOT, a place that is played: the other heads
     aims3(&chosen);                          // TRACK_APP_HANDS_R714: page 3's plays, whatever stands under them
+    countAims(&chosen);                      // TRACK_APP_MIDNIGHT_R717: all of them
     bool changed = false;
     for (int i = 0; i < m_turns.count(); i++)
     {
@@ -1508,6 +1517,8 @@ TrackControl::Beam TrackControl::zoomWanted(const Zoom &z, qreal at) const
         b.zoom = trackBeamFor(trackAimAway(t.dmx, x, y), TRACK_BEAM_SPOT * (1.0 + (TRACK_BEAM_OPENS - 1.0) * m_poolOpen));
         return b;
     }
+    if (m_topNow >= 1.0 && m_dark.on == false && m_wind.on == false && m_land.on == false && e->m_blackout == false && counted() == false)
+        return b;                                // TRACK_APP_ONTOP_R717: a head he does not turn has the room's own beam: it plays on
     if (zoom2(z, -1, &b))
         return b;                                // TRACK_APP_CONTROL2_R713: CROWD, ROOF, his line
     if (m_dark.on)
@@ -2230,6 +2241,7 @@ void TrackControl::top(const QString &state, int beat, int secStart, const QStri
     top2(turned);                            // TRACK_APP_CONTROL2_R713
     pullTop(turned);                         // TRACK_APP_NEXT_R714
     top3(turned);                            // TRACK_APP_HANDS_R714
+    countTop(turned);                        // TRACK_APP_MIDNIGHT_R717
     if (turned == false)
         return;
     // a new section: the loop and the ball are over, WIND UP lets go on the drop it was wound up to
@@ -2271,6 +2283,7 @@ void TrackControl::drawn(int beatInBar)
     beat2(beatInBar);                        // TRACK_APP_CONTROL2_R713
     pullBeat();                              // TRACK_APP_NEXT_R714
     beat3();                                 // TRACK_APP_HANDS_R714
+    countBeat(beatInBar);                    // TRACK_APP_MIDNIGHT_R717
     if (m_awake == false)
     {
         m_ran = 4.0 * m_bar + m_inBar;
@@ -2354,6 +2367,15 @@ void TrackControl::drawn(int beatInBar)
 void TrackControl::stop(const QString &why)
 {
     const bool was = runs() || busy();
+    // TRACK_APP_MIDNIGHT_R717: the deck stands still, another track, no track at all: the rest of it is over, the ten seconds are not
+    const bool goesOn = countStays(why);
+    if (goesOn == false)
+        m_count.state = CountOff;
+    if (why == QLatin1String("show-off"))
+    {
+        m_onTop = false;                     // TRACK_APP_ONTOP_R717
+        m_topNow = 0.0;
+    }
     if (m_landing && why == QLatin1String("stop"))
         m_wait.on = false;                   // ENERGY 0 has just fallen: the start scene
     m_hits.clear();
@@ -2385,7 +2407,7 @@ void TrackControl::stop(const QString &why)
     // TRACK_APP_FIX_R716: LIFT, ROOF, LASER or HARP have the bars' mirrors, up to 24 units off, and give them back here (letGo()): a
     // move, as when a figure stops (TrackEngine::release(), idle()). So the engine's own light on these bars, which rested under his
     // and would be back now or fade out over a bar, goes out first. Where the track plays on (LAST TRACK, a lab) it is back when they stand
-    const QSet<QString> mirrored = m_barsMine;
+    const QSet<QString> mirrored = goesOn ? QSet<QString>() : m_barsMine;      // (TRACK_APP_MIDNIGHT_R717: it keeps them)
     for (const QString &group : mirrored)
     {
         e->r716Dark(group);
@@ -2396,7 +2418,8 @@ void TrackControl::stop(const QString &why)
     pullOff();                               // TRACK_APP_NEXT_R714
     m_pullHas = false;
     stop3();                                 // TRACK_APP_HANDS_R714
-    letGo();
+    if (goesOn == false)                     // TRACK_APP_MIDNIGHT_R717
+        letGo();
     m_landing = false;
     waitClear(false);
     m_state.clear();
@@ -2406,7 +2429,7 @@ void TrackControl::stop(const QString &why)
     m_litFresh.clear();                      // (what a colour is made of may change before the next time)
     if (was)
     {
-        log(QStringLiteral("end:") + why);
+        log((goesOn ? QStringLiteral("midnight-goes-on:") : QStringLiteral("end:")) + why);
         tell(true);
     }
     tell(false);
@@ -2472,14 +2495,14 @@ bool TrackControl::playing() const
 {
     return resting() || m_hits.isEmpty() == false || m_waves.isEmpty() == false || m_dark.on || m_land.on || m_wind.on
         || m_touch.on || m_ghost.on || m_ball.on || m_ball.homing || m_loopL > 0 || m_restKinds.isEmpty() == false || m_pictureMs >= 0
-        || zoomsOn(e->m_clock.elapsed()) || m_pull.on || plays2() || plays3()
+        || zoomsOn(e->m_clock.elapsed()) || m_pull.on || plays2() || plays3() || counted()           // TRACK_APP_MIDNIGHT_R717
         || std::any_of(m_turns.constBegin(), m_turns.constEnd(), [this](const Turn &t) {
                return t.on || t.homeMs >= 0 || e->m_clock.elapsed() < t.homeTill; });
 }
 
 bool TrackControl::runs() const
 {
-    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on || m_pull.on || runs2();
+    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on || m_pull.on || runs2() || m_count.state != CountOff;
 }
 
 void TrackControl::wake()
@@ -2537,6 +2560,11 @@ void TrackControl::letGo()
         }
     pictureOff();
     m_awake = false;
+    m_topNow = m_onTop ? 1.0 : 0.0;          // TRACK_APP_ONTOP_R717: from his next touch
+    m_topMs = -1;
+    m_topPads.clear();
+    for (Lamp &lamp : m_lamps)
+        lamp.his = lamp.hisNow = false;
     const QSet<QString> held = m_holds;
     m_holds.clear();
     m_rest.clear();
@@ -2646,7 +2674,7 @@ void TrackControl::frame()
 {
     if (m_awake == false || e->m_docTimer.isActive())
         return;
-    if (ready() == false)
+    if (ready() == false && countStays(QStringLiteral("show")) == false)       // (TRACK_APP_MIDNIGHT_R717: it needs no track)
     {
         stop(QStringLiteral("show"));
         return;
@@ -2714,6 +2742,7 @@ void TrackControl::frame()
             gone->unFlash(e->m_doc->masterTimer());
         m_ball.homing = false;
     }
+    countFrame(now);                         // TRACK_APP_MIDNIGHT_R717
     frame2(now);                             // TRACK_APP_CONTROL2_R713
     pullFrame(now);                          // TRACK_APP_NEXT_R714
     frame3(now);                             // TRACK_APP_HANDS_R714
@@ -2810,7 +2839,7 @@ void TrackControl::compose(qint64 now)
     };
     // the engine's own light rests - on these lamp types, or on all: out, and the heads glow (not those SOLO has taken out, nor
     // those the engine's own ball has turned to it)
-    const qreal soft = glow();
+    const qreal soft = glow() * (1.0 - m_topNow);            // (TRACK_APP_ONTOP_R717: in a room that plays on nothing glows)
     auto glows = [&](Lamp &p, qreal v) {
         if (p.kind == Heads && soloed(p) == false && e->r493DiscoHolds(p.fixture) == false)
             raise(p, v, hues.value(p.group));
@@ -2864,6 +2893,7 @@ void TrackControl::compose(qint64 now)
                 raise(p, std::exp(-1.25 * x), p.kind == Strobes ? others.value(p.group) : hues.value(p.group));
             }
         }
+    topRooms();                              // TRACK_APP_ONTOP_R717: the room without his hand
     // WIND UP: the wall comes from the back; what is left hits closer and closer in a build
     if (m_wind.on)
     {
@@ -2953,10 +2983,12 @@ void TrackControl::compose(qint64 now)
                 p.l = d < 0.16 ? pump : 0.0;
                 p.colour = own;
             }
+            p.his = p.l > (p.kind == Heads ? 0.05 : 0.0);        // TRACK_APP_ONTOP_R717: (a head that turns to him is his by its aim)
         }
     }
     standsAgain();                           // TRACK_APP_CONTROL2_R713: ... and what stands beside it
     compose3();                              // TRACK_APP_HANDS_R714: page 3's plays
+    countCompose(now);                       // TRACK_APP_MIDNIGHT_R717: the room is the count's; only a pad and a throw of his lie over it
     // the waves
     for (const Wave &w : std::as_const(m_waves))
     {
@@ -2973,6 +3005,7 @@ void TrackControl::compose(qint64 now)
             const qreal since = x - qBound(0.0, along / w.len, 1.0) * w.beats;
             const qreal g = since < -0.05 * w.beats ? 0.0 : since < 0.0 ? 1.0 : std::exp(-since / (0.2 * w.beats));
             raise(p, g > 0.02 ? g : 0.0, p.kind == Minis ? hues.value(p.group) : others.value(p.group));
+            p.his = p.his || g > 0.02;       // TRACK_APP_ONTOP_R717: while the crest is on it
         }
     }
     // the hits
@@ -2989,6 +3022,11 @@ void TrackControl::compose(qint64 now)
         for (Lamp &p : m_lamps)
             if (p.kind == Laser)
                 p.l = 1.0;
+    if (counted())
+        for (Lamp &p : m_lamps)
+            if (p.kind == Laser)
+                p.l = 0.0;                   // TRACK_APP_MIDNIGHT_R717: the count has the bars: a pad of his over it does not light the other laser type
+    topMine(m_dark.on || m_wind.on || counted() || hushed3());           // TRACK_APP_ONTOP_R717: the lamps he does not play are the room's
     // a head on its way back to the engine's aim: the less light the longer it still has to swing
     for (const Turn &t : std::as_const(m_turns))
         if (t.on == false && (t.homeMs >= 0 || now < t.homeTill))
@@ -3018,11 +3056,12 @@ void TrackControl::show(qint64 now)
     MasterTimer *timer = e->m_doc->masterTimer();
     // TRACK_APP_CONTROL_R712: his BLACKOUT is the engine's light, all of it, and his hand's is lit over it: the closing and DROP
     // HIT's own dark before the drop lie over both
-    const bool black = e->m_closingDim <= 0.0 || (e->m_blackout && e->m_hitDark);
+    // (TRACK_APP_MIDNIGHT_R717: the count is lit over DROP HIT's dark too)
+    const bool black = e->m_closingDim <= 0.0 || (e->m_blackout && e->m_hitDark && counted() == false);
     QHash<QString, bool> open;               // the lasers' own safety, once a frame
     QSet<QString> holds;
-    QHash<QString, qreal> rest;
-    bool over = false;
+    QHash<QString, qreal> rest, room;
+    bool over = false, othersHis = false;
     // first what may be lit at all
     for (Lamp &p : m_lamps)
     {
@@ -3097,6 +3136,10 @@ void TrackControl::show(qint64 now)
         if (e->m_autoDark && holds.contains(p.group) && full(p.group) == false)
             p.m = 0.0;
         rest.insert(p.group, qMin(p.m, rest.value(p.group, 1.0)));
+        if (m_topNow > 0.0 && p.his == false)            // TRACK_APP_ONTOP_R717: the group's lamps that are the room's have the word
+            room.insert(p.group, qMin(p.m, room.value(p.group, 1.0)));
+        othersHis = othersHis || p.hisNow != (p.his && m_topNow > 0.0);
+        p.hisNow = p.his && m_topNow > 0.0;
         if (qAbs(p.m - p.restNow) > 0.002 || (p.m != p.restNow && (p.m == 0.0 || p.m == 1.0)))
         {
             Function *f = e->m_doc->function(p.rest);
@@ -3157,6 +3200,8 @@ void TrackControl::show(qint64 now)
             p.levelOn = true;
         }
     }
+    for (QHash<QString, qreal>::const_iterator it = room.constBegin(); it != room.constEnd(); ++it)
+        rest.insert(it.key(), it.value());   // TRACK_APP_ONTOP_R717
     m_rest = rest;
     if (m_ball.on)
     {
@@ -3174,6 +3219,8 @@ void TrackControl::show(qint64 now)
         e->r509PauseFrame(now);
         e->r493DiscoLevel();
     }
+    else if (othersHis)
+        topTurned();                         // TRACK_APP_ONTOP_R717
 }
 
 /* =====================================================================
@@ -3197,7 +3244,7 @@ void TrackControl::setShown(bool on)
     if (on == m_shown)
         return;
     m_shown = on;
-    if (on && e->m_doc != nullptr && ready() && m_awake == false && lamps())
+    if (on && e->m_doc != nullptr && (ready() || countReady()) && m_awake == false && lamps())
         prepare();                           // the scenes are there before his first touch
     tell(true);
     tell(false);
@@ -3208,7 +3255,7 @@ void TrackControl::setPhone(bool on)
     // TRACK_APP_CONTROL_PHONE3_R714: said again as long as it is up (trackphone3.cpp). The scenes are there before its first touch, as when the
     // card on the desk opens, and NEXT's strip has its look. The card itself knows nothing of it
     m_phone = on;
-    if (on == false || (m_phoneKey.isEmpty() == false && m_phoneKey == m_lampKey) || e->m_doc == nullptr || ready() == false || lamps() == false)
+    if (on == false || (m_phoneKey.isEmpty() == false && m_phoneKey == m_lampKey) || e->m_doc == nullptr || (ready() || countReady()) == false || lamps() == false)
         return;
     m_phoneKey = m_lampKey;
     if (m_awake == false)
@@ -3230,6 +3277,8 @@ void TrackControl::tell(bool moved)
         + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7").arg(runs()).arg(m_shown).arg(m_next).arg(m_candAt).arg(m_wait.on)
           .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
     now += pullTold() + told2() + told3();                // TRACK_APP_CONTROL2_R713, TRACK_APP_HANDS_R714
+    m_countTold = countReady();
+    now += QStringLiteral("|%1|%2|%3").arg(m_count.state).arg(m_countTold).arg(m_onTop);      // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717
     if (now == m_told)
         return;
     m_told = now;
@@ -3325,6 +3374,9 @@ QList<QStringList> TrackEngine::controlMidiTargets()
     add(QStringLiteral("again"), QStringLiteral("AGAIN"), 1);
     add(QStringLiteral("wind"), QStringLiteral("WIND UP"), 2);
     add(QStringLiteral("ball"), QStringLiteral("BALL"), 1);
+    add(QStringLiteral("midnight"), QStringLiteral("MIDNIGHT"), 1);                 // TRACK_APP_MIDNIGHT_R717
+    add(QStringLiteral("count-in"), QStringLiteral("COUNT TO THE DROP"), 1);
+    add(QStringLiteral("on-top"), QStringLiteral("ON TOP"), 1);                     // TRACK_APP_ONTOP_R717
     add(QStringLiteral("wait"), QStringLiteral("WAIT FOR"), 1);
     add(QStringLiteral("the1"), QStringLiteral("ON THE 1"), 1);
     add(QStringLiteral("clear"), QStringLiteral("CLEAR"), 1);
@@ -3342,6 +3394,7 @@ QList<QStringList> TrackEngine::controlMidiTargets()
 }
 
 bool TrackEngine::r711Over() const { return m_control != nullptr && m_control->over(); }
+bool TrackEngine::r711Over(quint32 fixture) const { return m_control != nullptr && m_control->over(fixture); }      // TRACK_APP_ONTOP_R717
 bool TrackEngine::r711Holds(const QString &group) const { return m_control != nullptr && m_control->holds(group); }
 qreal TrackEngine::r711Rest(const QString &group) const { return m_control != nullptr ? m_control->rest(group) : 1.0; }
 void TrackEngine::r716Dark(const QString &key)
