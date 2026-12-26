@@ -667,7 +667,7 @@ Rectangle
             x: at.x; y: at.y; width: at.width; height: at.height
             state_: !two.host.two ? 0 : kind === "crowd" ? two.engine.controlCrowdState : kind === "roof" ? two.engine.controlRoofState : two.engine.controlFlipState
             // (BLACKOUT takes the engine's light, not his: only FLIP, which is the engine's lamps, has nothing to turn then. r23/BLACKOUT.md)
-            can: kind === "crowd" ? two.heads : kind === "roof" ? two.bars && two.engine.controlRoofHas === true : two.host.plays && two.engine.blackout !== true
+            can: kind === "crowd" ? two.heads : kind === "roof" ? two.bars && two.engine.controlRoofHas === true : two.host.plays && two.engine.blackout !== true && !two.host.starts
             // FLIP is gold in the beats where the lamps are changed over, and blinks until the first of them
             lit: kind !== "flip" ? state_ === 1 || (state_ === 2 && two.host.half) : two.host.flipped || (state_ === 1 && !two.host.flipSeen && two.host.half)
             onAtOnce: two.engine.controlEnd(kind.toUpperCase())

@@ -233,7 +233,7 @@ void TrackEngine::r714Partner(QString *accent)
 bool TrackControl::pullOpen() const
 {
     // is there anything to pull: the engine plays a look of its own, and nothing of his stands in its place
-    return ready() && stalled(e_now()) == false && e->m_r714Open && e->m_blackout == false && e->m_flash == false
+    return ready() && starts() == false && stalled(e_now()) == false && e->m_r714Open && e->m_blackout == false && e->m_flash == false
         && e->m_r707On == false && e->m_r707Type.isEmpty() && m_flip.on == false && m_dark.on == false;
 }
 

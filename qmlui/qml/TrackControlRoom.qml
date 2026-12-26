@@ -138,6 +138,15 @@ Item
         }
         TrackControlWords
         {
+            // TRACK_APP_CONTROLSTART_R719: the keys are dimmed: why
+            objectName: "controlRoomWhy"
+            visible: place.host !== null && place.host.why !== "" && !place.host.page.midiLearnOn
+            anchors.centerIn: parent
+            room: parent.width - 12; text: place.host ? place.host.why : ""; px: place.host ? place.host.page.ts(15) : 15; air: 0.12; color: "#9A9DAA"
+            style: Text.Outline; styleColor: "#0D0E12"
+        }
+        TrackControlWords
+        {
             objectName: "controlRoomDj"
             readonly property var dj: place.shape.dj !== undefined ? place.shape.dj : [0.236, 0.771, 0, 0.067]
             visible: place.host !== null

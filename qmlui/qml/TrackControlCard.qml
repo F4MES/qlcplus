@@ -46,6 +46,10 @@ Item
     readonly property bool ready: has && engine.controlReady === true
     // a deck that stands still has no 1 to give the light back on: there is nothing to play (AGAIN and WAIT FOR wait for the music)
     readonly property bool plays: ready && (!manager || manager.playing !== false)
+    // TRACK_APP_CONTROLSTART_R719: over the start scene he plays too, but for what needs the engine's own looks (NEXT LOOK, FLIP, WAIT FOR); and why
+    // the keys are dimmed when they are. An engine without controlWhy: no word, as before
+    readonly property bool starts: has && engine.controlWhy !== undefined && engine.startScene === true
+    readonly property string why: !has || engine.controlWhy === undefined || plays || countIs !== "" ? "" : ready ? qsTr("NO TRACK PLAYING") : engine.controlWhy
     readonly property var types: has ? engine.controlTypes : []
     readonly property var typesOn: has ? engine.controlOn : []
     readonly property var held: has ? engine.controlHeld : []
@@ -666,7 +670,7 @@ Item
             id: waitTile
             objectName: "control:wait"
             x: control.atWait.x; y: control.atWait.y; width: control.atWait.width; height: control.atWait.height
-            can: control.ready && (control.waiting || control.waitFor !== "")
+            can: control.ready && (control.waiting || control.waitFor !== "") && !control.starts
             gold: control.waiting
             // open already: only back to LOOK, where it is chosen
             onTapped: { if (control.waiting) Qt.callLater(control.choose); else control.engine.controlWait() }

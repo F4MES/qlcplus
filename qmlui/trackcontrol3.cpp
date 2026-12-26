@@ -253,7 +253,7 @@ void TrackControl::clock3(qint64 now)
         }
         std::stable_sort(s.beams.begin(), s.beams.end(), [](const TrackHandBeam &a, const TrackHandBeam &c) { return a.v < c.v; });
     }
-    s.beat = e->m_beatMs > 0.0 ? e->m_beatMs / 1000.0 : 0.5;
+    s.beat = beatMs() > 0.0 ? beatMs() / 1000.0 : 0.5;
     s.quiet = quiet();
     s.kick = quiet() == false && e->r501KickAt(m_beat, false) != 0;      // TRACK_APP_PILLAR_R717 (-1: nobody has measured it: there is one)
     s.black = e->m_blackout;
@@ -305,8 +305,7 @@ void TrackControl::said3()
     set.stage.land = TrackHandStage::NoLanding;
     if (land == TrackHandStage::OwnLanding)
     {
-        this->land(false);                       // his own bang: BLACKOUT does not take it
-        m_land.his = true;                       // TRACK_APP_WHITE_R718
+        this->land(false, true);                 // his own bang: BLACKOUT does not take it
     }
     else if (land == TrackHandStage::RoomLanding)
         landBack();
@@ -932,7 +931,7 @@ void TrackControl::frame3(qint64 now)
 bool TrackControl::hushed3() const { return m_hands.isNull() == false && m_hands->shown && m_hands->set.hushed; }          // TRACK_APP_ONTOP_R717
 bool TrackControl::barsTaken3() const { return m_hands.isNull() == false && (m_hands->set.play("LASER")->lives() || m_hands->set.play("HARP")->lives()); }
 
-bool TrackControl::isDrop3() const { return m_state == QLatin1String("drop") && m_beat == m_section; }
+bool TrackControl::isDrop3() const { return starts() == false && m_state == QLatin1String("drop") && m_beat == m_section; }        // (TRACK_APP_CONTROLSTART_R719)
 
 /* =====================================================================
  *  The light

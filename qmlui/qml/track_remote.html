@@ -305,7 +305,8 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 /* lit under the finger = it was sent; a pad gets a white edge */
 #p-control .dn{filter:brightness(1.3)}#p-control .pd.dn{filter:none}#p-control .pd.dn::after{content:"";position:absolute;inset:0;border:4px solid #fff;border-radius:var(--r)}#p-control .st.on.dn,#p-control .t.dk.dn{filter:none}#p-control .t.bo.dn:not(.on){background:#3D3D47;filter:none}#p-control .turn.dn{filter:brightness(1.4)}
 /* no music, or the show is off: nothing here can be played but BLACKOUT, the page and the room's turn */
-#p-control.idle .phb>*:not(.bo):not(.pgk):not(.phw):not(.mid):not(.tp):not(.wht){opacity:.38}
+#p-control .cwhy{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:none;padding:0 10px;box-sizing:border-box;font-weight:800;font-size:15px;letter-spacing:.12em;color:#9A9DAA;text-shadow:0 0 3px #0D0E12,0 0 3px #0D0E12}
+#p-control.idle .phb>*:not(.cwhy):not(.bo):not(.pgk):not(.phw):not(.mid):not(.tp):not(.wht){opacity:.38}
 /* TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717: MIDNIGHT (its number fills the key) and the switch ON TOP; both also without music */
 /* TRACK_APP_WHITE_R718: WHITE has the line FLASH WHITE has on the desk, off as well as on. The page key beside it: its dots alone */
 #p-control .t.wht{background:#3D3D47;color:#fff;font-weight:800;flex-direction:column;gap:7px}#p-control .t.wht b{display:block;width:72%;height:6px;border-radius:3px;background:#fff}#p-control .t.wht.on{background:var(--gold);color:#1A1205}#p-control .pgk.dots span{display:none}
@@ -378,7 +379,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
     <div class="page" id="p-control"><!-- TRACK_APP_CONTROL_PHONE_R713 -->
       <div class="phs"><span class="cpill" id="cPill">—</span><span class="cnx" id="cNx"></span><div class="cstrip" id="cStrip"></div><span class="cdots" id="cDots"><i></i><i></i><i></i><i></i></span><button class="turn" id="cTurn" aria-label="Turn the room"><svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 7.5 12 3l4.5 4.5M5 21a7 3 0 0 1 14 0"/></svg></button></div>
       <div class="phb" id="cKeys"><!-- every key lies where Ctl's measures put it: data-id = its name there, data-p = the pages it is on -->
-        <div class="sf2" id="cs"><canvas></canvas><canvas></canvas></div>
+        <div class="sf2" id="cs"><canvas></canvas><canvas></canvas></div><div class="cwhy hid" id="cWhy"></div><!-- TRACK_APP_CONTROLSTART_R719 -->
         <button class="k pd" data-id="BARS" data-p="1" data-k="bars"><i class="fl2"></i><svg viewBox="0 0 24 24"><path d="M3 18h18v4H3zM5 15 2 4M10 15 8 2M15 15l1-13M20 15l3-11"/></svg><span>BARS</span></button><button class="k pd" data-id="STROBES" data-p="1" data-k="strobes"><i class="fl2"></i><svg viewBox="0 0 24 24"><path d="M3 2h18v20H3z"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/></svg><span>STROBES</span></button><button class="k pd" data-id="HEADS" data-p="1" data-k="heads"><i class="fl2"></i><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="6.5"/><path d="M4 9v10h16V9M3 22h18"/></svg><span>HEADS</span></button><button class="k pd" data-id="LASER" data-p="1" data-k="laser"><i class="fl2"></i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 9C5-1 18-1 15 9M15 12c10-7 10 6 0 3M12 15c7 10-6 10-3 0M9 12C-1 19-1 6 9 9"/></svg><span>LASER</span></button>
         <button class="k pd pl" data-id="BACK" data-p="2" data-k="back"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>BACK</span></button><button class="k pd pl" data-id="LEFT" data-p="2" data-k="left"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>LEFT</span></button><button class="k pd pl" data-id="RIGHT" data-p="2" data-k="right"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>RIGHT</span></button><button class="k pd pl" data-id="DJ" data-p="2" data-k="dj"><i class="fl2"></i><svg viewBox="0 0 24 24"></svg><span>DJ</span></button>
         <button class="k st" data-id="CROWD" data-p="2" data-s="crowd"><svg viewBox="0 0 24 24"><path d="M12 1.500v3M6 2.500l1 2.700M18 2.500l-1 2.700"/><circle cx="12" cy="11" r="2.6"/><circle cx="4.8" cy="13.5" r="2"/><circle cx="19.2" cy="13.5" r="2"/><path d="M7 22v-2.500a5 5 0 0 1 10 0V22M1.500 22v-1.700a3.300 3.300 0 0 1 4-3.200M22.500 22v-1.700a3.300 3.300 0 0 0-4-3.200"/></svg><span>CROWD</span></button><button class="k st" data-id="ROOF" data-p="2" data-s="roof"><svg viewBox="0 0 24 24"><path d="M1.500 4h21M1.500 7.500h21M1.500 11h21"/><circle cx="7" cy="17" r="1.7"/><circle cx="17" cy="17" r="1.7"/><circle cx="12" cy="16" r="1.7"/><path d="M4 22.500a3 3 0 0 1 6 0M14 22.500a3 3 0 0 1 6 0"/></svg><span>ROOF</span></button><button class="k st" data-id="FLIP" data-p="2" data-s="flip"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 2.500a9.500 9.500 0 0 1 0 19z" fill="currentColor"/></svg><span>FLIP</span></button>
@@ -1598,7 +1599,7 @@ const Ctl = (() => {
   /* ... and BLACKOUT, beside DARK TO THE 1: it takes the engine's light, what he plays here is lit over it. It works without music too */
   stands($('cBlack'), 'black', 'bo');
   function stands(el, s, k) { let q = 0, t0 = 0;
-    finger(el, {free: s === 'black', down: e => { if (!alive() || s === 'roof' && J.rh === 0 || s === 'flip' && st('bo') === 1) return false; t0 = TS(e); if (st(k) >= 1) { q = 0; if (st(k) === 2) { line('end|' + s.toUpperCase(), t0); guess(k, 0); } else { line(s + '|0', t0); guess(k, s === 'black' ? 0 : 2); } return true; } q = line(s + '|1|held', t0); if (!q) return false; hold[s] = q; guess(k, 1); },
+    finger(el, {free: s === 'black', down: e => { if (!alive() || s === 'roof' && J.rh === 0 || s === 'flip' && (st('bo') === 1 || J.ss)) return false; t0 = TS(e); if (st(k) >= 1) { q = 0; if (st(k) === 2) { line('end|' + s.toUpperCase(), t0); guess(k, 0); } else { line(s + '|0', t0); guess(k, s === 'black' ? 0 : 2); } return true; } q = line(s + '|1|held', t0); if (!q) return false; hold[s] = q; guess(k, 1); },
       up: (e, good, dead) => { if (!q) return; if (hold[s] === q) delete hold[s]; if (dead) return; const stay = good && TS(e) - t0 < (J.tap || 440); line(s + '|' + (stay ? '1|stay|' : '0|off|') + q, TS(e)); if (!stay) guess(k, s === 'black' ? 0 : 2); }}); }
 
   { let q = 0; finger($('cDark'), {down: e => { if (dark() > 0) { q = 0; line('undark', TS(e)); guess('dk', 0); return true; } q = line('dark|1', TS(e)); if (!q) return false; hold.dark = q; const b = barAt(); guess('dk', clk.ms > 0 ? Math.max(1, Math.ceil(Math.ceil((b + .5) / 4) * 4 - b)) : 1); },
@@ -1621,7 +1622,7 @@ const Ctl = (() => {
   tapOn($('cBall'), e => { const v = st('ba') ? 0 : 1; line('ball|' + v, TS(e)); guess('ba', v); });
   let waitAt = 0;
   const padsAgain = () => { if (J.wa && J.wa[0] && !J.wa[2]) line('wait|0'); waitPage = false; };
-  tapOn($('cWait'), e => { if (!(J.wa && (J.wa[0] || J.wa[1]))) return; if (waitPage && J.wa[0]) { padsAgain(); return; }     // (an iPad: the key is still there beside its page)
+  tapOn($('cWait'), e => { if (!(J.wa && (J.wa[0] || J.wa[1] && !J.ss))) return; if (waitPage && J.wa[0]) { padsAgain(); return; }     // (an iPad: the key is still there beside its page)
     if (!J.wa[0]) line('wait|1', TS(e)); waitPage = true; waitAt = now(); });
   tapOn($('cWcl'), e => { line('waitclear', TS(e)); waitPage = false; });
   tapOn($('cWpads'), padsAgain, true);
@@ -1694,6 +1695,7 @@ const Ctl = (() => {
     if (!S) return; tiles();
     const were = $('cw').classList.contains('hid'), w = which(), alive_ = J.r === 1; if (w === were) fit();       // it has come or gone
     cls(root, 'idle', !alive_ && !w);
+    { const e = $('cWhy'), y = J.r === 0 && !w && !night().s && J.y || ''; put(e, y); cls(e, 'hid', !y); if (y) { e.style.left = cs.offsetLeft + 'px'; e.style.top = cs.offsetTop + 'px'; e.style.width = cs.offsetWidth + 'px'; e.style.height = cs.offsetHeight + 'px'; } }     // TRACK_APP_CONTROLSTART_R719: why it is dimmed
     if (J.r !== undefined) { const has = {mid: J.mn !== undefined, top: J.tp !== undefined, whi: J.wh !== undefined, pil: (J.hk || []).includes('PILLAR') || !(J.hk || []).length && NEW.pil}; if (Object.keys(has).some(k => has[k] !== NEW[k])) { Object.assign(NEW, has); fit(); } cls($('cMid'), 'offg', J.mn === 0 && !night().s); }     // R717
     const hue = col(J.hu || S.colour || 'blue'); if (hue !== wasHue) { wasHue = hue; root.style.setProperty('--hc', hue); }
     // the line on top
@@ -1707,7 +1709,7 @@ const Ctl = (() => {
     cls($('cTurn'), 'on', turn);
     $$('.pd').forEach(e => { const k = key(e); cls(e, 'offg', alive_ && !can(k)); if (k === 'laser') { cls(e, 'loff', laserOff()); put(e.lastElementChild, laserOff() ? 'LASER<small>OFF · RIG</small>' : 'LASER'); } });
     // page 1
-    const wa = J.wa || [0, '', 0, 0], wt = $('cWait'); cls(wt, 'gold', wa[0]); cls(wt, 'dis', !wa[0] && !wa[1]);
+    const wa = J.wa || [0, '', 0, 0], wt = $('cWait'); cls(wt, 'gold', wa[0]); cls(wt, 'dis', !wa[0] && (!wa[1] || !!J.ss));
     put(wt.firstElementChild, wa[0] ? wa[2] + ' WAIT' + (wa[2] === 1 ? 'S' : '') + ' <br>' + words(nl).toUpperCase() : 'WAIT FOR ' + (wa[1] ? '<br>' + wa[1].toUpperCase() : ''));
     const ag = J.ag || [0, 0], a = $('cAgain'); cls(a, 'can', ag[0] && !ag[1]); cls(a, 'on', ag[1]); put(a.firstElementChild, 'AGAIN' + (ag[0] ? '<small>' + ag[0] + (ag[0] > 1 ? ' BARS' : ' BAR') + '</small>' : ''));
     // what it has heard, as the desk's strip: the four rows are the four pads (page 2: the four places), a stroke lies in the middle, a throw through all
@@ -1739,7 +1741,7 @@ const Ctl = (() => {
       if (e._v !== v) { e._v = v; e.firstElementChild.style.opacity = v.toFixed(2); e.style.color = v > .5 ? hot : ''; } });
     const blink = run ? half % 2 === 0 : Math.floor(t / 250) % 2 === 0;
     for (const s in STAND) { const v = st(STAND[s]); cls(root.querySelector('[data-s=' + s + ']'), 'on', v === 1 ? (s !== 'flip' || J.fd !== 0 || FR(b * 4) < .5 || !hold.flip) : v === 2 && blink); }
-    cls($('cBlack'), 'on', st('bo') === 1);
+    cls($('cBlack'), 'on', st('bo') === 1); cls(root.querySelector('[data-s=flip]'), 'offg', !!J.ss);      // (R719: FLIP is the engine's lamps)
     const ba = st('ba'); cls($('cBall'), 'gold', ba === 2 || ba === 1 && blink);
     { const m = night(), e = $('cMid'), n = m.n > 0; cls(e, 'on', m.s === 'armed' ? blink : m.s); cls(e, 'num', n); cls(e, 'arm', m.s === 'armed'); put(e.firstElementChild, m.s === 'armed' ? 'TO THE DROP' : 'MIDNIGHT'); if (n && e._n !== m.n + e.dataset.f) { e._n = m.n + e.dataset.f; put(e.lastElementChild, String(m.n)); e.lastElementChild.style.fontSize = (e.dataset.f || '').split(',')[m.n > 9 ? 1 : 0]; } cls($('cTop'), 'on', st('tp') === 1); cls($('cWhite'), 'on', st('wh') === 1); }     // R717, R718
     const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, String(d));

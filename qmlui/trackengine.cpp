@@ -6721,7 +6721,7 @@ void TrackEngine::r588Backup()
         return;
     // TRACK_APP_MIDNIGHT_R717: the date turns at twelve, and the DJ has cut the music for the count: "a quiet moment" would be the
     // middle of MIDNIGHT, and the light would stand still for as long as the export takes. When nothing of CONTROL runs any more
-    if (m_control != nullptr && m_control->runs())
+    if (m_control != nullptr && (m_control->runs() || m_control->awake()))       // (R719: ... nor under a pad of his over the start scene)
         return;
     m_r588BackupMs = now;
     if (m_beatStartMs > 0 && now - m_beatStartMs < 30000)
@@ -14367,6 +14367,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // beat ends here either way: its energy was read before the clock
         // moved, so the show starts clean on the next one (runde 185).
         announceRoom();
+        if (m_startScene && m_doc != nullptr)
+            m_control->startBeat(state, beat, secStart, nextState, beatsToNext, bpm);        // TRACK_APP_CONTROLSTART_R719: CONTROL needs its beat, nothing else hears it
         return;
     }
     // R458_LAST_TRACK: the house light (or its dark) holds - nothing else runs,
@@ -27896,6 +27898,10 @@ void TrackEngine::setStartScene(bool on, bool keepTiles)
         return;
     m_startScene = on;
     logSignal(on ? QStringLiteral("sig:start-scene-on") : QStringLiteral("sig:start-scene-off"));   // R412_LOG
+    if (m_control != nullptr && on)          // TRACK_APP_CONTROLSTART_R719
+        m_control->startComes();
+    else if (m_control != nullptr)
+        m_control->startGoes();
     if (on)
     {
         m_startWatchCount = 0;               // runde 345: the watchdog is armed again

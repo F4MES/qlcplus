@@ -738,6 +738,10 @@ QString TrackPhone::state()
            + QLatin1Char(',') + QString::number(figure.value(QStringLiteral("state")).toInt()) + QStringLiteral(",[") + points.join(QLatin1Char(',')) + QStringLiteral("]]");
     }
     s += QStringLiteral(",\"hu\":") + word(e->controlHue()) + QStringLiteral(",\"pa\":") + word(e->controlPartner()) + QStringLiteral(",\"co\":") + words(e->colourOverrides());
+    if (e->controlWhy().isEmpty() == false)
+        s += QStringLiteral(",\"y\":") + word(e->controlWhy());          // TRACK_APP_CONTROLSTART_R719: why its keys are dimmed
+    if (e->startScene())
+        s += QStringLiteral(",\"ss\":1");                               // ... and FLIP and WAIT FOR, which need the engine's looks, there
     s += stateHands();                           // TRACK_APP_CONTROL_PHONE3_R714
 #if TRACK_PHONE_NIGHT
     s += QStringLiteral(",\"mn\":") + b(e->controlMidnightReady());      // TRACK_APP_MIDNIGHT_R717. (Not there: no key)

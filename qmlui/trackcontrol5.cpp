@@ -79,15 +79,17 @@
 bool TrackControl::countReady() const
 {
     // the show is on. A deck, a track, a beat: none of them is asked for
-    return e->m_doc != nullptr && e->m_fullAuto && e->m_showOnNow && e->m_startScene == false && e->m_lastStage == 0
-        && e->m_labActive == false && e->m_slabActive == false && e->m_clabActive == false
-        && e->m_testTimer.isActive() == false && e->m_docTimer.isActive() == false;
+    return e->m_showOnNow && unlocked();
 }
 
 void TrackControl::countTell()
 {
     // five times a second (closingTick()): with no deck no beat says that the key can be played, or not any more
-    if (countReady() != m_countTold)
+    if (tracked() || e->m_showOnNow == false || e->m_fullAuto == false)
+        m_trackedMs = e->m_clock.elapsed();      // TRACK_APP_CONTROLSTART_R719
+    if (e->m_docTimer.isActive())
+        return;                                  // TRACK_APP_CONTROLSTART_R719: an edit that settles in a moment: the keys do not blink for it
+    if (countReady() != m_countTold || why() != m_whyTold)       // (R719: nor why the others can not)
         tell(false);
 }
 
@@ -560,7 +562,7 @@ void TrackControl::countCompose(qint64 now)
     {
         // the last four beats: the back wall, the sides, the DJ, black. The lamps stay where the engine has them
         const int beat = 4 - qBound(1, m_count.left, 4);
-        const qreal in = within(now), sec = in * e->m_beatMs / 1000.0;
+        const qreal in = within(now), sec = in * beatMs() / 1000.0;
         QHash<QString, bool> under;
         for (int i = 0; i < m_lamps.count(); i++)
         {
@@ -710,7 +712,7 @@ void TrackControl::topRooms()
 {
     // compose(), with the engine's picture, his poured colours, NEXT and a landing on it, before anything of his: the room without his hand
     const qint64 now = e->m_clock.elapsed();
-    const qreal way = m_topMs < 0 || e->m_beatMs <= 0.0 ? 1.0 : qreal(now - m_topMs) / (ONTOP_BEATS * e->m_beatMs);
+    const qreal way = m_topMs < 0 || beatMs() <= 0.0 ? 1.0 : qreal(now - m_topMs) / (ONTOP_BEATS * beatMs());
     m_topMs = now;
     m_topNow = m_onTop ? qMin(1.0, m_topNow + way) : qMax(0.0, m_topNow - way);
     if (m_held.isEmpty() && m_backBeat < 0.0 && m_backOne < 0.0)

@@ -490,6 +490,7 @@ class TrackEngine : public QObject
     /** TRACK_APP_CONTROL_R711: the light played by hand on top of the show (trackcontrol.h). What each says: CONTROL.md; what
      *  moves by itself has a NOTIFY of its own, 20 a second at most */
     Q_PROPERTY(bool controlReady READ controlReady NOTIFY controlChanged)
+    Q_PROPERTY(QString controlWhy READ controlWhy NOTIFY controlChanged)             // TRACK_APP_CONTROLSTART_R719: why it is not, "" when it is
     Q_PROPERTY(QStringList controlTypes READ controlTypes NOTIFY controlChanged)
     Q_PROPERTY(QStringList controlOn READ controlOn NOTIFY controlChanged)
     Q_PROPERTY(QStringList controlHeld READ controlHeld NOTIFY controlChanged)
@@ -3247,6 +3248,7 @@ public:
     Q_INVOKABLE void soloTap(const QString &type);
     // TRACK_APP_CONTROL_R711: his hand (all of it in trackcontrol.cpp)
     bool controlReady() const;
+    QString controlWhy() const;
     QStringList controlTypes() const;
     QStringList controlOn() const;
     QStringList controlHeld() const;

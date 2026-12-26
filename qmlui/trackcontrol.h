@@ -198,6 +198,14 @@ public:
     void midnightTap();                                  // a controller's button: a tap
     void midnightIn();                                   // ... and the other one: the count to the drop, on and off
     QVariantMap count() const;                           // what the key shows
+    /* TRACK_APP_CONTROLSTART_R719 */
+    void startBeat(const QString &state, int beat, int secStart, const QString &nextState, int beatsToNext, qreal bpm);      // tick(), over the start scene
+    void startGoes();                                    // setStartScene(false)
+    void startComes();                                   // setStartScene(true)
+    bool awake() const { return m_awake; }
+    qreal beatMs() const;                                // the engine's; over the start scene, where it has none, CONTROL's own
+    QString why() const;                                 // why the keys are dimmed, "" when they are not
+
     bool countReady() const;                             // the show is on: it needs no deck and no track
     void countTell();
     /* ---- ON TOP (TRACK_APP_ONTOP_R717: there too) ---- */
@@ -324,7 +332,7 @@ private:
     void giveOne(qreal least);           // ... on the next 1
     bool busy() const;
     bool resting() const;
-    void land(bool outwards);
+    void land(bool outwards, bool own = false);          // own: a bang of his own
     void waitLand();
     void waitTell();
     void ballOff(bool now);
@@ -343,6 +351,7 @@ private:
         qreal there = 0.0;               // how much of its light it may have: 1 on the spot, little in the swing
         qint64 homeMs = -1;              // let go: on its way back to the engine's aim ...
         qint64 homeFrom = 0, homeTill = 0;               // ... from then until then
+        qint64 homeLit = 0;              // ... and over the start scene its light is back by then (R719)
         qreal homeOff = 0.0;             // ... so many degrees
         qreal open = 0.0;                // ... with at least this much light (R713)
     };
@@ -379,6 +388,27 @@ private:
     void turnTell();
     bool standsAt(const Turn &t, double *pan, double *tilt) const;
     Turn *turnOf(quint32 fixture);
+
+    /* TRACK_APP_CONTROLSTART_R719: he plays over the start scene too (trackcontrol6.cpp) */
+    bool starts() const;                 // it is up
+    bool unlocked() const;               // the show is on, and nothing else has the light
+    bool tracked() const;                // a deck plays: a beat of it has been drawn, or counted over the start scene
+    qreal energy2() const;               // the slider, as the light asks for it: 0 there
+    bool homeFirst(const QString &why);  // stop(): what he played is over, the heads go home in the dark first
+    bool homing() const;                 // ... they are on their way
+    void homeDark(Turn &t, qint64 way) const;
+    qreal homeLight(const Turn &t, qint64 now) const;
+    void lineHome();                     // DRAW's heads too
+    void ballHome(qint64 now);           // ... and BALL's: their light comes up as the others' does
+    qreal zoomStart(const Zoom &z) const;                // what the start scene has a head's zoom at
+    bool startStood(const QString &group);               // the bars' mirrors stand at home, and CONTROL has put them there
+    void startStands();                  // ... noted, as it lets go of them
+    qreal m_ownMs = 0.0;                 // a beat, over the start scene (0: the engine's)
+    qint64 m_crossMs = -1;               // the start scene has gone: until the engine's first beat the clock is still this one
+    bool m_goesHome = false;
+    QSet<QString> m_startHome;
+    QString m_whyTold;
+    qint64 m_trackedMs = -1000000;       // a track played then, or the show was off: the word that none does waits a moment
 
     /* page 2 (trackcontrol2.cpp) */
     struct Stand { bool on = false, held = false, now = false, fell = false; qreal at = 0.0, off = -1.0; qint64 ms = 0; };
