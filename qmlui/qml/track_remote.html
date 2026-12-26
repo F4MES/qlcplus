@@ -1210,7 +1210,7 @@ const Ctl = (() => {
   }
   let goneAt = 0;
   /* every finger lets go: hidden, another tab, no connection. `dead`: no answer comes, the other end lets go by itself; the word goes out all the same */
-  const live_ = new Set();
+  const live_ = new Set(), placed_ = new Set();               // TRACK_APP_TURN_R716: placed_ = those of them that read a place (the room, NEXT LOOK's strip, LIFT)
   function drop(dead) {
     [...live_].forEach(f => f(dead));
     for (const k in hold) delete hold[k];
@@ -1225,12 +1225,12 @@ const Ctl = (() => {
   /* one finger on one thing. down(e) may refuse (returns false); up(e, lifted on the glass or taken away, dead: nothing may be sent) */
   function finger(el, o) {
     let id = null;
-    const end = (e, good, dead) => { if (id === null || e && e.pointerId !== id) return; id = null; live_.delete(kill); el.classList.remove('dn'); o.up && o.up(e, good, dead); dirty = true; };
+    const end = (e, good, dead) => { if (id === null || e && e.pointerId !== id) return; id = null; live_.delete(kill); placed_.delete(kill); el.classList.remove('dn'); o.up && o.up(e, good, dead); dirty = true; };
     const kill = dead => end(null, false, dead);
     el.addEventListener('pointerdown', e => {
       e.preventDefault(); if (id !== null || !(o.free || ready())) return;
       if (o.down && o.down(e) === false) return;
-      id = e.pointerId; live_.add(kill); try { el.setPointerCapture(id); } catch (x) {}
+      id = e.pointerId; live_.add(kill); if (o.reads) placed_.add(kill); try { el.setPointerCapture(id); } catch (x) {}
       if (!o.plain) el.classList.add('dn');
       dirty = true;
     });
@@ -1362,7 +1362,7 @@ const Ctl = (() => {
       if (!lit(w)) return false;
       const taken = of('hand').map(h => h.slot); let s = 0; while (taken.includes(s)) s++; if (s > 9) return false;
       const p = pt(spot(f)), q = line('hand|0|' + s + '|' + w + '|' + p, TS(e)); if (!q) return false;
-      Object.assign(f, {role: 'hand', w, slot: s, q, way: [], was: p}); hold['h' + s] = q; sentAt = now(); return true; }
+      Object.assign(f, {role: 'hand', w, slot: s, q, way: [], was: p, tr: [[e.timeStamp, p]]}); hold['h' + s] = q; sentAt = now(); return true; }
     function single(f, e) { f.on = pg === 2 ? page2 : page1; calm = pg === 3; if (f.on.down(e) === false) return false; f.role = 'one'; return true; }
     let calm = false;                                            // on page 3 one finger is TOUCH, but it throws nothing
     const near = f => Math.hypot(f.x - f.x0, f.y - f.y0) < 10;
@@ -1380,7 +1380,7 @@ const Ctl = (() => {
       e.preventDefault(); if (F.has(e.pointerId) || !ready()) return;
       const f = {id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: TS(e), role: 'dead', chip0: chipAt(cs, e)};
       if (!begin(f, e, true)) return;
-      f.kill = dead => end(f, null, false, dead); F.set(f.id, f); live_.add(f.kill); try { cs.setPointerCapture(f.id); } catch (x) {}
+      f.kill = dead => end(f, null, false, dead); F.set(f.id, f); live_.add(f.kill); placed_.add(f.kill); try { cs.setPointerCapture(f.id); } catch (x) {}
       dirty = true; });
     cs.addEventListener('pointermove', e => { const f = F.get(e.pointerId); if (!f) return;
       f.x = e.clientX; f.y = e.clientY; f.t = TS(e);
@@ -1390,16 +1390,19 @@ const Ctl = (() => {
       else if (f.role === 'hand') { go(f, e); moved.add(f); pump(); }
       dirty = true; });
     /* every place the glass gave since the last picture, not only this one */
-    function go(f, e) { const r = cs.getBoundingClientRect(), el = {getBoundingClientRect: () => r}, all = WHOLE[f.w] && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-      (all.length ? all : [e]).forEach(c => { const p = pt(place(el, c)); if (p !== f.was) { f.was = p; f.way.push(p); } }); }
+    /* ... and tr: the last quarter of a second of it with the glass's own times (TRACK_APP_PUSH_R716): it goes with the lift, so that a push is as quick as it was, also when the page stood still in it */
+    function go(f, e) { const r = cs.getBoundingClientRect(), el = {getBoundingClientRect: () => r}, got_ = e.getCoalescedEvents ? e.getCoalescedEvents() : [], all = got_.length ? got_ : [e], T = f.tr;
+      if (!WHOLE[f.w]) { all.forEach(c => { const p = pt(place(el, c)), z = T[T.length - 1]; if (p !== z[1]) T.push([Math.max(c.timeStamp, z[0]), p]); }); while (T.length > 2 && (T.length > 60 || T[T.length - 1][0] - T[0][0] > 240)) T.shift(); }
+      (WHOLE[f.w] ? all : [e]).forEach(c => { const p = pt(place(el, c)); if (p !== f.was) { f.was = p; f.way.push(p); } }); }
     function end(f, e, good, dead) {
-      if (!F.delete(f.id)) return; live_.delete(f.kill); moved.delete(f); dirty = true;
+      if (!F.delete(f.id)) return; live_.delete(f.kill); placed_.delete(f.kill); moved.delete(f); dirty = true;
       if (f.role === 'one') f.on.up(e, good, dead);
       else if (f.role === 'chip') { if (good && !dead) f.chip.tap(); }
       else if (f.role === 'two') { const p = pair; pair = null; moved.delete('two'); delete hold.two; (p.a === f ? p.c : p.a).role = 'dead';     // the other one is forgotten until it is off as well
         if (e) { f.x = e.clientX; f.y = e.clientY; } if (!dead) line(good ? 'two|2|' + xy(p.a) + '|' + xy(p.c) + '|' + p.q : 'two|3|' + p.q, TS(e)); }
       else if (f.role === 'hand') { delete hold['h' + f.slot]; if (dead) return; if (good && e) go(f, e);
-        line(good ? 'hand|2|' + f.slot + '|' + (f.way.length ? less(f, 200) : f.was) + '|' + f.q : 'hand|3|' + f.slot + '|' + f.q, TS(e)); } }
+        const last = !good ? '' : WHOLE[f.w] ? (f.way.length ? less(f, 200) : f.was) + '|' + f.q : f.tr.map(a => a[1]).join(';') + '|' + f.q + '|' + f.tr.map(a => Math.round(CL(e.timeStamp - a[0], 0, 999))).join(',') + '|' + f.w;
+        line(good ? 'hand|2|' + f.slot + '|' + last : 'hand|3|' + f.slot + '|' + f.q, TS(e)); } }
     cs.addEventListener('pointerup', e => { const f = F.get(e.pointerId); if (f) end(f, e, true); });
     ['pointercancel', 'lostpointercapture'].forEach(t => cs.addEventListener(t, e => { const f = F.get(e.pointerId); if (f) end(f, null, false); }));
 
@@ -1430,7 +1433,7 @@ const Ctl = (() => {
     const strip = $('cNext'); let pull = null, look = null, stripIs = '';
     /* ... but on a phone on its side, where the room lies and the strip stands: there it is a room of its own, the DJ at its lower end */
     const alone = () => lying && strip.clientHeight > strip.clientWidth, along = e => { if (!alone()) return place(cs, e).y; const r = strip.getBoundingClientRect(); return CL(1 - (e.clientY - r.top) / r.height); };
-    finger(strip, {plain: true, down: e => { if (!J.nl) return false; const y = along(e), q = line('next|0|' + K(y), TS(e)); if (!q) return false; hold.next = q; const n = is.N; pull = {q, y, t: TS(e), from: n && n.s === 'hand' ? n.from : y < .5 ? 0 : 1}; sentAt = now(); },
+    finger(strip, {plain: true, reads: true, down: e => { if (!J.nl) return false; const y = along(e), q = line('next|0|' + K(y), TS(e)); if (!q) return false; hold.next = q; const n = is.N; pull = {q, y, t: TS(e), from: n && n.s === 'hand' ? n.from : y < .5 ? 0 : 1}; sentAt = now(); },
       move: e => { if (!pull) return; pull.y = along(e); pull.t = TS(e); moved.add('next'); pump(); },
       up: (e, good, dead) => { const p = pull; pull = null; moved.delete('next'); delete hold.next; if (p && !dead) line(good ? 'next|2|' + K(e ? along(e) : p.y) + '|' + p.q : 'next|3|' + p.q, TS(e)); }});
     const lineNow = () => pull || at_().N || null;
@@ -1547,7 +1550,7 @@ const Ctl = (() => {
   /* LIFT: the height of the finger is the height of the beams */
   let liftAt = 0;
   { const el = $('cLift'); let q = 0; const at = e => { const r = el.getBoundingClientRect(), m = .07; return CL((r.bottom - e.clientY) / r.height * (1 + 2 * m) - m); };
-    finger(el, {plain: true, down: e => { liftAt = at(e); q = line('lift|0|' + K(liftAt), TS(e)); if (!q) return false; hold.lift = q; moveAt = now(); },
+    finger(el, {plain: true, reads: true, down: e => { liftAt = at(e); q = line('lift|0|' + K(liftAt), TS(e)); if (!q) return false; hold.lift = q; moveAt = now(); },
       move: e => { const p = at(e); if (p === liftAt) return; liftAt = p; dirty = true; liftGo(q, TS(e)); },
       up: (e, good, dead) => { clearTimeout(liftTimer); liftTimer = 0; delete hold.lift; if (!dead) line('lift|2|' + K(liftAt) + '|' + q); }}); }
   let liftTimer = 0, liftSent = 0;                            // (a second hand may be on the surface: it has a place of its own in the queue)
@@ -1622,7 +1625,7 @@ const Ctl = (() => {
     const w = which(), app = $('app'), tabs = document.querySelector('.tabs'), W = root.clientWidth; if (!W) return;
     const free = app.clientHeight - safe('paddingTop') - safe('paddingBottom'), pad = Math.min(W, free) >= 600; cls(app, 'pad', pad); app.style.setProperty('--safe-t', safe('paddingTop') + 'px');
     const end = turn ? 'R' : 'L', H = root.clientHeight, side = W > free * 1.15, up = Math.max(0, 12 - safe('paddingBottom'));
-    lay = pad ? MEASURES.pad(pg, W, H, end, up) : side ? MEASURES.flat(pg, W, H + 44, end) : tall(W, H); lying = !!lay.room.lying;
+    lay = pad ? MEASURES.pad(pg, W, H, end, up) : side ? MEASURES.flat(pg, W, H + 44, end) : tall(W, H); if (lying !== !!lay.room.lying) [...placed_].forEach(f => f(false)); lying = !!lay.room.lying;      // (the phone is turned: the room lies down under his finger)
     tabs.style.cssText = pad ? 'left:' + lay.tabs.x + 'px;width:' + lay.tabs.w + 'px;height:' + lay.tabs.h + 'px;bottom:' + safe('paddingBottom') + 'px' : '';
     [['wide', pad], ['low', !pad && (side || lay.low)], ['flat', !pad && side], ['nar', W < 380], ['xs', W < 340]].forEach(c => cls(root, c[0], c[1]));
     root.querySelector('.phs').style.height = lay.hd + 'px'; $('cTurn').firstElementChild.style.transform = 'rotate(' + (lying ? turn ? 90 : -90 : turn ? 180 : 0) + 'deg)';
