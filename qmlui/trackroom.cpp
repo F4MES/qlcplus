@@ -26,11 +26,13 @@
 #include <cmath>
 
 #include "trackroom.h"
+#include "trackbeam.h"                   // TRACK_APP_BEAM_R712
 
 #include "trackaim.h"
 #include "trackengine.h"
 #include "trackmanager.h"
 #include "trackroomaim.h"
+#include "trackbeam.h"                   // (r23/engine/new: how wide a head's beam really is)
 
 #include "doc.h"
 #include "fixture.h"
@@ -79,7 +81,7 @@ const double PanASecond = 65536.0 / 1.8, TiltASecond = 65536.0 / 1.2, ZoomASecon
 /* The mirror ball: a beam lies on it while its middle is within half the beam's own width of the ball, and is off it Ball
  * degrees further out. A sharp beam gives it all it has, a wide one mostly shines past it */
 const double BallSoft = 5.0;
-double beamHalf(double zoom) { return 4.0 + 24.0 * zoom; }           // a Shark: 8 to some 56 degrees across
+double beamHalf(double zoom) { return trackBeamAngle(255.0 * zoom) / 2.0; }          // TRACK_APP_BEAM_R712 (was 8 to 56 degrees, without a source)
 
 /* A laser bar's mirrors: 126 is level, 242 straight down (his LaserUPP / LaserDOWN), and how high the bars hang over
  * the floor, in widths of the room */
@@ -973,6 +975,14 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
     }
     const double sparkle = now.wire ? trackRoomSeen(now.dots) : double(now.dots);
     const auto lit = [&seen](int i) -> const TrackRoomLight & { return seen[i]; };
+    // TRACK_APP_CONTROL2_R713: a finger is on the drawing: the lamps are only just there, and the light stands back behind what he does
+    if (now.quiet)
+        for (TrackRoomLight &l : seen)
+            l.level *= 0.7f;
+    const auto lamp = [&now](QRgb c) {
+        const Ink i = solid(c);
+        return now.quiet ? Ink{ uchar(i.r * 0.3), uchar(i.g * 0.3), uchar(i.b * 0.3), uchar(77) } : i;
+    };
     const double barH = 0.085 * H;
     const auto eyeY = [&](const TrackRoomLamp &l, int e) { return PY(l.y + (3.5 - e) / 8.0 * 0.085); };
 
@@ -992,7 +1002,10 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
             continue;
         const double x0 = PX(l.x), y0 = PY(l.y), x1 = PX(l.landX), y1 = PY(l.landY), dx = x1 - x0, dy = y1 - y0;
         const double len = std::hypot(dx, dy) > 0.0 ? std::hypot(dx, dy) : 1.0;
-        const double r = trackRoomPool(l.zoomAt) * k, r0 = 7.0 * k;
+        // TRACK_APP_CONTROL2_R713: with a finger or a line of his on the drawing the pools are as big as on the floor, and grow with the way there
+        const double way = std::hypot(l.landX - l.x, (l.landY - l.y) / walls.aspect);
+        const double own = trackRoomPool(l.zoomAt) * k, real = qMin(110.0 * k, trackBeamWidth(way, l.zoomAt * 255.0) / TRACK_BEAM_ROOM * W / 2.0);
+        const double r = own + (real - own) * now.real, r0 = qMin(7.0 * k, r);
         const Ink ink = ray(v.colour, v.level * trackRoomDense(l.zoomAt));
         if (len <= r - r0 + 0.01)            // it looks down: the pool lies round the lamp
         {
@@ -1097,7 +1110,7 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
     {
         const TrackRoomLamp &l = lamps.at(i);
         const TrackRoomLight &v = lit(i);
-        const Ink ink = solid(body(v.level, v.colour));
+        const Ink ink = lamp(body(v.level, v.colour));
         switch (l.kind)
         {
         case TrackRoomLamp::Strobe:
@@ -1110,11 +1123,11 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
         case TrackRoomLamp::Bar:
         {
             const double w = 13.0 * k, x = PX(l.x) - w / 2.0;
-            round(x, PY(l.y) - barH / 2.0, w, barH, 3.0, solid(qRgb(0x24, 0x26, 0x2E)));
+            round(x, PY(l.y) - barH / 2.0, w, barH, 3.0, lamp(qRgb(0x24, 0x26, 0x2E)));
             const double in = qMin(2.0, w * 0.18);
             for (int e = 0; e < 8; e++)
                 box(x + in, eyeY(l, e) - barH / 8.0 * 0.36, w - 2.0 * in, barH / 8.0 * 0.72,
-                    solid(v.eye[e] < 0 ? body(0.0f, v.colour) : body(v.level, trackRoomInk(v.eye[e]))));
+                    lamp(v.eye[e] < 0 ? body(0.0f, v.colour) : body(v.level, trackRoomInk(v.eye[e]))));
             break;
         }
         case TrackRoomLamp::Laser:
@@ -1125,7 +1138,7 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
             break;
         }
         case TrackRoomLamp::Eyes: disc(PX(l.x), PY(l.y), 7.0 * k, 7.0 * k, 0.0, ink, 24); break;
-        case TrackRoomLamp::Haze: round(PX(l.x) - 6.0 * k, PY(l.y) - 6.0 * k, 12.0 * k, 12.0 * k, 3.0 * k, solid(qRgb(0x2A, 0x2C, 0x35))); break;
+        case TrackRoomLamp::Haze: round(PX(l.x) - 6.0 * k, PY(l.y) - 6.0 * k, 12.0 * k, 12.0 * k, 3.0 * k, lamp(qRgb(0x2A, 0x2C, 0x35))); break;
         case TrackRoomLamp::KindCount: break;
         }
     }
@@ -1134,7 +1147,7 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
         if (shines)
             disc(PX(walls.ballX), PY(walls.ballY), 10.0 * k, 10.0 * k, 0.0,
                  solid(mixed(qRgb(0x7A, 0x7A, 0x86), qRgb(255, 255, 255), qMin(1.0, sparkle * 2.0))), 32);
-        ring(PX(walls.ballX), PY(walls.ballY), 10.0 * k, 2.0, solid(shines ? qRgb(255, 255, 255) : qRgb(0x7A, 0x7A, 0x86)));
+        ring(PX(walls.ballX), PY(walls.ballY), 10.0 * k, 2.0, lamp(shines ? qRgb(255, 255, 255) : qRgb(0x7A, 0x7A, 0x86)));
     }
     // the booth
     const double q = 0.030 * H;
@@ -1177,6 +1190,33 @@ void TrackRoomView::setRoom(QObject *room)
     look();
 }
 
+void TrackRoomView::setQuiet(bool quiet)
+{
+    if (quiet == m_now.quiet)
+        return;
+    m_now.quiet = quiet;
+    emit quietChanged();
+    update();
+}
+
+void TrackRoomView::setReal(bool real)
+{
+    if (real == m_real)
+        return;
+    m_real = real;                           // (slotTick() goes there within a third of a second)
+    emit realChanged();
+}
+
+void TrackRoomView::setEvery(int every)
+{
+    if (every == m_every || every < 1)
+        return;
+    m_every = every;
+    m_late = 0.0;
+    m_tick.setInterval(m_every);
+    emit everyChanged();
+}
+
 void TrackRoomView::look()
 {
     const bool on = m_room.isNull() == false && isVisible() && window() != nullptr;
@@ -1215,8 +1255,26 @@ void TrackRoomView::slotTick()
 {
     if (m_room.isNull() || m_looking == false)
         return;
-    const double ms = qMin(250.0, double(m_clock.restart()));
+    const double gone = double(m_clock.restart()), ms = qMin(250.0, gone);
+    if (m_every > 16)                        // TRACK_APP_CONTROL2_R713: the finger and the beat come first
+    {
+        m_late += (qBound(0.0, gone - m_tick.interval(), 200.0) - m_late) * 0.12;
+        const bool rare = m_tick.interval() > m_every;
+        if (rare ? m_late < 6.0 : m_late > 22.0)
+        {
+            m_tick.setInterval(rare ? m_every : 3 * m_every);
+            m_late = rare ? 0.0 : 14.0;
+        }
+    }
     bool other = m_room->advance();
+    const float goal = m_real ? 1.0f : 0.0f;
+    if (m_now.real != goal)
+    {
+        m_now.real += (goal - m_now.real) * float(1.0 - std::exp(-ms / 80.0));
+        if (qAbs(goal - m_now.real) < 0.01f)
+            m_now.real = goal;
+        other = true;
+    }
     QVector<TrackRoomLight> lights;
     m_room->peak(m_seen, lights);
     m_seen = m_room->number();

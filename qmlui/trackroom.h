@@ -201,6 +201,8 @@ struct TrackRoomPicture
     double width = 0.0, height = 0.0, ratio = 1.0;
     double phase = 0.0;
     bool wire = true;                        // the levels are the wire's (false: as they are to be seen already)
+    bool quiet = false;                      // TRACK_APP_CONTROL2_R713: a finger is on it: the lamps step back, the light a little
+    float real = 0.0f;                       // ... and the heads' pools go from the drawing's own size (0) to the size they have on the floor (1)
     float dots = 0.0f;                       // the ball's dots, 0 .. 1
     QRgb dotsColour = qRgb(0xE8, 0xE8, 0xE8);
     QVector<TrackRoomLight> lights;          // as the lamps
@@ -217,6 +219,7 @@ public:
     void paint(const QVector<TrackRoomLamp> &lamps, const TrackRoomShape &shape, const TrackRoomPicture &now);
 
 private:
+    friend class TrackRoomMarks;             // TRACK_APP_CONTROL2_R713: what his fingers leave on it is drawn the same way
     struct Ink { uchar r, g, b, a; };
     static Ink solid(QRgb c);
     static Ink ray(QRgb c, double alpha);    // light on light
@@ -240,6 +243,14 @@ class TrackRoomView : public QQuickItem
     Q_OBJECT
     Q_DISABLE_COPY(TrackRoomView)
     Q_PROPERTY(QObject *room READ room WRITE setRoom NOTIFY roomChanged)
+    /** TRACK_APP_CONTROL2_R713, the room on CONTROL's surfaces. quiet: a finger is on it. every: the ms between two pictures (16 = as fast as
+     *  the screen). Over 16 it also gives way: while the page has no time (its ticks come late, again and again) there are three times
+     *  fewer pictures - the finger and the beat go first. pace: the ms between two pictures now. real: the heads' pools as big as they are on
+     *  the floor (trackbeam.h), so that the light and the ring round his finger are one size */
+    Q_PROPERTY(bool quiet READ quiet WRITE setQuiet NOTIFY quietChanged)
+    Q_PROPERTY(bool real READ real WRITE setReal NOTIFY realChanged)
+    Q_PROPERTY(int every READ every WRITE setEvery NOTIFY everyChanged)
+    Q_PROPERTY(int pace READ pace)
 
 public:
     explicit TrackRoomView(QQuickItem *parent = nullptr);
@@ -247,6 +258,13 @@ public:
 
     QObject *room() const { return m_room; }
     void setRoom(QObject *room);
+    bool quiet() const { return m_now.quiet; }
+    void setQuiet(bool quiet);
+    bool real() const { return m_real; }
+    void setReal(bool real);
+    int every() const { return m_every; }
+    void setEvery(int every);
+    int pace() const { return m_tick.interval(); }
 
     /** for the tests: pictures made, and the microseconds the last one took (its triangles, in the page's thread) */
     Q_PROPERTY(int pictures READ pictures)
@@ -257,6 +275,9 @@ public:
 
 signals:
     void roomChanged();
+    void quietChanged();
+    void realChanged();
+    void everyChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
@@ -271,6 +292,9 @@ private:
 
     QPointer<TrackRoom> m_room;
     bool m_looking = false;
+    bool m_real = false;
+    int m_every = 16;
+    double m_late = 0.0;                     // how much too late the ticks come, on average (ms)
     QTimer m_tick;
     QElapsedTimer m_clock;
     quint32 m_seen = 0;

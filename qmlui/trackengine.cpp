@@ -38,6 +38,7 @@
 #include "trackengine.h"
 #include "trackcontrol.h"          // TRACK_APP_CONTROL_R711
 #include "trackaim.h"              // TRACK_APP_AIM_R710: where a moving head's light lands
+#include "trackheads.h"            // TRACK_APP_ROOMFIGURES_R712: the moving heads drawn in the room
 #include "trackmanager.h"          // the trackmanager/* settings keys
 #include "inputoutputmap.h"
 #include "functionparent.h"
@@ -361,6 +362,10 @@ TrackEngine::TrackEngine(Doc *doc, QObject *parent)
                     this, SLOT(slotFunctionStopped(quint32)), Qt::QueuedConnection);
         connect(m_doc, SIGNAL(cleared()), this, SLOT(slotDocChanged()));
         connect(m_doc, SIGNAL(functionRemoved(quint32)), this, SLOT(slotDocChanged()));
+        connect(m_doc, &Doc::functionRemoved, this, [this](quint32) {
+            if (m_r712Heads != nullptr)
+                m_r712Heads->forget();   // TRACK_APP_ROOMFIGURES_R712: the timer thread reads the figure
+        });
         connect(m_doc, SIGNAL(fixtureRemoved(quint32)), this, SLOT(slotDocChanged()));
         // Patching a fixture into an existing group used to leave it undriven:
         // no hidden dimmer scene, no entry in g.parts, and not covered by the
@@ -374,6 +379,7 @@ TrackEngine::TrackEngine(Doc *doc, QObject *parent)
     }
     crumbsOpen();                        // R435_CRUMBS
     r596CrashRestore();                  // TRACK_APP_KEEP_R596: after a crash, the faders where they stood
+    laserStart();                        // TRACK_APP_LASERSWITCH_R712: ... and the animation laser's switches; else both off
 }
 
 TrackEngine::~TrackEngine()
@@ -396,6 +402,8 @@ TrackEngine::~TrackEngine()
     delete m_control;                    // TRACK_APP_CONTROL_R711
     m_control = nullptr;
     micShutdown();                       // R467_MIC_CHECK
+    delete m_r712Heads;                  // TRACK_APP_ROOMFIGURES_R712
+    m_r712Heads = nullptr;
     crumbsEnd();                         // R435_CRUMBS
 }
 
@@ -2016,6 +2024,7 @@ void TrackEngine::ensureTable()
     labApplyTags();                      // R410_LAB: what he said, over the names
 
     learnGroups();
+    laserSync();                         // TRACK_APP_LASERSWITCH_R712
 
     /* ---- palette: colours that exist on at least two groups - through
      *      the user's scenes, or through what the engine can make ---- */
@@ -2119,6 +2128,7 @@ void TrackEngine::ensureTable()
     ensureStrobeScenes();
     ensureOffScenes();
     learnHome();
+    r712Ensure();                  // TRACK_APP_ROOMFIGURES_R712: before the positions, it knows where they are
     ensurePositionScenes();
     ensureSweeps();
     ensureZoomScenes();
@@ -2982,10 +2992,21 @@ void TrackEngine::ensurePositionScenes()
                 int panVal = qBound(0, int(qRound(aim.x() + dPan)), 255);
                 int tiltVal = qBound(0, int(qRound(aim.y() + dTilt)), 255);
                 tiltVal = qBound(80, tiltVal, 176);       // always inside the floor cone
+                int panFine = 0, tiltFine = 0;
+                // TRACK_APP_ROOMFIGURES_R712: where the room knows the head, the position is a place in the room - "left"
+                // leans left on every lamp, "converge" meets on one spot. Written anew on every load, as before
+                int pan16 = 0, tilt16 = 0;
+                if (key == m_r712Group && m_r712Heads != nullptr && m_r712Heads->aimOf(defs[d].name, fxi->id(), &pan16, &tilt16))
+                {
+                    panVal = pan16 >> 8;
+                    panFine = pan16 & 255;
+                    tiltVal = tilt16 >> 8;
+                    tiltFine = tilt16 & 255;
+                }
                 values.append(SceneValue(fxi->id(), pan, uchar(panVal)));
                 values.append(SceneValue(fxi->id(), tilt, uchar(tiltVal)));
-                if (panF != QLCChannel::invalid()) values.append(SceneValue(fxi->id(), panF, 0));
-                if (tiltF != QLCChannel::invalid()) values.append(SceneValue(fxi->id(), tiltF, 0));
+                if (panF != QLCChannel::invalid()) values.append(SceneValue(fxi->id(), panF, uchar(panFine)));
+                if (tiltF != QLCChannel::invalid()) values.append(SceneValue(fxi->id(), tiltF, uchar(tiltFine)));
                 if (speed != QLCChannel::invalid()) values.append(SceneValue(fxi->id(), speed, uchar(speedFastSlow ? 60 : 195)));
                 Q_UNUSED(zoom)
                 Q_UNUSED(zoomSmallBig)
@@ -4236,7 +4257,7 @@ void TrackEngine::applyGroupOff()
             stopSlot(black, true);
 
         QString slot = "off:" + key;
-        if (m_groupOff.contains(key) && fid != Function::invalidId())
+        if (groupShut(key) && fid != Function::invalidId())      // TRACK_APP_LASERSWITCH_R712
         {
             run(slot, fid, 1.0, 0, true);
             continue;
@@ -4266,7 +4287,7 @@ void TrackEngine::applyGroupOff()
     {
         if (slot.startsWith("off:"))
         {
-            if (m_groupOff.contains(slot.mid(4)) == false)
+            if (groupShut(slot.mid(4)) == false)
                 stopSlot(slot, true);
             continue;
         }
@@ -5995,7 +6016,7 @@ void TrackEngine::r597Beat(int beat, int bar, int beatInBar, bool isDrop, bool i
     }
     // 1 / 3: the programme - only the classic drop (a form has the strobe lamps for itself: 0 = DF_CLASSIC), never his amok
     m_r597ProgOn = m_r597Drop && m_r597Prog != 0 && m_formNow == 0 && m_hitAmokFrom < 0 && m_faderReal >= 0.90 - 1e-9
-                && (m_r707Live && m_r707Keys.contains(m_r536Key)) == false;      // TRACK_APP_SOLO_R707
+                && (m_r707Live && m_r712Room.contains(m_r536Key)) == false;      // TRACK_APP_SOLO_R707
     m_r597Shown = m_r597ProgOn && m_r597ShownBeat >= beat - 1;   // (the cast loop sets it on the first beat itself)
     m_r597AnsQ = -1;
     if (m_r597ProgOn && m_r597Prog == 3)
@@ -6102,7 +6123,7 @@ void TrackEngine::r655Company(const QSet<QString> &castSet, const QSet<QString> 
     {
         const TrackGroup &g = m_groups.value(key);
         if ((g.lasers || g.strobes || g.patternDevice) && darkGroups.contains(key) == false
-            && m_groupOff.contains(key) == false && m_groupTrim.value(key, 1.0) > 0.05)
+            && groupShut(key) == false && m_groupTrim.value(key, 1.0) > 0.05)
         {
             m_r655SeenMs = m_clock.elapsed();
             return;
@@ -7581,6 +7602,7 @@ void TrackEngine::rememberPick(int boundary, const QString &section, const QStri
         return;
     loadTrackMemory();
     QVariantMap t = m_trackMem.value(m_trackTitle).toMap();
+    QStringList kept = set;              // TRACK_APP_LASERSWITCH_R712
     // one pick per boundary: a moved flag (within 8 beats) replaces the old one
     foreach (const QString &k, t.keys())
     {
@@ -7588,10 +7610,18 @@ void TrackEngine::rememberPick(int boundary, const QString &section, const QStri
         const int b = k.toInt(&ok);
         if (ok && qAbs(b - boundary) <= 8
             && t.value(k).toString().section(QLatin1Char('|'), 0, 0) == section)
+        {
+            // TRACK_APP_LASERSWITCH_R712: both switches are off whenever the program is opened. Last time's pick runs without its
+            // animation laser then (recallPick), and would be written back without it: gone for good after one such night
+            const QStringList had = t.value(k).toString().section(QLatin1Char('|'), 2).split(QLatin1Char('+'), Qt::SkipEmptyParts);
+            for (const QString &key : had)
+                if (m_groupOff.contains(key) && aniGroup(key) && kept.contains(key) == false)
+                    kept << key;
             t.remove(k);
+        }
     }
     t.insert(QString::number(boundary), section + QLatin1Char('|') + QString::number(fader, 'f', 2)
-             + QLatin1Char('|') + set.join(QLatin1Char('+')));
+             + QLatin1Char('|') + kept.join(QLatin1Char('+')));
     t.insert(QStringLiteral("_t"), QDateTime::currentSecsSinceEpoch());
     m_trackMem.insert(m_trackTitle, t);
     // 400 tracks; the one played longest ago goes
@@ -10039,7 +10069,13 @@ QVariantList TrackEngine::groups()
         row.insert("key", key);
         row.insert("fixtures", g.fixtures.count());
         row.insert("dimmer", g.hasDimmer);
-        row.insert("enabled", m_groupOff.contains(key) == false);
+        row.insert("enabled", groupShut(key) == false);
+        if (g.patternDevice)             // TRACK_APP_LASERSWITCH_R712: two switches; "enabled": at least one of them is on
+        {
+            row.insert("ani", true);
+            row.insert("engine", m_laserEngine);
+            row.insert("control", m_laserControl);
+        }
         row.insert("colours", colours);
         row.insert("motions", motions);
         row.insert("strobes", g.strobes);
@@ -10054,14 +10090,201 @@ QVariantList TrackEngine::groups()
     return list;
 }
 
+bool TrackEngine::groupShut(const QString &key) const
+{
+    if (m_groupOff.contains(key) == false)
+        return false;
+    return m_laserControl == false || aniGroup(key) == false;
+}
+
+bool TrackEngine::aniGroup(const QString &key) const
+{
+    const auto it = m_groups.constFind(key);
+    return it != m_groups.constEnd() && it.value().patternDevice;
+}
+
+/* =====================================================================
+ * TRACK_APP_LASERSWITCH_R712: the animation laser has two switches on RIG.
+ *
+ *   ENGINE  CONTROL   what may light it
+ *   off     off       nothing at all (the mask is on it, as on any group that is off)
+ *   off     on        CONTROL, and his own picks: SOLO, LOOK's ANIMATION LASER, a lamp he puts into a section (RIG, PLAN), a look
+ *                     he saved and queues, its pad, the labs. The engine never chooses it: it casts another lamp in its place
+ *   on      off       as before R712, but not CONTROL
+ *   on      on        as before R712, and CONTROL
+ *
+ * Both are off when the program is opened, whatever was saved, and after an import. After a crash the same night they stand
+ * as they stood (r596CrashRestore's own mark). ALL AUTO, SHOW OFF, LAST TRACK and a new track do not touch them. Neither
+ * teaches the engine anything: what he picks with ENGINE off is no taste (R434), and last time's pick in a track keeps its
+ * laser though it does not come back by itself (rememberPick)
+ * ===================================================================== */
+#define LASER_KEPT "tracknight/laser"    // tonight's state, not a setting: outside trackengine/, so not in EXPORT
+
+void TrackEngine::laserStart()
+{
+    m_laserEngine = m_laserControl = false;
+    QSettings settings;
+    const QStringList kept = settings.value(QStringLiteral(LASER_KEPT)).toString().split(QLatin1Char(';'));
+    if (m_r596Crashed && kept.count() == 3 && kept.at(0) == nightKey())
+    {
+        m_laserEngine = kept.at(1) == QLatin1String("1");
+        m_laserControl = kept.at(2) == QLatin1String("1");
+        crumb(QStringLiteral("crash restore: laser engine %1 control %2").arg(m_laserEngine ? 1 : 0).arg(m_laserControl ? 1 : 0));
+    }
+    else if (settings.contains(QStringLiteral(LASER_KEPT)))
+        settings.remove(QStringLiteral(LASER_KEPT));         // a crash later tonight finds how they stand from now on
+}
+
+void TrackEngine::laserSync()
+{
+    for (auto it = m_groups.constBegin(); it != m_groups.constEnd(); ++it)
+        if (it.value().patternDevice)
+        {
+            if (m_laserEngine)
+                m_groupOff.remove(it.key());
+            else
+                m_groupOff.insert(it.key());
+        }
+}
+
+bool TrackEngine::laserHis(const QString &key) const
+{
+    if (m_r707On && m_r707Keys.contains(key))
+        return true;                     // SOLO
+    if ((m_r707Lent ? m_r707Force : m_forceOn) && (m_r707Lent ? m_r707Set : m_forceSet).contains(key))
+        return true;                     // his lamps for this section (laserLeave() has taken out what the engine put into them)
+    if (savedActive() && m_savedPlaying.contains(QStringLiteral("id"))
+        && m_savedPlaying.value(QStringLiteral("groups")).toStringList().contains(key))
+        return true;                     // a look he saved and queued
+    return m_r561On || (r561Picked() && m_r561Queued == false) || m_padFlash.contains(key) || m_labActive;
+}
+
+bool TrackEngine::lookShut(const QVariantMap &look, const QString &key) const
+{
+    // a look he has saved and calls himself is his hand. UNDO's (it has no id) is the engine's own of a moment ago: with ENGINE
+    // off since then it does not bring the animation laser back, unless that is his now
+    return groupShut(key) || (m_groupOff.contains(key) && look.contains(QStringLiteral("id")) == false && laserHis(key) == false);
+}
+
+void TrackEngine::laserLeave(const QString &key)
+{
+    const R707Own own(this);             // (SOLO lends the engine a set: his own again)
+    // the next section: the engine's plan is drawn again without it (groupSwitch). In his own set it stays, when he put it there
+    const QStringList &saw = m_r705Again ? m_laserSaw : m_planOriginal;
+    const QString base = baseGroup();
+    auto nothing = [&base](const QStringList &set) { return set.isEmpty() || (set.count() == 1 && set.first() == base); };
+    if ((m_dropTouched == false || m_planRemembered || saw.contains(key)) && m_dropSet.removeAll(key) > 0)
+    {
+        if (m_dropTouched && nothing(m_dropSet))
+        {
+            m_dropTouched = false;       // R472_PICK_BASE: the base alone was never his pick: the engine draws it on the next bar line
+            m_planRemembered = false;
+            m_planOriginal.clear();
+            m_dropPlanFader = -1.0;
+        }
+        emit dropSetChanged();
+    }
+    // the section that plays
+    if (m_forceOn && m_laserSaw.contains(key) && m_forceSet.removeAll(key) > 0 && nothing(m_forceSet))
+    {
+        m_forceOn = false;
+        m_forceSet.clear();
+        m_forceFrom = -1;
+        emit dropSetChanged();
+    }
+    // the later ones in PLAN: "section|his|what the lane showed him before his first change"
+    bool ahead = false;
+    for (auto it = m_planAhead.begin(); it != m_planAhead.end(); ++it)
+    {
+        QStringList part = it.value().split(QLatin1Char('|'));
+        QStringList his = part.value(1).split(QLatin1Char('+'), Qt::SkipEmptyParts);
+        if (part.count() < 3 || part.at(2).split(QLatin1Char('+')).contains(key) == false || his.removeAll(key) == 0)
+            continue;
+        part[1] = his.join(QLatin1Char('+'));
+        it.value() = part.join(QLatin1Char('|'));
+        ahead = true;
+    }
+    if (ahead)
+        emit planLaneChanged();
+    // what comes back when SOLO ends, or a pad lets go under HOLD
+    if ((m_forceOn && m_forceSet.contains(key)) == false)
+        m_r707Under.remove(key);
+    m_padLaserOut.remove(key);
+}
+
+void TrackEngine::laserSet(bool engine, bool control)
+{
+    const bool wasEngine = m_laserEngine, wasControl = m_laserControl;
+    if (engine == wasEngine && control == wasControl)
+        return;
+    if (m_groups.isEmpty() && m_doc != nullptr && m_doc->fixturesCount() > 0)
+        ensureTable();
+    m_laserEngine = engine;
+    m_laserControl = control;
+    const QString kept = nightKey() + (engine ? QStringLiteral(";1") : QStringLiteral(";0")) + (control ? QStringLiteral(";1") : QStringLiteral(";0"));
+    QSettings().setValue(QStringLiteral(LASER_KEPT), kept);
+    const QStringList groups = m_groupOrder;
+    for (const QString &key : groups)
+    {
+        if (aniGroup(key) == false)
+            continue;
+        if (engine != wasEngine)
+        {
+            if (engine == false && control)
+                laserLeave(key);
+            groupSwitch(key, engine);    // as a group's switch has always done it
+        }
+        else if (engine == false && control == false)
+        {
+            // the last of the two: nothing may light it, and nothing of his waits with it
+            if (m_dropSet.removeAll(key) > 0)
+                emit dropSetChanged();
+            groupSwitch(key, false);
+        }
+        else
+        {
+            if (engine == false)
+            {
+                laserLeave(key);         // (the usual two taps: ENGINE off, CONTROL on. It must not light what the engine had planned)
+                applyGroupOff();         // the mask is off it, and nobody lights it: dark until his hand does
+                emit savedLooksChanged();
+            }
+            emit tableChanged();
+        }
+    }
+    if (control != wasControl)
+    {
+        logSignal(control ? QStringLiteral("sig:laser-control:on") : QStringLiteral("sig:laser-control:off"));
+        if (m_control != nullptr)
+            m_control->refresh();        // CONTROL's own light on it goes now, not on the next frame
+        emit controlChanged();
+    }
+    r707Tell();                          // SOLO's LASER: dimmed only when both are off
+    emit aniSwitchChanged();
+}
+
 void TrackEngine::setGroupEnabled(QString key, bool enable)
+{
+    if (m_groups.isEmpty() && m_doc != nullptr && m_doc->fixturesCount() > 0)
+        ensureTable();
+    if (aniGroup(key))                   // TRACK_APP_LASERSWITCH_R712: SETUP, an old phone page: its ENGINE switch
+        setAniEngine(enable);
+    else
+        groupSwitch(key, enable);
+}
+
+void TrackEngine::groupSwitch(QString key, bool enable)
 {
     // Already precise: it names the group, so it blames exactly the program
     // that was on it. No tapping required.
     const bool changed = enable != (m_groupOff.contains(key) == false);
     if (enable) m_groupOff.remove(key); else m_groupOff.insert(key);
     // R472_PAD_OFF: off for the night lets go of its pad (it came back on dark, held)
-    if (enable == false && m_padFlash.remove(key))
+    // TRACK_APP_LASERSWITCH_R712: ENGINE off with CONTROL on is the engine's hand off the animation laser, not his: the pad he
+    // holds, a pick of his that waits and what he has it lit with now stay (any other group: groupShut() is true here)
+    const bool his = enable == false && groupShut(key) == false;
+    const bool kept = his && laserHis(key);
+    if (enable == false && his == false && m_padFlash.remove(key))
     {
         m_padFlashMs.remove(key);
         m_padWasCol.remove(key);
@@ -10086,7 +10309,7 @@ void TrackEngine::setGroupEnabled(QString key, bool enable)
             m_r706Free = true;
             m_r709Picks.clear();         // TRACK_APP_TURNOVER_R709
         }
-        if (enable == false && m_dropSet.removeAll(key) > 0)
+        if (enable == false && his == false && m_dropSet.removeAll(key) > 0)
             emit dropSetChanged();
     }
     if (changed)
@@ -10095,7 +10318,7 @@ void TrackEngine::setGroupEnabled(QString key, bool enable)
     if (m_doc != nullptr)
     {
         ensureTable();
-        if (enable == false)
+        if (enable == false && kept == false)
         {
             foreach (const QString &slot, m_active.keys())
             {
@@ -10137,7 +10360,7 @@ void TrackEngine::setGroupEnabled(QString key, bool enable)
     emit liveChanged();          // the cast panel's lit border follows at once (r199)
 }
 
-bool TrackEngine::groupEnabled(QString key) const { return m_groupOff.contains(key) == false; }
+bool TrackEngine::groupEnabled(QString key) const { return groupShut(key) == false; }
 
 QVariantMap TrackEngine::trims() const
 {
@@ -10226,7 +10449,7 @@ void TrackEngine::toggleDropGroup(QString key)
 {
     // R431_DROP_PICK: a tap on a group's name in RIG - out of the drop, or in.
     // From the first tap the set is his until the drop is over.
-    if (m_dropMode == 0 || m_groups.contains(key) == false || m_groupOff.contains(key))
+    if (m_dropMode == 0 || m_groups.contains(key) == false || groupShut(key))
         return;
     if (m_dropTouched == false)
         m_r705Plan = m_dropSet;          // TRACK_APP_PICKBACK_R705: the engine's own (under a saved look too)
@@ -10654,7 +10877,7 @@ void TrackEngine::toggleColourOverride(const QString &colour)
     // scene (B27 point 4)
     m_startColour = false;
     const int wasAt = int(set.indexOf(m_override));
-    if (set.contains(colour) == false)
+    if (set.contains(colour) == false && r713Pours() == false)       // TRACK_APP_CONTROL2_R713: not from a poured colour
         learnColour(colour, m_colour);   // runde 357: a tile tapped on is his taste
     if (set.contains(colour))
         set.removeAll(colour);
@@ -11450,6 +11673,9 @@ void TrackEngine::setBlackout(bool on)
     if (on == m_blackout)
         return;
     m_blackout = on;
+    m_r712BoHands.clear();              // TRACK_APP_CONTROL_R712: whoever holds it says so after this
+    if (m_control != nullptr)
+        m_control->blackout(on);        // ... what he plays in CONTROL is lit over it
     r497TapEdge(on);                    // R497_A3_TAPS_LEARN: his tap learned; the ghost holes stop at once
     m_r519BoMs = on ? m_clock.elapsed() : -1;   // R519_FIXA_TAP_EDGE: a tap pauses the room features, held ends them
     if (on)
@@ -11756,6 +11982,7 @@ QString TrackEngine::importSettings()
     // it writes the old roles, stars, verdicts, stage counts and bans back
     // over the file that was just read - while reporting "loaded N".
     ensureTable();
+    laserSet(false, false);              // TRACK_APP_LASERSWITCH_R712: both off, whatever the file says
     bool wantAuto = settings.value(SETTINGS_ENGINE_FULLAUTO, false).toBool();
     if (wantAuto != m_fullAuto)
     {
@@ -11910,7 +12137,7 @@ void TrackEngine::setFlash(bool pressed)
         QSet<QString> strobeGroups, allOn;
         foreach (const QString &key, m_groupOrder)
         {
-            if (m_groupOff.contains(key))
+            if (groupShut(key))
                 continue;
             allOn.insert(key);
             if (m_groups.value(key).strobes)
@@ -14476,6 +14703,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     qreal prog = qBound(0.0, qreal(beat - secStart) / qreal(len), 1.0);
     int bar = (beat - secStart) / 4;
     int beatInBar = (beat - secStart) % 4;
+    m_control->lands(beatInBar);         // TRACK_APP_CONTROL_R712: DARK TO THE 1 or WIND UP lands on this beat: BLACKOUT lets go before it is drawn
     colourMemHoldBeat(beatInBar);        // R513_COLOUR_MEM_HOOK: the colour memory's replay HOLD held back
     // ... and the line is read on the BAR LINE (runde 279), like the strobes'
     // pool and the composition's tier (runde 199): read on every beat, the
@@ -15604,7 +15832,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     QStringList eligible;
     foreach (const QString &key, m_groupOrder)
     {
-        if (m_groupOff.contains(key))
+        if (groupShut(key))              // TRACK_APP_LASERSWITCH_R712: an animation laser that is his alone is in here ...
             continue;
         if (r709Rest && m_groups.value(key).strobes && (m_hold == false || m_cast.contains(key) == false))
             continue;
@@ -16419,7 +16647,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     QStringList pool;
     foreach (const QString &key, eligible)
     {
-        if (key == base)
+        if (key == base || m_groupOff.contains(key))     // TRACK_APP_LASERSWITCH_R712: ... and not in the engine's own pool
             continue;
         // the one thing a break may add is the laser bars - at home, with a
         // slow chase (see `moving` and the EFX gate below) - or the animation
@@ -17077,6 +17305,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // beat it lights (below: the crossing itself, unheld); a section held through, never
             m_pickOwedFor = m_forceOn ? m_dropPlanFor : -1;
             m_pickOwedPlan = m_forceOn ? m_planOriginal : QStringList();
+            if (m_r705Again == false)    // TRACK_APP_LASERSWITCH_R712: whose the animation laser in it is
+                m_laserSaw = m_forceOn ? m_planOriginal : QStringList();
             // TRACK_APP_PICKBACK_R705: a section he gave back to the engine runs on the engine's - what ran is what the
             // track remembers (R479): last time's pick does not come back the next time either
             if (m_r705Again == false)            // the same section once more, a DJ's loop: as it was the first time
@@ -17135,7 +17365,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // R471_PICK_FAILSAFE: nothing of it left (all off for the night) - the engine's cast
             QSet<QString> his;
             foreach (const QString &key, m_forceSet)
-                if (m_groups.contains(key) && m_groupOff.contains(key) == false
+                if (m_groups.contains(key) && groupShut(key) == false      // TRACK_APP_LASERSWITCH_R712
                     && (m_lastStage == 2 && lastTrackDark(m_groups.value(key))) == false)   // R472_PICK_LAST
                     his.insert(key);
             if (his.isEmpty() == false)
@@ -18557,7 +18787,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         const TrackGroup &g = m_groups.value(key);
         if (candidates(ENGINE_ROLE_POSITION, key).isEmpty())
             continue;
-        if (m_groupOff.contains(key))
+        if (groupShut(key))              // TRACK_APP_LASERSWITCH_R712
         {
             // switched off by hand: not even an aim (a position scene may
             // carry a shutter or a dimmer of its own)
@@ -18849,6 +19079,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
         // TRACK_APP_PHRASEWALK_R698: the walk's line - the phrase's or the music's own turn
         bool r698Walk = false;
+        bool r712Climb = false;          // TRACK_APP_WHOLEFIGURE_R712: ... which a build's climb alone may take
         if (g.heads && g.lasers == false && beatInBar == 0 && bar > 0)
         {
             const int since = m_aimSince.contains(key) ? beat - m_aimSince.value(key) : 64;
@@ -18863,6 +19094,26 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             }
             else
                 r698Walk = r698WalkLine(line, walkBars) && since >= room && (turnIn < 0 || turnIn > room);
+            /* TRACK_APP_WHOLEFIGURE_R712 (the figures are drawn in the room since R712, and a round takes 12 to 32 beats in a drop
+             * where the engine took a new aim after 8 or 16): a circle was left as an arc. The aim stands until what the heads
+             * draw in it has been round once - and goes on from there to the four-bar line (to the two-bar line where a round is
+             * two bars or less), or to where the music itself turns. Where the section has no time left for another round they
+             * stay: its end brings a new aim anyway. A section's start, his NEXT and a drop's landing are not asked (above) */
+            const int whole = r712Whole(key, want);
+            if (whole > 0)
+            {
+                const bool programme = m_funcs.value(want).type == int(Function::ChaserType);
+                const int drawn = programme ? -1 : m_sweepDrawn.value(key, -1);          // ... the figure may be younger than the aim
+                const int stood = drawn >= 0 && drawn <= beat ? qMin(since, beat - drawn) : since;
+                const int left = m_buildLen > 0 ? m_buildLen : secEnd > beat ? secEnd - beat : whole;
+                // (the slider's own pace stays: a round that ends beside its lines moves on at the first four-bar line after them)
+                const bool due = r698Walk || (since >= 4 * walkBars && (turnIn < 0 || turnIn > room));
+                const bool ripe = due && stood >= whole && left >= whole && (turnIn == 0 || line % (whole <= 8 ? 2 : 4) == 0);
+                // ... but a build's climb, 16 or 32 beats that end on the drop, comes when it must: it is a whole one itself
+                r712Climb = r698Walk && ripe == false && m_buildLen > 0 && (programme == false || stood >= whole);
+                r698Walk = ripe || r712Climb;
+                figureRunning = false;
+            }
         }
         else if (g.heads && beatInBar == 0 && bar > 0)
             r698Walk = (bar % walkBars) == 0;
@@ -18880,6 +19131,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         {
             // one step per walk, through the tier's own pool
             quint32 np = positionFunction(key, m_motionCursor + bar / walkBars, tier, fader);
+            if (r712Climb && m_funcs.value(np).name.contains(QStringLiteral("climb"), Qt::CaseInsensitive) == false)
+                np = want;               // TRACK_APP_WHOLEFIGURE_R712
             if (np != Function::invalidId() && np != want)
             {
                 want = np;
@@ -18900,7 +19153,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (want != Function::invalidId())
         {
             const int fb = (g.heads && g.lasers == false) ? figureBeats(want) : 0;
-            run("pos:" + key, want, 1.0, fb > 0 ? fb * 1000 : 0, true);
+            // TRACK_APP_ROOMFIGURES_R712: its steps take the beats that keep the light's pace over the floor. How long it
+            // stays (loopBeats, above) and when the next is drawn is as it was
+            const int r712 = fb > 0 ? r712StepBeats(want, 0) : 0;
+            run("pos:" + key, want, 1.0, (r712 > 0 ? r712 : qMax(0, fb)) * 1000, true);
             // R405_AIM_DRAW: the heads' aims counted, for the rest in drawAim()
             if (g.heads && g.lasers == false && m_aimLast.value(key, Function::invalidId()) != want)
             {
@@ -19014,7 +19270,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // TRACK_APP_SOLO_R707: the blink before a drop, a glowing or a long silence, the song's own gap before the drop: every
     // lamp but the base goes dark in them - the room never does. The lamp that is alone is the room's light (the whole black
     // beat of a big drop and of a real silence is the whole room's: m_silenceDark below). Not a laser that moves its mirror
-    foreach (const QString &key, m_r707Keys)
+    foreach (const QString &key, m_r712Room)
         if (moveDark.contains(key) == false)
             darkGroups.remove(key);
     /* TRACK_APP_LASTBAR_R696: the breath before the landing. On 271 drops in 87 of his tracks the song goes from 0.45 to
@@ -20155,7 +20411,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     {
         foreach (const QString &key, castSet)
         {
-            if (key != base && m_r707Keys.contains(key) == false)     // TRACK_APP_SOLO_R707
+            if (key != base && m_r712Room.contains(key) == false)     // TRACK_APP_SOLO_R707
                 darkGroups.insert(key);
         }
     }
@@ -20849,7 +21105,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // controls and the existing break, roof and build choreography alone.
         const bool r675Free = r675Auto && !m_flash && !m_flashHeld.contains(key)
             && !m_padFlash.contains(key) && !m_r493RoofOn && !m_barsAloneNow;
-        const bool r675Glow = r675Free && key != base && m_r707Keys.contains(key) == false     // TRACK_APP_SOLO_R707: it plays
+        const bool r675Glow = r675Free && key != base && m_r712Room.contains(key) == false     // TRACK_APP_SOLO_R707: it plays
             && ((smallWash(key) && fader < ENGINE_DROP_SHOW)
                 || (g.lasers && !g.patternDevice && !r552Engaged() && fader < 0.40));
         const bool r675Sway = r675Free && tier == 1 && !preDrop && !m_floorRound
@@ -20981,7 +21237,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // a groove or a drop, as the comment says - not a build, where the
         // kick routinely drops out for the last bars just as the room should
         // climb, nor the kick wait, which is kickless by definition (runde 172)
-        const bool r707Alone = m_r707Keys.contains(key);     // TRACK_APP_SOLO_R707: the room's light, as the base is
+        const bool r707Alone = m_r712Room.contains(key);     // TRACK_APP_SOLO_R707: the room's light, as the base is
         if (m_kickGone >= 4 && isBreak == false && isCalm == false && key != base && r707Alone == false
             && isBuild == false && preDrop == false)
             duck = 1.0 - 0.45 * qBound(0.0, qreal(m_kickGone - 4) / 4.0, 1.0);
@@ -20996,7 +21252,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             duck = 1.0 - ENGINE_BASE_DUCK * qBound(0.0, qreal(m_kickGone - 4) / 4.0, 1.0);
         // (runde 290: + 0.15 over 50-100 % on the slider - the support comes
         // up with the room instead of sitting at 70 % of it at every fader)
-        qreal support = (m_fullAuto && tier > 0 && key != base && key != m_rhythmLead)
+        qreal support = (m_fullAuto && tier > 0 && key != base && key != m_rhythmLead && r707Alone == false)     // TRACK_APP_SOLO_R712
                       ? (g.strobes ? 0.55 : 0.70) + 0.15 * qBound(0.0, (fader - 0.50) / 0.50, 1.0) : 1.0;
         // RUNDE 352 (Tobias, 10-04: "synes ogsaa drops er lidt doede nu. De var
         // vildere foer i de hoeje energi niveauer"). The strobes are never the
@@ -21176,7 +21432,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // The colour scene lights the whole bar and the engine's move chases
         // whole bars (Tobias 10-07: "alle 8 oejne taendt samtidigt (hele baren)")
         // R493_A4_ROOF_WHOLE: ... and under the laser roof (whole bars, no AUTO eye programme)
-        const bool barsWhole = r675Glow || r675Sway
+        // TRACK_APP_CONTROL2_R713: ... and while two poured colours share the room: each bar has its own, on the whole bar
+        const bool barsWhole = r675Glow || r675Sway || (g.lasers && !g.patternDevice && r713Inked())
             || ((m_barsAloneNow || r493RoofStill()) && g.lasers && !g.patternDevice && tier == 0);
         const int mTier = tier;
         quint32 mf = Function::invalidId();
@@ -21416,7 +21673,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             mf = Function::invalidId();      // R536_NO_PROG: no AUTO programme on the strobes under the stabs
         if (mf != Function::invalidId() && r515MelbarsWhole(key))
             mf = Function::invalidId();
-        if (mf != Function::invalidId() && g.strobes && m_r707Keys.contains(key))
+        if (mf != Function::invalidId() && g.strobes && r707Alone)
         {
             mf = Function::invalidId();      // TRACK_APP_SOLO_R707: alone they have a look of their own (r707Look())
             m_sectionMotion.remove(key);
@@ -22655,7 +22912,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     foreach (const QString &key, castSet)
                     {
                         const TrackGroup &ag = m_groups.value(key);
-                        if (ag.patternDevice && m_groupOff.contains(key) == false
+                        if (ag.patternDevice && groupShut(key) == false          // TRACK_APP_LASERSWITCH_R712
                             && darkGroups.contains(key) == false)
                             aniOnStage = true;
                     }
@@ -23087,7 +23344,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (riserBar >= 0.0) ev << QString("riser-ramp%1").arg(int(qRound(100.0 * riserBar)));
         // runde 360
         if (lateLand) ev << "late-land";
-        if (m_r707On) ev << QStringLiteral("solo-") + m_r707Type;        // TRACK_APP_SOLO_R707
+        if (m_r707On) ev << QStringLiteral("solo-") + m_r707Type.join(QLatin1Char('-'));        // TRACK_APP_SOLO_R707 (a "+" is between two events)
         if (dropArrives) ev << QString("drop-size%1").arg(int(qRound(100.0 * m_dropSize)));
         if (growNow) ev << "drop-grow";
         // runde 362
@@ -24596,7 +24853,7 @@ qreal TrackEngine::r697Dip(const QString &group, qint64 now) const
     const qreal beats = qreal(now - m_beatStartMs) / m_beatMs;
     if (beats > 1.5)
         return 1.0;                      // the deck stopped
-    const bool alone = m_r707Keys.contains(group);       // TRACK_APP_SOLO_R707: the room's light goes down, not out
+    const bool alone = m_r712Room.contains(group);       // TRACK_APP_SOLO_R707: the room's light goes down, not out
     if (g.patternDevice)
         return m_r697Gain < 0.45 && alone == false ? 0.0 : 1.0;
     const auto of = [&g, alone](qreal gain) { return g.lasers && alone == false ? (gain < 0.62 ? 0.01 : 1.0) : gain; };
@@ -24618,7 +24875,7 @@ qreal TrackEngine::r696Breath(const QString &group, qint64 now) const
     if (beats > 1.5)
         return 1.0;                      // the drop never came (the deck stopped): the light is back
     const qreal x = qBound(0.0, beats / 0.60, 1.0);
-    const qreal depth = (g.lasers || g.strobes) && m_r707Keys.contains(group) == false ? 0.99 : m_r696Depth;     // TRACK_APP_SOLO_R707: alone, as the heads
+    const qreal depth = (g.lasers || g.strobes) && m_r712Room.contains(group) == false ? 0.99 : m_r696Depth;     // TRACK_APP_SOLO_R707: alone, as the heads
     return 1.0 - depth * x * x * (3.0 - 2.0 * x);
 }
 
@@ -24689,7 +24946,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
             // tempo packet should not abort the application.
             const qreal bm = qMax(120.0, m_beatMs);
             qreal onMs = qBound(60.0, bm * (0.55 - 0.35 * depth), bm * 0.9);
-            if (m_r707Keys.contains(group))
+            if (m_r712Room.contains(group))
             {
                 // TRACK_APP_SOLO_R707: alone it is the room's light: on for the kick and seven tenths of its beat, dark just
                 // before the next one - whatever else plays in between (two hits a beat would close the gap: no kick to see)
@@ -24720,7 +24977,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                       : pg.strobes ? qMax(20.0, m_beatMs * 0.09)
                                    : qMax(40.0, m_beatMs * 0.25);
             // TRACK_APP_SOLO_R707: alone, what a kick leaves behind is all the light there is: it rings on to the next one
-            if (m_r707Keys.contains(group) && r647Fast == false && (pg.lasers || pg.strobes))
+            if (m_r712Room.contains(group) && r647Fast == false && (pg.lasers || pg.strobes))
             {
                 tau = qMax(tau, m_beatMs * (pg.strobes ? 0.30 : 0.38));
                 if (pg.strobes)
@@ -25280,6 +25537,14 @@ bool TrackEngine::headsRoundDone(const QString &key, int beat) const
     int need = qMax(sweepFloor(sw), sw.beats);
     if (m_speed < 0)
         need *= m_speed < -1 ? 4 : 2;        // TRACK_APP_FIX_R570: as applySweep stretches it
+    // TRACK_APP_WHOLEFIGURE_R712: the round it really has in the room - and in the aim it stands in now: a figure that goes on into
+    // a new aim is a new picture there (an aim taken on this very beat waited for the round itself: the two change together)
+    const int whole = r712Whole(key, m_position.value(key, Function::invalidId()));
+    if (whole > 0)
+    {
+        const int aimed = m_aimSince.value(key, -1);
+        return beat - (aimed < beat ? qMax(drawn, aimed) : drawn) >= whole;
+    }
     return beat - drawn >= need;
 }
 
@@ -25326,6 +25591,7 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
     // slider, live (runde 290: see TrackSweep::paceRole)
     const int floorBeats = sweepFloor(sw);
     int beats = qMax(floorBeats, sw.beats);
+    qreal r712Raw = beats;                // TRACK_APP_ROOMFIGURES_R712: the pace, for r712Beats()
     // the lasers' one live control: how far under the home aim the figure
     // may reach. Drawn up-only (dy = -height); the fader slides it down.
     int dy = sw.dy;
@@ -25412,6 +25678,7 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
         const qreal quick = 1.0 + 0.15 * hot;   // TRACK_APP_HEADS80B_R572: more travel, not more hurry
         const int hotFloor = qMax(3, int(qRound(floorBeats * (1.0 - 0.25 * hot))));
         beats = qMax(hotFloor, qMax(3, qMax(int(qRound(sw.beats * pace / quick)), int(qRound(sw.beats * 0.75 / quick)))));
+        r712Raw = hot > 0.0 ? qMax(qreal(beats), 4.0 * qreal(width + height) / 130.0 * qMax(60.0, bpm) / 60.0) : qreal(beats);
         if (hot > 0.0)
         {
             // the path of one round, roughly: four sides of the box, a Lissajous' loops more
@@ -25430,7 +25697,10 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
         beats *= m_speed < -1 ? 4 : 2;     // TRACK_APP_SPEED_R563: 1/4
     else if (m_speed > 0 && laser == false)
         beats = qMin(beats, qMax(4, beats / 2));       // 2x: never under a bar, never slower (runde 199, 201)
-    if (laser == false && sw.shape >= 0)
+    // TRACK_APP_ROOMFIGURES_R712: the bigger pictures take the beats that keep the light as fast over the floor as it was
+    if (laser == false && sw.shape >= 0 && r712Drives(group))
+        beats = r712Beats(group, sw, width, height, r712Raw * m_r597Pace * (m_speed < -1 ? 4.0 : (m_speed < 0 ? 2.0 : (m_speed > 0 ? 0.5 : 1.0))), beatMs);
+    else if (laser == false && sw.shape >= 0)
         beats = r597HeadBeats(beats);    // TRACK_APP_MUSIC_R597 (8, 9)
     uint ms = uint(qMax(250.0, beats * beatMs));
 
@@ -25470,6 +25740,15 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
 
     bool running = m_active.contains(slot) && m_active.value(slot) == fid
                 && efx->isRunning() && efx->stopped() == false;
+    // TRACK_APP_ROOMFIGURES_R712: over the room's layer a relative figure would be added once more, under it an absolute one
+    // is covered. Another kind of aim than it was started on (his own scene, ours again): it starts anew on the next beat
+    const bool r712 = laser == false && r712Drives(group);
+    if (laser == false && efx->isRunning() && efx->isRelative() == r712)
+    {
+        if (m_active.contains(slot))
+            stopSlot(slot, true);
+        return false;
+    }
     if (running && m_sweepShown.value(group) == sw)
     {
         // the pitch fader drifts the clock: keep the figure on the beat -
@@ -25480,9 +25759,14 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
         // the length on nearly every beat, so since R583 this happened to almost every such figure. Its first
         // round is left alone now - the length and the lock both wait for the last head to be on its way
         const bool serialEntry = efx->propagationMode() == EFX::Serial && efx->elapsed() < efx->duration() + 100;
-        if (serialEntry == false && qAbs(int(efx->duration()) - int(ms)) > int(ms / 50))
+        // TRACK_APP_ROOMFIGURES_R712: another length (ENERGY moved): there in a bar or two, a sixth a beat, not at once
+        const qreal r712Way = r712 && efx->duration() > 0 ? std::log(qreal(ms) / qreal(efx->duration())) : 0.0;
+        const bool r712Gliding = serialEntry == false && qAbs(r712Way) > 0.08;
+        if (r712Gliding)
+            efx->setDuration(uint(qreal(efx->duration()) * std::exp(qBound(-0.16, r712Way, 0.16))));
+        else if (serialEntry == false && qAbs(int(efx->duration()) - int(ms)) > int(ms / 50))
             efx->setDuration(ms);
-        if (laser == false && sw.shape >= 0 && serialEntry == false)
+        if (laser == false && sw.shape >= 0 && serialEntry == false && r712Gliding == false)
             r583BarLock(group, efx, beats, beatMs, ms);   // TRACK_APP_BARLOCK_R583: the round on the bar
         if (laser && sw.shape >= 0)
         {
@@ -25629,7 +25913,7 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
     efx->setHeight(sw.shape < 0 ? 0 : height);
     efx->setRotation(sw.rotation);
     efx->setXOffset(qBound(0, 127 + sw.dx, 255));
-    efx->setIsRelative(true);
+    efx->setIsRelative(r712 == false);   // TRACK_APP_ROOMFIGURES_R712 (was: true)
     efx->setXFrequency(sw.fx);
     efx->setYFrequency(sw.fy);
     efx->setPropagationMode(sw.spread == 1 ? EFX::Asymmetric : (sw.spread == 2 ? EFX::Serial : EFX::Parallel));
@@ -25851,6 +26135,7 @@ void TrackEngine::checkConflicts(const QSet<QString> &castSet)
         quint32 mf = m_active.value("mot:" + key, Function::invalidId());
         bool ourSweep = (mf != Function::invalidId() && m_funcs.value(mf).type != int(Function::SceneType))
                      || m_active.contains("efx:" + key)
+                     || r712Drives(key)     // TRACK_APP_ROOMFIGURES_R712: the glide to a new aim is ours too
                      // ... or one of our AUTO head figures in the pos: slot (runde 255)
                      || m_funcs.value(m_active.value("pos:" + key, Function::invalidId())).type == int(Function::ChaserType);
         bool moved = false;
@@ -27882,6 +28167,8 @@ QByteArray TrackEngine::logSettings(QByteArray *steady, bool withLearned) const
     }
     live.insert("groupTrim", trims);
     live.insert("groupOff", disabled);
+    live.insert("laserEngine", m_laserEngine);     // TRACK_APP_LASERSWITCH_R712
+    live.insert("laserControl", m_laserControl);
     QJsonObject context;
     context.insert("schema", 2);
     context.insert("stored", stored);
@@ -28289,7 +28576,7 @@ void TrackEngine::selfTest()
     order += barsLast;
     foreach (const QString &key, order)
     {
-        if (m_groupOff.contains(key))
+        if (groupShut(key))
             continue;
         const TrackGroup &tg = m_groups.value(key);
         if (tg.lasers && tg.patternDevice == false && m_testSteps.count() < 2)
@@ -28383,7 +28670,7 @@ void TrackEngine::slotSelfTestStep()
     // a group switched OFF during the test stays off: its step would light it
     // at full over the OFF mask - on the laser bars, the only blackout they
     // have (runde 202)
-    while (m_testIndex < m_testSteps.count() && m_groupOff.contains(m_testGroups.at(m_testIndex)))
+    while (m_testIndex < m_testSteps.count() && groupShut(m_testGroups.at(m_testIndex)))
         m_testIndex++;
     if (m_testIndex >= m_testSteps.count())
     {
@@ -31559,7 +31846,7 @@ bool TrackEngine::labOpen()
             }
         }
     }
-    if (refuse.isEmpty() && m_groups.contains(m_labGroup) && m_groupOff.contains(m_labGroup))
+    if (refuse.isEmpty() && m_groups.contains(m_labGroup) && groupShut(m_labGroup))
         refuse = tr("laser lab: %1 is switched OFF in RIG - tap it on there first").arg(m_labGroup);
     if (refuse.isEmpty() == false)
     {
@@ -34242,13 +34529,15 @@ QVariantList TrackEngine::planRowsOf(const QStringList &set) const
     }
     foreach (const QString &key, m_groupOrder)
     {
-        if (m_groups.contains(key) == false || m_groupOff.contains(key))
+        if (m_groups.contains(key) == false || groupShut(key))
             continue;
         const TrackGroup g = m_groups.value(key);
         const bool in = set.contains(key);   // R484_PL_ROWS_IN
         QString note;
         if (key == base)
             note = tr("BASE");
+        else if (g.patternDevice && m_laserEngine == false)      // TRACK_APP_LASERSWITCH_R712
+            note = tr("ENGINE is off for it - ok, your pick");
         else if (g.patternDevice && barsIn)
             note = tr("not with the laserbars (engine rule) - yours may");
         else if (g.lasers && g.patternDevice == false && aniIn)
@@ -34486,7 +34775,7 @@ int TrackEngine::planAheadAt(int boundary, const QString &section, QStringList *
         set->clear();
         const QStringList his = keys.split(QLatin1Char('+'), Qt::SkipEmptyParts);
         foreach (const QString &key, m_groupOrder)
-            if (his.contains(key) && m_groups.contains(key) && m_groupOff.contains(key) == false)
+            if (his.contains(key) && m_groups.contains(key) && groupShut(key) == false)
                 *set << key;
     }
     return 1;
@@ -34537,7 +34826,7 @@ QVariantList TrackEngine::planRowsAt(int boundary, const QString &section)
 void TrackEngine::togglePlanAt(int boundary, const QString &section, const QString &key)
 {
     if (section.isEmpty() || planAheadOpen(boundary) == false
-        || m_groups.contains(key) == false || m_groupOff.contains(key)) return;
+        || m_groups.contains(key) == false || groupShut(key)) return;
     if (planIsRig(boundary) && section == m_planSection)
     {
         toggleDropGroup(key);            // it became the next one under his finger: the RIG's plan
@@ -36299,6 +36588,10 @@ bool TrackEngine::r705PickNow(int beat) const
  * that runs on his set (r707Take(): m_forceOn), which keeps the room's own surprises off it. What lets a lamp follow the
  * music asks for the beat or the kind of his section too (m_forceFrom, m_forceSection), and those say "no": the kick pump of
  * the heads, the song's notes in a break and the bass of a build are the lamp's as always.
+ *
+ * TRACK_APP_SOLO_R712 (Tobias 12-25: "mulighed for at vaelge flere end en type lampe"): two, three or all four at a time, each
+ * tile its own on and off, all with the same end. It is a cast then, not several solos: m_r712Room is the one that carries the
+ * room, and the rest is drawn as in any cast of the engine's. Bars and animation laser together: it is his hand.
  * ===================================================================== */
 QString TrackEngine::r707TypeOf(const QString &key) const
 {
@@ -36318,7 +36611,7 @@ QSet<QString> TrackEngine::r707GroupsOf(const QString &type) const
 {
     QSet<QString> out;
     for (const QString &key : std::as_const(m_groupOrder))
-        if (type.isEmpty() == false && m_groupOff.contains(key) == false && r707TypeOf(key) == type)
+        if (type.isEmpty() == false && groupShut(key) == false && r707TypeOf(key) == type)
             out.insert(key);
     return out;
 }
@@ -36334,7 +36627,7 @@ QStringList TrackEngine::r707Types(bool tonight) const
     // the types there are, in the page's order; tonight: those with a group that is on
     QSet<QString> have;
     for (const QString &key : std::as_const(m_groupOrder))
-        if (tonight == false || m_groupOff.contains(key) == false)
+        if (tonight == false || groupShut(key) == false)
             have.insert(r707TypeOf(key));
     QStringList out;
     for (const QString &type : { QStringLiteral("bars"), QStringLiteral("strobes"), QStringLiteral("heads"), QStringLiteral("laser") })
@@ -36352,11 +36645,26 @@ QStringList TrackEngine::soloReady() const
     return r707Types(true);
 }
 
+QStringList TrackEngine::soloOn() const
+{
+    QStringList out;                     // in the tiles' order, however they were tapped
+    for (const QString &type : r707Types(false))
+        if (m_r707Type.contains(type))
+            out << type;
+    return out;
+}
+
 void TrackEngine::soloTap(const QString &type)
 {
-    if (type.isEmpty() || type == m_r707Type)
+    // TRACK_APP_SOLO_R712: every tile is its own on and off; the last one off ends it (and "" all of them)
+    if (type.isEmpty() || (m_r707Type.count() == 1 && m_r707Type.first() == type))
     {
         r707End(QStringLiteral("tap"));
+        return;
+    }
+    if (m_r707Type.contains(type))
+    {
+        r712Leave(type, QStringLiteral("tap"));
         return;
     }
     if (soloReady().contains(type) == false)
@@ -36370,9 +36678,24 @@ void TrackEngine::soloTap(const QString &type)
         m_r707Press = m_pressHeld;
         m_r707Beat = m_lastBeat;
     }
+    // TRACK_APP_SOLO_R712: a tile turned on in the last beat is for the coming section - with all that is on then: it is one SOLO
     m_r707Coming = coming;
-    m_r707Type = type;
+    m_r707Type << type;
+    if (coming)
+        m_r712Late << type;
     logSignal(QStringLiteral("sig:solo:") + type + (coming ? QStringLiteral(":coming") : QString()));
+    r707Tell();
+}
+
+void TrackEngine::r712Leave(const QString &type, const QString &why)
+{
+    // one of several goes; on the next beat the others have the stage. What was on before the last beat's taps, all of them
+    // off again, ends where it would have
+    m_r707Type.removeOne(type);
+    m_r712Late.removeOne(type);
+    if (m_r712Late.isEmpty())
+        m_r707Coming = false;
+    logSignal(QStringLiteral("sig:solo-off:%1:%2").arg(type, why));
     r707Tell();
 }
 
@@ -36381,8 +36704,9 @@ void TrackEngine::r707End(const QString &why)
     // the tile goes out now, the section's own lamps are back on the next beat (r707Top)
     if (m_r707Type.isEmpty())
         return;
-    logSignal(QStringLiteral("sig:solo-end:%1:%2").arg(m_r707Type, why));
+    logSignal(QStringLiteral("sig:solo-end:%1:%2").arg(m_r707Type.join(QLatin1Char('+')), why));
     m_r707Type.clear();
+    m_r712Late.clear();
     m_r707Coming = false;
     r707Tell();
 }
@@ -36395,6 +36719,7 @@ void TrackEngine::r707Stop(const QString &why)
     r707End(why);
     m_r707Live = m_r707On = m_r707Turn = m_r707Fresh = false;
     m_r707Keys.clear();
+    m_r712Room.clear();
     m_r707Under.clear();
     m_r707Moves.clear();
     m_r707Motion.clear();
@@ -36442,7 +36767,9 @@ void TrackEngine::r707Top(const QString &state, int beat, int secStart, const QS
     m_r707Turn = false;
     m_r707Next = nextState;
     m_r707New = sectionChanged || m_sectionOwed || m_lastState.isEmpty();
-    if (m_r707Type.isEmpty() && m_r707On == false)
+    // TRACK_APP_CONTROL2_R713: CONTROL's FLIP, the lamps that rest and those that play change places, is drawn as a SOLO is
+    const bool r713Flip = m_control != nullptr && m_control->flipNow(m_r707New);
+    if (m_r707Type.isEmpty() && m_r707On == false && r713Flip == false)
     {
         m_r707Live = false;                              // (tapped off before it was drawn)
         return;
@@ -36455,12 +36782,23 @@ void TrackEngine::r707Top(const QString &state, int beat, int secStart, const QS
         // tapped in the last beat of the section before: this one is its own - what the DJ's loop or jump brought instead
         // of the coming section too. (The very same beat once more, a deck that rolls on it: it goes on waiting)
         m_r707Coming = false;
+        m_r712Late.clear();
         m_r707Sec = from;
         m_r707State = state;
         m_r707Press = m_pressHeld;
         m_r707Beat = beat;
     }
-    QSet<QString> keys = r707GroupsOf(m_r707Type);
+    // TRACK_APP_SOLO_R712: a type whose last group is switched off on RIG goes, the others stay
+    if (m_r707Type.count() > 1)
+    {
+        const QStringList tonight = r707Types(true), on = m_r707Type;
+        for (const QString &type : on)
+            if (tonight.contains(type) == false && m_r707Type.count() > 1)
+                r712Leave(type, QStringLiteral("group-off"));
+    }
+    QSet<QString> keys;
+    for (const QString &type : std::as_const(m_r707Type))
+        keys.unite(r707GroupsOf(type));
     if (m_r707Type.isEmpty() == false)
     {
         QString why;
@@ -36482,15 +36820,20 @@ void TrackEngine::r707Top(const QString &state, int beat, int secStart, const QS
         if (why.isEmpty() == false)
             r707End(why);
     }
+    const bool r713On = r713Flip || m_r707Type.isEmpty() == false;
+    if (r713Flip)
+        keys = m_control->flipped(m_r707Type.isEmpty() ? (m_r707On ? m_r707Under : m_cast) : keys);
     // what is on goes on for as long as the new type cannot begin: its section has not come yet, or its mirrors swing
-    if (m_r707Type.isEmpty() == false
+    if (r713On
         && (m_r707Coming || ((m_r707New || keys != m_r707Keys) && r707Swings(keys, state))))
         keys = m_r707Coming || keys != m_r707Keys ? m_r707Keys : QSet<QString>();
     // the bars' mirrors move: what is on stays on until they stand - and if it is the bars themselves that were sent home
     // (their aim is forgotten in the middle of it), the section's own lamps, not sixteen black beats
-    if (m_r707Type.isEmpty() == false && r707Held(keys, beat, 0))
+    if (r713On && r707Held(keys, beat, 0))
         keys = r707Held(m_r707Keys, beat, 3) ? QSet<QString>() : m_r707Keys;
-    m_r707Live = m_r707Type.isEmpty() == false && keys.isEmpty() == false;
+    m_r707Live = r713On && keys.isEmpty() == false;
+    if (m_r707Live)
+        keys.subtract(r712Swinging(keys, state, beat));      // TRACK_APP_SOLO_R712: ... beside other lamps the bars alone wait
     m_r707Beat = beat;
     if (m_forceNext)
     {
@@ -36499,6 +36842,7 @@ void TrackEngine::r707Top(const QString &state, int beat, int secStart, const QS
     }
     m_r707Turn = m_r707Live != m_r707On || (m_r707Live && keys != m_r707Keys);
     m_r707Keys = m_r707Live ? keys : QSet<QString>();
+    m_r712Room = r712Carry(m_r707Keys);
     if (m_r707On == false)
         return;
     // the lamps the engine had chosen are "last beat's" for all it decides (who rests, what HOLD holds)
@@ -36540,6 +36884,40 @@ void TrackEngine::r707Top(const QString &state, int beat, int secStart, const QS
         m_sectionMotion.insert(it.key(), it.value());
     m_r707Moves.clear();
     m_r707Motion.clear();
+}
+
+QSet<QString> TrackEngine::r712Carry(const QSet<QString> &keys) const
+{
+    // TRACK_APP_SOLO_R712: what is written under r707 for "the lamp that is alone" - it stands where every lamp but the base goes
+    // dark, its kick rings on to the next one, no programme of its with a black step - is for the lamp that is the room's light.
+    // Of several that is the heads, as every night; without them the bars, then the animation laser. The others are drawn as in
+    // any cast of the engine's: a strobe lamp beside the heads walks and blinks, and is not the pump it is alone
+    for (const QString &type : { QStringLiteral("heads"), QStringLiteral("bars"), QStringLiteral("laser"), QStringLiteral("strobes") })
+    {
+        QSet<QString> out;
+        for (const QString &key : keys)
+            if (r707TypeOf(key) == type)
+                out.insert(key);
+        if (out.isEmpty() == false)
+            return out;
+    }
+    return keys;
+}
+
+QSet<QString> TrackEngine::r712Swinging(const QSet<QString> &keys, const QString &state, int beat)
+{
+    // TRACK_APP_SOLO_R712: bars whose mirrors move are never lit, and alone the whole of SOLO waits for them (r707Top()). Beside
+    // other lamps they join when they stand: the others have the room until then, and carry it
+    QSet<QString> bars;
+    for (const QString &key : keys)
+        if (r707TypeOf(key) == QStringLiteral("bars"))
+            bars.insert(key);
+    if (bars.isEmpty() || bars == keys)
+        return QSet<QString>();
+    const bool lit = m_r707On && m_r707Keys.contains(bars);
+    if ((m_r707New || lit == false) && r707Swings(bars, state))
+        return bars;
+    return r707Held(bars, beat, lit ? 3 : 0) ? bars : QSet<QString>();
 }
 
 bool TrackEngine::r707Swings(const QSet<QString> &keys, const QString &state)
@@ -36620,7 +36998,7 @@ bool TrackEngine::r707Blank(const QString &key, const TrackFuncInfo &info) const
 {
     // a bars' chase that owns the dimmers and has a step with not one lamp lit ("open and shut" in fours - beside the
     // heads a good look): alone that is four beats of black room. Not the chase he picked himself on the BARS page
-    if (m_r707Keys.contains(key) == false || info.dimmer == false || info.type == int(Function::SceneType)
+    if (m_r712Room.contains(key) == false || info.dimmer == false || info.type == int(Function::SceneType)
         || r552ChaseOn(key))
         return false;
     const TrackGroup &g = m_groups.value(key);
@@ -36633,7 +37011,8 @@ void TrackEngine::r707Look(const QString &key, TrackMove &mv, int beat, int secS
     // What the lamp that is alone does with the music. The heads have a look for it: they carry a quiet section every
     // night. The others are made to play on top of them - one strobe lamp at a time, 40 ms on the kick; the bars on the
     // first kick of a bar under 40 %; the animation laser a quarter of each beat - and nobody fills their gaps here
-    if (m_r707Keys.contains(key) == false)
+    // (TRACK_APP_SOLO_R712: of several only the one that is the room's light; the others play on top of it, as every night)
+    if (m_r712Room.contains(key) == false)
         return;
     const TrackGroup &g = m_groups.value(key);
     if (g.strobes == false && g.lasers == false && g.patternDevice == false)
@@ -36712,23 +37091,40 @@ QString TrackEngine::r707OwnLead(const QStringList &priority, const QString &bas
 
 bool TrackEngine::r707LeadOn()
 {
-    if (m_r707On == false || m_r707Keys.contains(m_rhythmLead))
+    if (m_r707On == false)
         return false;
+    // TRACK_APP_SOLO_R712: of several types the engine has drawn the lead itself, as in any cast (the bars or the animation laser).
+    // The strobe lamps lead only where they are alone - not when another type comes to them
+    QString lead;
+    bool heads = false;
     for (const QString &key : std::as_const(m_groupOrder))
-        if (m_r707Keys.contains(key))
-        {
-            if (r707TypeOf(key) == QStringLiteral("heads"))
-                return false;                            // the base alone: a look the engine has (never one lamp at a time)
-            m_rhythmLead = key;
-            m_sectionMotion.remove(key);
-            return true;
-        }
-    return false;
+    {
+        const QString type = m_r707Keys.contains(key) ? r707TypeOf(key) : QString();
+        if (type == QStringLiteral("heads"))
+            heads = true;
+        else if (type.isEmpty() == false && (lead.isEmpty() || (m_groups.value(lead).strobes && type != QStringLiteral("strobes"))))
+            lead = key;
+    }
+    if (heads && m_groups.value(lead).strobes)
+        lead.clear();
+    const bool here = m_r707Keys.contains(m_rhythmLead);
+    if (here && (m_groups.value(m_rhythmLead).strobes == false || m_rhythmLead == lead))
+        return false;
+    if (lead.isEmpty())
+    {
+        if (here == false)
+            return false;                                // the base alone: a look the engine has (never one lamp at a time)
+        m_rhythmLead.clear();
+        return true;
+    }
+    m_rhythmLead = lead;
+    m_sectionMotion.remove(lead);
+    return true;
 }
 
 void TrackEngine::r707Tell()
 {
-    const QString now = m_r707Type + QLatin1Char('|') + soloUntil() + QLatin1Char('|') + soloReady().join(QLatin1Char('+'));
+    const QString now = m_r707Type.join(QLatin1Char('+')) + QLatin1Char('|') + soloUntil() + QLatin1Char('|') + soloReady().join(QLatin1Char('+'));
     if (now == m_r707Told)
         return;
     m_r707Told = now;
@@ -37706,7 +38102,7 @@ bool TrackEngine::dropFormRiseAim(const QString &key, QSet<QString> &darkGroups,
         {
             if (risePlan == false || isDrop || beat != m_formPlanFor - 2 || stopNow || m_hold
                 || allowed < 4 || dropFormBlocked(m_formPlanFor)
-                || m_r707Keys.contains(key)      // TRACK_APP_SOLO_R707: alone, two dark beats are a black room
+                || m_r712Room.contains(key)      // TRACK_APP_SOLO_R707: alone, two dark beats are a black room
                 || r552PinAim(key))          // TRACK_APP_BARS_R552: his aim stands - no rise
                 return false;
             m_riseStage = 1;
@@ -39997,7 +40393,7 @@ void TrackEngine::flashGroup(const QString &key, bool on)
             return;
         }
         ensureTable();
-        if (m_groups.contains(key) == false || m_groupOff.contains(key))
+        if (m_groups.contains(key) == false || groupShut(key))
             return;
         const TrackGroup &g = m_groups.value(key);
         // the mark goes in before anything runs: slotScale() and setPart() read it
@@ -40225,7 +40621,7 @@ void TrackEngine::padLaserCast(QSet<QString> &castSet, bool heldCast, qreal fade
                     || (g.patternDevice == false && cg.patternDevice))
                     clash = true;
             }
-            if (clash == false && eligible.contains(key) && m_groupOff.contains(key) == false
+            if (clash == false && eligible.contains(key) && groupShut(key) == false
                 && (g.patternDevice == false || fader >= ENGINE_ANI_ON))
                 castSet.insert(key);
         }
@@ -42116,7 +42512,7 @@ void TrackEngine::qualityBeat()
     QSet<QString> singles;
     for (const QString &group : m_cast)
     {
-        if (m_groupOff.contains(group)) continue;
+        if (groupShut(group)) continue;
         const quint32 fid = m_active.value(QStringLiteral("mot:") + group, Function::invalidId());
         QByteArray key;
         if (fid != Function::invalidId())
@@ -42852,7 +43248,7 @@ QString TrackEngine::savedInvalid(const QVariantMap &look) const
     if ((version != 1 && version != 2) || groups.isEmpty()) return tr("INVALID LOOK");
     if (!m_fullAuto) return tr("FULL AUTO FIRST");
     for (const QString &g : groups)
-        if (!m_groups.contains(g) || m_groupOff.contains(g)) return tr("GROUP UNAVAILABLE");
+        if (!m_groups.contains(g) || lookShut(look, g)) return tr("GROUP UNAVAILABLE");
     if (savedRigKey(groups) != look.value(QStringLiteral("rig")).toString()) return tr("RIG CHANGED");
     // R501_A_INVALID: a saved look replays in the colour of the room now - its colours (an old look
     // still has them) cannot make it unavailable. Only UNDO brings a look back in its own colours
@@ -43200,7 +43596,7 @@ void TrackEngine::savedCast(QSet<QString> &cast, bool held, bool calm)
     if (!savedActive() || held || calm || m_faderNow < 0.03) return;
     QSet<QString> chosen;
     for (const QString &key : m_savedPlaying.value(QStringLiteral("groups")).toStringList())
-        if (m_groups.contains(key) && !m_groupOff.contains(key) && !lastTrackDark(m_groups.value(key))) chosen.insert(key);
+        if (m_groups.contains(key) && !lookShut(m_savedPlaying, key) && !lastTrackDark(m_groups.value(key))) chosen.insert(key);
     if (!chosen.isEmpty()) cast = chosen;
 }
 void TrackEngine::savedColours()
@@ -43569,9 +43965,9 @@ static const R493RoomRow r493RoomRows[] = {
     { 41, "Shark Zoom Wash", 0.4470, 0.5680 },
     { 59, "Shark Zoom Wash", 0.7290, 0.1490 },
     { 74, "Strobes All", 0.9130, 0.7480 },
-    { 82, "Strobes All", 0.6460, 0.7270 },
+    { 82, "Strobes All", 0.6460, 0.6350 },      // TRACK_APP_ROOMFIGURES_R712: 82 and 111 where his drawing has them since R566
     { 96, "Shark Zoom Wash", 0.1260, 0.3370 },
-    { 111, "Strobes All", 0.5720, 0.5240 },
+    { 111, "Strobes All", 0.6460, 0.5240 },     // (0.650 on the drawing: level with 82 here, so that the row still goes 147, 111, 82, 74)
     { 132, "Shark Zoom Wash", 0.0390, 0.1470 },
     { 147, "Strobes All", 0.5260, 0.1590 },
     { 163, "Strobes All", 0.2850, 0.0650 },
@@ -45337,6 +45733,253 @@ void TrackEngine::r493EaseRelease(quint32 fid)
     it->out[0] = it->out[1] = -1;
 }
 
+/* ---- TRACK_APP_ROOMFIGURES_R712: the moving heads drawn in the room ----
+ *
+ * Tobias 12-25: "Nu hvor du kender retningen og placeringen paa alle lamperne lidt bedre ... rette alle de programmer der er
+ * paa riggen til at passe med det." The positions, the figures and the aim programmes were pan and tilt, the same numbers for
+ * seven heads that hang turned differently, and the tilt turns 201 degrees where 270 were reckoned with: half of the time a
+ * beam stood within half a metre of straight under its lamp on the floor, "left" leant 12 cm, and a circle was a bow tie.
+ *
+ * What is drawn, when, how big and how fast is still decided where it always was (drawSweep, applySweep, positionFunction).
+ * Only what it means is new: a figure's width goes across the room and its height along it, a position is a way to lean, and
+ * an aim programme is found by its name - his show's own step scenes are neither read for it nor written. trackfigures.h has
+ * the shapes, trackheads.cpp sends them. The EFX runs on as the figure's clock, absolute and covered by that layer.
+ *
+ * Only a group whose every head trackaim.h knows, in universe 0 (this rig's Shark wash); another show plays as before. His
+ * held positions, the start scene, SHOW OFF, a group switched off: the layer lets go. The ball, CONTROL and his flashes lie
+ * above it.
+ * ---- */
+void TrackEngine::r712Ensure()
+{
+    m_r712Group.clear();
+    m_r712Prog = Function::invalidId();
+    if (m_doc == nullptr || m_doc->masterTimer() == nullptr)
+        return;
+    foreach (const QString &key, m_groupOrder)
+    {
+        const TrackGroup &g = m_groups.value(key);
+        if (g.heads == false || g.lasers || g.patternDevice)
+            continue;
+        if (m_r712Heads == nullptr)
+            m_r712Heads = new TrackHeads(m_doc);
+        if (m_r712Heads->build(g.fixtures))
+        {
+            m_r712Group = key;
+            return;
+        }
+    }
+}
+
+QByteArray TrackEngine::r712Aim(const QString &key, quint32 fid, int *prog) const
+{
+    static const struct { const char *name; int prog; } progs[] = {
+        { "AUTO Wash Break Drift Pan Slow", ProgDrift },      { "AUTO Wash Break Breathe Tilt Slow", ProgBreathe },
+        { "AUTO Wash Groove Wave Pan", ProgWave },            { "AUTO Wash Groove Ring Tilt Offset", ProgRing },
+        { "AUTO Wash Groove Infinity Pan Mirror", ProgInfinity }, { "AUTO Wash Drop Bloom Tilt Offset", ProgBloom },
+        { "AUTO Wash Drop Scissor Pan", ProgScissor },        { "AUTO Wash Drop Ripple Tilt Offset", ProgRipple },
+        { "AUTO Wash Drop Ballyhoo Pan Tilt Fast", ProgBallyhoo }, { "AUTO Wash Groove Sway Pan", ProgSway },
+        { "AUTO Wash Groove Tide Tilt Offset", ProgTide },    { "AUTO Wash Gather Climb Pan", ProgGather },
+        { "AUTO Wash Gather Climb Long Pan", ProgGather },    { "AUTO Wash Rise Climb Tilt", ProgRise },
+        { "AUTO Wash Rise Climb Long Tilt", ProgRise } };
+    *prog = ProgNone;
+    const auto it = m_funcs.constFind(fid);
+    if (it == m_funcs.constEnd())
+        return QByteArray();
+    const QString ours = ENGINE_POS_PREFIX + key + QLatin1Char(' ');
+    if (it->generated && it->name.startsWith(ours))
+        return it->name.mid(ours.length()).toLatin1();
+    if (it->path.startsWith(ENGINE_AUTO_PATH) && it->type == int(Function::ChaserType))
+    {
+        for (const auto &p : progs)
+        {
+            if (it->name == QLatin1String(p.name))
+                *prog = p.prog;
+        }
+    }
+    return QByteArray();
+}
+
+bool TrackEngine::r712Drives(const QString &key) const
+{
+    // (SHOW OFF empties the slots, and m_showOnNow comes up to 200 ms after SHOW ON: the first figure would start as before)
+    if (m_r712Heads == nullptr || key != m_r712Group || key.isEmpty() || m_startScene || positionHeld(key) || m_groupOff.contains(key))
+        return false;
+    int prog = ProgNone;
+    return r712Aim(key, m_active.value(QStringLiteral("pos:") + key, Function::invalidId()), &prog).isEmpty() == false
+        || prog != ProgNone;
+}
+
+bool TrackEngine::r712Tick(const QString &key, quint32 pf, int step, qint64 since, qreal stepMs)
+{
+    if (m_r712Heads == nullptr || key != m_r712Group)
+        return false;
+    if (r712Drives(key) == false)
+    {
+        // the music has stopped: the programme's own last step goes on for some seconds more, unseen by the engine, and the
+        // heads are lit: they stand where they are. What starts from now on (his own programmes) lies on top of this layer
+        const bool stands = m_showOnNow && m_startScene == false && positionHeld(key) == false && m_groupOff.contains(key) == false
+                            && m_active.contains(QStringLiteral("pos:") + key) == false && m_clock.elapsed() - m_r712Last < 20000;
+        m_r712Heads->off(stands);
+        return false;
+    }
+    m_r712Last = m_clock.elapsed();
+    TrackHeads::Want w;
+    w.position = r712Aim(key, pf, &w.prog);
+    if (m_hold == false && m_faderNow >= 0.03)
+        m_r712Fader = m_faderNow;        // HOLD and ENERGY 0: nothing moves further out or in
+    w.fader = m_r712Fader;
+    if (w.prog != ProgNone)
+    {
+        Chaser *chaser = qobject_cast<Chaser *>(m_doc->function(pf));
+        const int n = chaser != nullptr ? chaser->stepsCount() : 0;
+        if (n < 2 || step < 0 || stepMs < 60.0)
+            return m_r712Heads->on();    // between two steps: it goes on as it went
+        QPoint &at = m_r712Step;
+        if (m_r712Heads->on() == false || m_r712Prog != pf)
+            at = QPoint(step, qMax(0, step - 1));
+        else if (at.x() != step)
+            at = QPoint(step, at.x());
+        m_r712Prog = pf;
+        const qreal u = qBound(0.0, qreal(since) / stepMs, 1.0);
+        const bool climb = w.prog == ProgGather || w.prog == ProgRise;
+        qreal phase, rate;
+        if (w.prog == ProgBloom)         // there and back over its four steps
+        {
+            phase = (at.y() + (at.x() - at.y()) * u) / qreal(2 * (n - 1));
+            rate = (at.x() - at.y()) / qreal(2 * (n - 1)) / stepMs;
+            w.roundMs = 2 * (n - 1) * stepMs;
+        }
+        else
+        {
+            phase = climb ? qMax(0.0, (step - 1 + u) / qreal(n - 1)) : (step - 1 + u) / qreal(n);
+            rate = climb ? (step > 0 ? 1.0 / qreal(n - 1) / stepMs : 0.0) : 1.0 / qreal(n) / stepMs;
+            w.roundMs = n * stepMs;
+        }
+        r712StepBeats(pf, climb ? qMax(1, int(qRound(m_funcs.value(pf).beats))) : 0);
+        w.most = m_r712Most;
+        r712Tell(QStringLiteral("programme %1").arg(w.prog), 0.0, 0.0, 0.0, 0.0, w.roundMs);
+        m_r712Heads->want(w);
+        m_r712Heads->phase(phase, u < 1.0 ? rate : 0.0);
+        return true;
+    }
+    m_r712Prog = Function::invalidId();
+    // under BLACKOUT the engine lets the figure rest: the heads are left where it ends, and nobody sees it
+    if (m_active.contains(QStringLiteral("efx:") + key))
+    {
+        EFX *efx = qobject_cast<EFX *>(m_doc->function(m_sweepFunc.value(key, Function::invalidId())));
+        const TrackSweep sw = m_sweepShown.value(key);
+        if (efx != nullptr && efx->isRunning() && efx->stopped() == false && efx->isRelative() == false)
+        {
+            w.efx = efx;
+            w.shape = int(efx->algorithm());
+            w.rotation = efx->rotation();
+            w.fx = efx->xFrequency();
+            w.fy = efx->yFrequency();
+            const auto ramp = m_r493EfxRamp.constFind(key);
+            w.width = ramp != m_r493EfxRamp.constEnd() ? ramp->w1 : efx->width();
+            w.height = ramp != m_r493EfxRamp.constEnd() ? ramp->h1 : efx->height();
+            w.dx = sw.dx;
+            w.dy = sw.dy;
+            const auto melody = m_r497Mh.constFind(key);
+            if (melody != m_r497Mh.constEnd())
+                w.out = melody->appliedOff * (melody->sign < 0 ? -1.0 : 1.0);     // the melody lifts: further out
+            w.spread = sw.spread;
+            w.fan = sw.fan;
+            w.mirror = sw.mirror || sw.roomMirror;       // the left side is the right side's mirror picture
+            w.roundMs = efx->duration();
+        }
+    }
+    r712Tell(QStringLiteral("%1 | %2 r%3 %4:%5 fan %6 wave %7%8").arg(QString::fromLatin1(w.position)).arg(w.efx != nullptr ? w.shape : -1).arg(w.rotation)
+             .arg(w.fx).arg(w.fy).arg(w.fan).arg(w.spread).arg(w.mirror ? QStringLiteral(" mirror") : QString()), w.width, w.height, w.dx, w.dy, w.roundMs);
+    m_r712Heads->want(w);
+    return m_r712Heads->on();
+}
+
+void TrackEngine::r712Tell(const QString &what, double width, double height, double dx, double dy, double roundMs)
+{
+    // the trail (crumbs), once a picture: what the heads draw in the room
+    if (what == m_r712Told)
+        return;
+    m_r712Told = what;
+    crumb(QStringLiteral("r712 %1 | %2x%3 at %4,%5 round %6 beats, slider %7").arg(what).arg(width).arg(height).arg(dx).arg(dy)
+          .arg(m_beatMs > 0.0 ? roundMs / m_beatMs : 0.0, 0, 'f', 1).arg(m_r712Fader, 0, 'f', 2));
+}
+
+int TrackEngine::r712Beats(const QString &key, const TrackSweep &sw, int width, int height, qreal raw, qreal beatMs)
+{
+    // Tobias 12-25: "synes farten foer var god", and with bigger pictures "maa du kunne maale ... saa det passer nogenlunde":
+    // `raw` is the round the engine gives the figure (its own curves, SPEED, the build, the drop's character); the round it
+    // gets has the beats that take the light over the floor as fast as it went before (trackFigRound)
+    TrackHeads::Want w;
+    w.position = r712Aim(key, m_active.value(QStringLiteral("pos:") + key, Function::invalidId()), &w.prog);
+    if (w.position.isEmpty() || beatMs <= 0.0)
+        return r597HeadBeats(qMax(1, int(qRound(raw))));
+    w.figure = true;
+    w.shape = sw.shape;
+    w.rotation = sw.rotation;
+    w.fx = sw.fx;
+    w.fy = sw.fy;
+    w.width = width;
+    w.height = height;
+    w.mirror = sw.mirror || sw.roomMirror;
+    w.fader = m_faderNow;
+    const bool same = m_active.contains(QStringLiteral("efx:") + key) && m_sweepShown.value(key) == sw;
+    const QByteArray what = w.position + QByteArray::number(w.shape) + ',' + QByteArray::number(w.rotation) + ',' + QByteArray::number(w.fx * 100 + w.fy)
+                            + ',' + QByteArray::number(int(w.width)) + 'x' + QByteArray::number(int(w.height)) + (w.mirror ? 'm' : '-')
+                            + QByteArray::number(int(qRound(w.fader * 200.0)));
+    if (same && what == m_r712AskedFor && qAbs(raw - m_r712Asked[0]) < 0.02 * raw && int(m_r712Asked[1]) == sw.tier
+        && qAbs(beatMs - m_r712Asked[2]) < 0.01 * beatMs && int(m_r712Asked[3]) == m_r712Round)
+        return m_r712Round;                   // every beat asks, and nothing has changed
+    m_r712Round = m_r712Heads->round(w, raw, sw.tier, beatMs, same ? m_r712Round : 0);
+    m_r712AskedFor = what;
+    m_r712Asked[0] = raw;
+    m_r712Asked[1] = sw.tier;
+    m_r712Asked[2] = beatMs;
+    m_r712Asked[3] = m_r712Round;
+    return m_r712Round;
+}
+
+int TrackEngine::r712Whole(const QString &key, quint32 aim) const
+{
+    // TRACK_APP_WHOLEFIGURE_R712: how many beats one whole round of what the heads draw in the room takes now (0: they draw nothing
+    // that goes round - a plain aim, his held one, another rig). An aim programme: all its steps at the beats they have here;
+    // a climb goes once and has its own beats
+    if (r712Drives(key) == false)
+        return 0;
+    const TrackFuncInfo &info = m_funcs.value(aim);
+    if (info.type != int(Function::ChaserType))
+        return m_active.contains(QStringLiteral("efx:") + key) ? m_r712Round : 0;
+    const Chaser *chaser = m_doc != nullptr ? qobject_cast<const Chaser *>(m_doc->function(aim)) : nullptr;
+    const int n = chaser != nullptr ? int(chaser->steps().count()) : 0;
+    const int steps = chaser != nullptr && chaser->runOrder() == Function::PingPong ? qMax(1, 2 * (n - 1)) : n;
+    const int fb = figureBeats(aim), ours = fb > 0 ? r712StepBeats(aim, 0) : 0;
+    return int(std::ceil(steps * (ours > 0 ? qreal(ours) : fb > 0 ? qreal(fb) : info.beats) - 0.01));
+}
+
+int TrackEngine::r712StepBeats(quint32 fid, int drawn) const
+{
+    // an aim programme's beats a step (0: not one of ours), and m_r712Most: the rest of the way to the right pace is its size.
+    // drawn > 0: a climb, it keeps its step
+    if (m_r712Group.isEmpty() || m_r712Heads == nullptr || m_beatMs <= 0.0)
+        return 0;
+    int prog = ProgNone;
+    r712Aim(m_r712Group, fid, &prog);
+    if (prog == ProgNone)
+        return 0;
+    R712Step &s = m_r712Steps[prog + 100 * drawn];
+    const int f = int(qRound(m_r712Fader * 100.0)), ms = int(m_beatMs);
+    if (s.fader != f || qAbs(s.beat - ms) > 6)
+    {
+        double most = 1.0;
+        s.beats = trackFigStep(prog, f / 100.0, m_beatMs, drawn, &most);
+        s.most = most;
+        s.fader = f;
+        s.beat = ms;
+    }
+    m_r712Most = s.most;
+    return s.beats;
+}
+
 void TrackEngine::r493YieldHeads(const QSet<quint32> &fixtureIds)
 {
     // A4's disco ball (or any later layer) holds these heads now: the squeeze
@@ -45525,7 +46168,12 @@ void TrackEngine::r493EaseTick()
             clk.index = rawIdx;
         }
         clk.lastPoll = now;
-        const bool groupOk = m_r493EaseOn && m_showOnNow && lightsOut() == false && rawIdx >= 0
+        // TRACK_APP_ROOMFIGURES_R712: these heads are aimed in the room; nothing here shapes their pan and tilt
+        qreal r712Ms = 0.0;
+        if (rs.m_function != nullptr && rs.m_fadeIn != Function::infiniteSpeed() && rs.m_fadeIn != Function::defaultSpeed())
+            r712Ms = chaser->tempoType() == Function::Beats ? qreal(rs.m_fadeIn) * beatMs / 1000.0 : qreal(rs.m_fadeIn);
+        const bool r712 = r712Tick(key, pf, rawIdx, now - clk.t0, r712Ms);
+        const bool groupOk = m_r493EaseOn && r712 == false && m_showOnNow && lightsOut() == false && rawIdx >= 0
                           && m_active.contains(QStringLiteral("efx:") + key) == false
                           && positionHeld(key) == false && m_groupOff.contains(key) == false;
         Scene *stepScene = groupOk ? qobject_cast<Scene *>(rs.m_function) : nullptr;
@@ -47639,7 +48287,7 @@ void TrackEngine::r497TapEdge(bool on)
     m_r497TapPlan.clear();
     m_r497TapLeft = 0;
     m_r497TapWin = 0;
-    if (m_hitDark)
+    if (m_hitDark || m_r712Lands)        // TRACK_APP_CONTROL_R712: ... nor is a landing of CONTROL's that lets go of it
     {
         m_r497TapOnMs = -1;              // the DROP HIT's DARK beats are the engine's, not his tap
         return;
@@ -55219,7 +55867,7 @@ void TrackEngine::r514AniBeat(const QString &key, const QString &state, int beat
     else if (r507DuelHis())
         why = QStringLiteral("his");
     else if (m_flash || m_blackout || m_padFlash.contains(key) || m_flashHeld.contains(key)
-             || m_groupOff.contains(key))
+             || groupShut(key))
         why = QStringLiteral("dark");
     QString look;
     QHash<quint32, QPoint> own;
@@ -57217,7 +57865,7 @@ QStringList TrackEngine::coloursDark() const
     {
         foreach (const QString &key, m_groupOrder)
         {
-            if (m_groupOff.contains(key) == false)
+            if (groupShut(key) == false)
                 stage.insert(key);
         }
     }
@@ -57283,7 +57931,7 @@ QString TrackEngine::r561AniKey() const
     foreach (const QString &key, m_groupOrder)
     {
         const TrackGroup &g = m_groups.value(key);
-        if (g.patternDevice && m_groupOff.contains(key) == false)
+        if (g.patternDevice && groupShut(key) == false)
             return key;
     }
     return QString();

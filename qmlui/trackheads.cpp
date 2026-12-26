@@ -1,0 +1,460 @@
+/*
+  Q Light Controller Plus - TRACK
+  trackheads.cpp
+
+  See trackheads.h (TRACK_APP_ROOMFIGURES_R712).
+*/
+
+#include "trackheads.h"
+
+#include <QMutexLocker>
+#include <cmath>
+
+#include "doc.h"
+#include "efx.h"
+#include "efxfixture.h"
+#include "fadechannel.h"
+#include "fixture.h"
+#include "genericfader.h"
+#include "mastertimer.h"
+#include "qlcchannel.h"
+#include "universe.h"
+
+// trackfigures.h numbers the shapes as EFX does
+static_assert(int(EFX::Circle) == int(FigCircle) && int(EFX::Eight) == int(FigEight) && int(EFX::Line) == int(FigLine)
+              && int(EFX::Line2) == int(FigLine2) && int(EFX::Diamond) == int(FigDiamond) && int(EFX::Square) == int(FigSquare)
+              && int(EFX::SquareChoppy) == int(FigSquareChoppy) && int(EFX::SquareTrue) == int(FigSquareTrue)
+              && int(EFX::Leaf) == int(FigLeaf) && int(EFX::Lissajous) == int(FigLissajous), "the shapes' numbers");
+
+#define HEADS_LEAP      0.012            // a target that leaves its way by more than this in one tick (12 cm) leapt
+#define HEADS_FRESH     0.030            // ... while its way is not known yet
+#define HEADS_EASE      0.07             // a tick's share of a small change (the slider, the melody): there in a second
+#define HEADS_LEAST_MS  350.0            // the shortest glide after a leap
+#define HEADS_MOST_MS   3500.0
+#define HEADS_CLOSING   50               // ticks, at most, that the heads stand when this layer is asked to go
+#define HEADS_PAN       142.0            // the motors' own speed (DMX units a second): the picture never runs ahead of them
+#define HEADS_TILT      150.0
+
+bool TrackHeads::Want::same(const Want &o) const
+{
+    return position == o.position && prog == o.prog && efx == o.efx && shape == o.shape && rotation == o.rotation
+        && fx == o.fx && fy == o.fy && std::fabs(width - o.width) < 0.5 && std::fabs(height - o.height) < 0.5
+        && std::fabs(dx - o.dx) < 0.05 && std::fabs(dy - o.dy) < 0.05 && std::fabs(out - o.out) < 0.05
+        && spread == o.spread && fan == o.fan && mirror == o.mirror && std::fabs(fader - o.fader) < 0.004
+        && std::fabs(roundMs - o.roundMs) <= 0.02 * o.roundMs && std::fabs(most - o.most) < 0.004;
+}
+
+TrackHeads::TrackHeads(Doc *doc)
+    : m_doc(doc)
+{
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+        m_plan.h[i] = TrackFigHead();
+    m_plan.prog = ProgNone;
+    m_plan.rx = m_plan.ry = 0.0;
+    m_plan.push = 1.0;
+    m_doc->masterTimer()->registerDMXSource(this);
+}
+
+TrackHeads::~TrackHeads()
+{
+    m_doc->masterTimer()->unregisterDMXSource(this);
+    if (m_fader.isNull() == false)
+        m_fader->requestDelete();
+}
+
+bool TrackHeads::build(const QList<quint32> &fixtures)
+{
+    Head made[TRACK_FIG_HEADS];
+    int found = 0;
+    bool known = true;
+    foreach (quint32 id, fixtures)
+    {
+        Fixture *fxi = m_doc->fixture(id);
+        const int row = fxi != nullptr && fxi->universe() == 0 ? trackFigIndex(int(fxi->address()) + 1) : -1;
+        if (row < 0 || made[row].dmx != 0)
+        {
+            known = false;
+            break;
+        }
+        Head &h = made[row];
+        h.fixture = id;
+        h.dmx = trackFigRow(row);
+        h.address = int(fxi->address());
+        h.pan = fxi->channelNumber(QLCChannel::Pan, QLCChannel::MSB);
+        h.panFine = fxi->channelNumber(QLCChannel::Pan, QLCChannel::LSB);
+        h.tilt = fxi->channelNumber(QLCChannel::Tilt, QLCChannel::MSB);
+        h.tiltFine = fxi->channelNumber(QLCChannel::Tilt, QLCChannel::LSB);
+        // pan, fine, tilt, fine side by side, as on the Shark: the two bytes of a value go out together
+        if (h.pan == QLCChannel::invalid() || h.tilt == QLCChannel::invalid()
+            || h.panFine != h.pan + 1 || h.tiltFine != h.tilt + 1)
+            known = false;
+        found++;
+    }
+    known = known && found >= 3;         // never a wash of one or two lamps
+    bool same = known && m_known;
+    for (int i = 0; same && i < TRACK_FIG_HEADS; i++)
+        same = made[i].dmx == m_heads[i].dmx && (made[i].dmx == 0 || (made[i].fixture == m_heads[i].fixture && made[i].pan == m_heads[i].pan
+                                                                     && made[i].tilt == m_heads[i].tilt));
+    if (same)
+        return true;
+    QMutexLocker locker(&m_lock);
+    letGo();
+    m_on = false;
+    m_closing = 0;
+    m_known = known;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+        m_heads[i] = known ? made[i] : Head();
+    return known;
+}
+
+bool TrackHeads::planOf(const Want &w, TrackFigPlan *plan) const
+{
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        plan->h[i] = TrackFigHead();
+        plan->h[i].dmx = m_heads[i].dmx;
+    }
+    if (w.prog != ProgNone)
+        return trackFigPlanProg(plan, w.prog, w.fader);
+    const bool figure = w.efx != nullptr || w.figure;
+    return trackFigPlanAim(plan, w.position.constData(), w.shape, figure ? w.width : 0.0, figure ? w.height : 0.0, w.rotation,
+                           w.dx, w.dy, w.out, w.fader);
+}
+
+double TrackHeads::fits(const Want &w) const
+{
+    TrackFigPlan plan;
+    if (m_known == false || planOf(w, &plan) == false)
+        return 1.0;
+    if (w.prog != ProgNone)
+        return trackFigFit(plan, w.roundMs / 1000.0, w.prog == ProgGather || w.prog == ProgRise,
+                           [&](int i, double a, double size) { return trackFigProgAt(plan, i, a, size); });
+    if (w.efx == nullptr && w.figure == false)
+        return 1.0;
+    // (where each head starts on the figure does not change how fast it goes round)
+    return trackFigFit(plan, w.roundMs / 1000.0, false, [&](int i, double a, double size) {
+        return trackFigAimAt(plan, i, w.shape, a, w.rotation, w.fx, w.fy, w.width, w.height, w.mirror, size); });
+}
+
+int TrackHeads::round(const Want &w, double raw, int tier, double beatMs, int was) const
+{
+    TrackFigPlan plan;
+    if (m_known == false || planOf(w, &plan) == false || w.prog != ProgNone)
+        return int(raw + 0.5);
+    return trackFigRound(plan, raw, w.width, w.height, tier, w.fader, beatMs, was, [&](int i, double a, double size) {
+        return trackFigAimAt(plan, i, w.shape, a, w.rotation, w.fx, w.fy, w.width, w.height, w.mirror, size); });
+}
+
+bool TrackHeads::aimOf(const char *position, quint32 fixture, int *pan16, int *tilt16) const
+{
+    if (m_known == false)
+        return false;
+    Want w;
+    w.position = position;
+    w.fader = 0.60;
+    TrackFigPlan plan;
+    if (planOf(w, &plan) == false)
+        return false;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        const TrackFigPlace at = { plan.h[i].cx, plan.h[i].cy };
+        if (m_heads[i].dmx != 0 && m_heads[i].fixture == fixture)
+            return trackFigTo(m_heads[i].dmx, at, pan16, tilt16, -1, -1);
+    }
+    return false;
+}
+
+void TrackHeads::want(const Want &w)
+{
+    if (m_known == false)
+        return;
+    if (m_on && w.same(m_want))
+        return;
+    TrackFigPlan plan;
+    if (planOf(w, &plan) == false)
+    {
+        off();
+        return;
+    }
+    const double size = std::fmin(fits(w), w.most);
+    QMutexLocker locker(&m_lock);
+    if (m_on == false || w.efx != m_want.efx)
+    {
+        m_efxElapsed = 0;
+        for (int i = 0; i < TRACK_FIG_HEADS; i++)
+            m_heads[i].started = false;
+    }
+    if (m_on == false || w.prog != m_want.prog)
+        m_progNew = true;
+    // the same picture a little bigger or further out: eased; another picture: the light glides over (writeDMX)
+    const bool same = m_on && w.position == m_want.position && w.prog == m_want.prog && w.shape == m_want.shape
+                   && w.rotation == m_want.rotation && (w.efx != nullptr) == (m_want.efx != nullptr);
+    if (m_on == false)
+        m_first = true;
+    m_want = w;
+    m_goal = plan;
+    m_goalSize = size;
+    if (same == false)
+    {
+        m_plan = plan;
+        m_size = size;
+        for (int i = 0; i < TRACK_FIG_HEADS; i++)
+            m_heads[i].leap = true;
+    }
+    m_on = true;
+}
+
+void TrackHeads::phase(double at, double rate)
+{
+    QMutexLocker locker(&m_lock);
+    m_progAt = at;
+    m_progRate = rate;
+}
+
+void TrackHeads::off(bool waits)
+{
+    QMutexLocker locker(&m_lock);
+    if (m_on || (waits && m_closing > 0))
+        m_closing = HEADS_CLOSING;
+    m_on = false;
+}
+
+void TrackHeads::line(const TrackLine &l, double at, double rate)
+{
+    QMutexLocker locker(&m_lock);
+    if (m_known == false)
+        return;
+    if (m_on == false && m_lineOn == false)
+        m_first = true;                                      // (he holds a position of his own: from where the heads look now)
+    m_line = l;
+    m_lineOn = m_lineNew = true;
+    m_lineAt = m_lineNow = at;
+    m_lineRate = rate;
+}
+
+void TrackHeads::linePhase(double at, double rate)
+{
+    QMutexLocker locker(&m_lock);
+    m_lineAt = at;
+    m_lineRate = rate;
+}
+
+void TrackHeads::lineOff()
+{
+    QMutexLocker locker(&m_lock);
+    if (m_lineOn == false)
+        return;
+    m_lineOn = false;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+        m_heads[i].leap = true;                              // the light glides back to the engine's picture
+}
+
+void TrackHeads::forget()
+{
+    QMutexLocker locker(&m_lock);
+    m_want.efx = nullptr;
+}
+
+void TrackHeads::letGo()
+{
+    // emptied, not given back: of two layers of one kind the later lies on top, and CONTROL's must stay above this one
+    if (m_fader.isNull() == false && m_empty == false)
+        m_fader->removeAll();
+    m_empty = true;
+}
+
+TrackFigPlace TrackHeads::target(int i, bool live)
+{
+    Head &h = m_heads[i];
+    if (m_lineOn)
+        return trackLineAt(m_line, trackLineOn(m_line, m_lineNow, i));       // TRACK_APP_CONTROL2_R713
+    if (m_want.prog != ProgNone)
+        return trackFigProgAt(m_plan, i, m_progNow, m_size);
+    const TrackFigPlace still = { m_plan.h[i].cx, m_plan.h[i].cy };
+    if (m_want.efx == nullptr || live == false || h.started == false)
+        return still;
+    // the size as it is on this very tick: it grows in at a start and eases with ENERGY
+    return trackFigAimAt(m_plan, i, m_want.shape, h.round, m_want.rotation, m_want.fx, m_want.fy,
+                         m_want.efx->width(), m_want.efx->height(), m_want.mirror, m_size);
+}
+
+void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
+{
+    Q_UNUSED(timer)
+    QMutexLocker locker(&m_lock);
+    Universe *uni = universes.isEmpty() ? nullptr : universes.first();
+    if (m_known && uni != nullptr && (m_fader.isNull() || uni->faders().contains(m_fader) == false))
+    {
+        // (a project that is loaded anew has new universes)
+        m_fader = uni->requestFader(Universe::Auto);
+        m_fader->setBlendMode(Universe::ReplaceBlend);
+        m_fader->setName(QStringLiteral("TRACK heads"));
+        m_fader->setHandleSecondary(true);
+        m_empty = true;
+    }
+    if ((m_on == false && m_lineOn == false) || uni == nullptr || m_fader.isNull())
+    {
+        // what runs under this layer knows nothing of the room (the figure, an aim programme's own steps) and stops a few
+        // ticks after the engine asks it to: until then the heads stand where they are. Then nothing writes them, or he does
+        if (m_closing > 0 && uni != nullptr && m_empty == false
+            && (m_closing > HEADS_CLOSING - 12 || (m_want.efx != nullptr && m_want.efx->isRunning())))
+        {
+            m_closing--;
+            return;
+        }
+        m_closing = 0;
+        letGo();
+        m_first = true;
+        return;
+    }
+    const double tick = double(MasterTimer::tick());
+    // the figure's clock
+    EFX *efx = m_want.efx;
+    const bool live = efx != nullptr && efx->isRunning();
+    if (live)
+    {
+        const uint now = efx->elapsed();
+        if (now < m_efxElapsed)                              // it began again
+            for (int i = 0; i < TRACK_FIG_HEADS; i++)
+                m_heads[i].started = false;
+        m_efxElapsed = now;
+        const QList<EFXFixture *> list = efx->fixtures();
+        for (int k = 0; k < list.count(); k++)
+        {
+            for (int i = 0; i < TRACK_FIG_HEADS; i++)
+            {
+                Head &h = m_heads[i];
+                if (h.dmx == 0 || h.fixture != list.at(k)->head().fxi)
+                    continue;
+                const double a = double(list.at(k)->trackRound());
+                if (a != 0.0)
+                    h.started = true;                        // (one after another: the others wait on their aim)
+                h.round = a + double((m_want.fan * k) % 360) / 360.0;
+            }
+        }
+    }
+    // an aim programme's: its own even walk, pulled softly to where the chaser is
+    if (m_want.prog != ProgNone)
+    {
+        m_progAt += m_progRate * tick;
+        const double miss = m_progAt - m_progNow - m_progRate * tick;
+        const bool climb = m_want.prog == ProgGather || m_want.prog == ProgRise;
+        const double turn = climb ? miss : miss - std::floor(miss + 0.5);
+        if (m_progNew || std::fabs(turn) > 0.10)
+            m_progNow = m_progAt;
+        else
+            m_progNow += m_progRate * tick + 0.08 * turn;
+        m_progNew = false;
+    }
+
+    // TRACK_APP_CONTROL2_R713: his line's own even walk, pulled softly to where the music is
+    if (m_lineOn)
+    {
+        m_lineAt += m_lineRate * tick;
+        const double miss = m_lineAt - m_lineNow - m_lineRate * tick;
+        if (std::fabs(miss) > 0.10)
+            m_lineNow = m_lineAt;
+        else
+            m_lineNow += m_lineRate * tick + 0.08 * miss;
+    }
+
+    // small changes of the plan
+    auto ease = [](double &now, double goal) { now += HEADS_EASE * (goal - now); };
+    ease(m_size, m_goalSize);
+    ease(m_plan.rx, m_goal.rx);
+    ease(m_plan.ry, m_goal.ry);
+    ease(m_plan.push, m_goal.push);
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        TrackFigHead &p = m_plan.h[i];
+        const TrackFigHead &g = m_goal.h[i];
+        if (std::hypot(g.cx - p.cx, g.cy - p.cy) > 0.08)     // it had to turn its lean: a leap
+        {
+            p.cx = g.cx;
+            p.cy = g.cy;
+            m_heads[i].leap = true;
+        }
+        ease(p.cx, g.cx);
+        ease(p.cy, g.cy);
+    }
+
+    m_empty = false;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        Head &h = m_heads[i];
+        if (h.dmx == 0)
+            continue;
+        if (m_lineOn)
+            h.leap = m_lineNew;                              // (what the engine draws meanwhile moves nothing)
+        const TrackFigPlace raw = target(i, live);
+        if (m_first)
+        {
+            // from where the head looks now (his scene, the start picture)
+            h.pan16 = uchar(uni->preGMValue(h.address + int(h.pan))) * 256.0 + uchar(uni->preGMValue(h.address + int(h.panFine)));
+            h.tilt16 = uchar(uni->preGMValue(h.address + int(h.tilt))) * 256.0 + uchar(uni->preGMValue(h.address + int(h.tiltFine)));
+            h.panWay = h.tiltWay = 0.0;
+            h.leap = true;
+        }
+        const double off = std::hypot(raw.x - h.raw.x - h.rawWay.x, raw.y - h.raw.y - h.rawWay.y);
+        const bool leap = h.leap || off > (h.fresh ? HEADS_FRESH : HEADS_LEAP);
+        int pan = int(h.rawPan), tilt = int(h.rawTilt);
+        if (h.leap)
+        {
+            // another picture: the way round that leaves its whole figure room before the end stops
+            const bool line = m_want.prog != ProgNone && m_plan.rx <= 0.0 && m_plan.ry <= 0.0;     // along one line through the lamp: its far end
+            const TrackFigPlace mid = line ? trackFigProgAt(m_plan, i, m_want.prog == ProgBloom ? 0.0 : (m_want.prog == ProgBreathe ? 0.5 : 1.0), m_size)
+                                           : TrackFigPlace{ m_plan.h[i].cx, m_plan.h[i].cy };
+            if (m_lineOn)
+                trackLineSide(m_line, i, h.dmx, m_lineNow, h.pan16, h.tilt16, &pan, &tilt);
+            else
+                trackFigSide(h.dmx, mid, h.pan16, h.tilt16, &pan, &tilt);
+        }
+        trackFigTo(h.dmx, raw, &pan, &tilt, pan, tilt);
+        h.rawPan = pan;
+        h.rawTilt = tilt;
+        h.fresh = leap;
+        h.rawWay = leap ? TrackFigPlace{ 0.0, 0.0 } : TrackFigPlace{ raw.x - h.raw.x, raw.y - h.raw.y };
+        h.raw = raw;
+        if (leap)
+        {
+            // the head goes on as it went and glides over to the new target: calmly at low ENERGY
+            h.leap = false;
+            h.gapPan = h.pan16 - h.rawPan;
+            h.gapTilt = h.tilt16 - h.rawTilt;
+            h.gapPanWay = h.panWay;
+            h.gapTiltWay = h.tiltWay;
+            const double speed = (20.0 + 90.0 * m_want.fader) * 256.0 / 1000.0;
+            h.gapFor = trackFigBound(HEADS_LEAST_MS, 1.5 * std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) / speed, HEADS_MOST_MS);
+            h.gapMs = 0.0;
+        }
+        double toPan = h.rawPan, toTilt = h.rawTilt;
+        if (h.gapMs < h.gapFor)
+        {
+            h.gapMs += tick;
+            const double u = trackFigBound(0.0, h.gapMs / h.gapFor, 1.0);
+            const double left = 1.0 - trackFigSmooth(u), run = u * (1.0 - u) * (1.0 - u) * h.gapFor / tick;
+            toPan += h.gapPan * left + h.gapPanWay * run;
+            toTilt += h.gapTilt * left + h.gapTiltWay * run;
+        }
+        const double mostPan = HEADS_PAN * 256.0 * tick / 1000.0, mostTilt = HEADS_TILT * 256.0 * tick / 1000.0;
+        h.panWay = trackFigBound(-mostPan, trackFigBound(0.0, toPan, 65535.0) - h.pan16, mostPan);
+        h.tiltWay = trackFigBound(-mostTilt, trackFigBound(0.0, toTilt, 65535.0) - h.tilt16, mostTilt);
+        h.pan16 += h.panWay;
+        h.tilt16 += h.tiltWay;
+        const struct { quint32 msb, lsb; quint32 value; } out[2] = { { h.pan, h.panFine, quint32(h.pan16) }, { h.tilt, h.tiltFine, quint32(h.tilt16) } };
+        for (int c = 0; c < 2; c++)
+        {
+            const quint32 value = out[c].value;
+            m_fader->updateChannel(m_doc, uni, h.fixture, out[c].msb, [](FadeChannel &) {});
+            m_fader->updateChannel(m_doc, uni, h.fixture, out[c].lsb, [value](FadeChannel &fc) {
+                fc.setStart(value);
+                fc.setCurrent(value);
+                fc.setTarget(value);
+                fc.setElapsed(0);
+                fc.setReady(false);
+                fc.setFadeTime(0);
+            });
+        }
+    }
+    m_first = m_lineNew = false;
+}

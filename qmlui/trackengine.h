@@ -76,6 +76,7 @@ struct R711Beat                    // ... inside a beat the engine's own calls a
     R711Beat &operator=(const R711Beat &) = delete;
     TrackControl *control;
 };
+class TrackHeads;                  // TRACK_APP_ROOMFIGURES_R712 (trackheads.h)
 struct MicTap;                     // R467_MIC_CHECK (track_runtime/miccheck.inc.cpp)
 class QSettings;
 class QRandomGenerator;
@@ -483,6 +484,8 @@ class TrackEngine : public QObject
     Q_PROPERTY(QStringList soloTypes READ soloTypes NOTIFY tableChanged)
     Q_PROPERTY(QStringList soloReady READ soloReady NOTIFY soloChanged)
     Q_PROPERTY(QString solo READ solo NOTIFY soloChanged)
+    // TRACK_APP_SOLO_R712: ... and all of them: every tile is its own on and off (`solo`: the one tapped last, for a page that knows one)
+    Q_PROPERTY(QStringList soloOn READ soloOn NOTIFY soloChanged)
     Q_PROPERTY(QString soloUntil READ soloUntil NOTIFY soloChanged)
     /** TRACK_APP_CONTROL_R711: the light played by hand on top of the show (trackcontrol.h). What each says: CONTROL.md; what
      *  moves by itself has a NOTIFY of its own, 20 a second at most */
@@ -508,6 +511,29 @@ class TrackEngine : public QObject
     Q_PROPERTY(int controlWaitCount READ controlWaitCount NOTIFY controlChanged)
     Q_PROPERTY(QStringList controlWaitKeys READ controlWaitKeys NOTIFY controlChanged)
     Q_PROPERTY(bool controlWaitOnOne READ controlWaitOnOne NOTIFY controlChanged)
+    /** TRACK_APP_CONTROL2_R713: page 2 and the phone (trackcontrol2.cpp; what each says: CONTROL2.md, r23/CONTRACT.md) */
+    Q_PROPERTY(QStringList controlPlaces READ controlPlaces NOTIFY controlChanged)
+    Q_PROPERTY(QStringList controlPlacesOn READ controlPlacesOn NOTIFY controlChanged)
+    Q_PROPERTY(int controlTapMs READ controlTapMs NOTIFY controlChanged)
+    Q_PROPERTY(QVariantList controlSpots READ controlSpots NOTIFY controlChanged)
+    Q_PROPERTY(QVariantMap controlFigure READ controlFigure NOTIFY controlChanged)
+    Q_PROPERTY(qreal controlFigurePos READ controlFigurePos NOTIFY controlMoved)
+    Q_PROPERTY(qreal controlLiftAt READ controlLiftAt NOTIFY controlMoved)
+    Q_PROPERTY(int controlLiftState READ controlLiftState NOTIFY controlChanged)
+    Q_PROPERTY(QVariantList controlPours READ controlPours NOTIFY controlMoved)
+    Q_PROPERTY(int controlCrowdState READ controlCrowdState NOTIFY controlChanged)
+    Q_PROPERTY(int controlRoofState READ controlRoofState NOTIFY controlChanged)
+    Q_PROPERTY(int controlFlipState READ controlFlipState NOTIFY controlChanged)
+    Q_PROPERTY(bool controlFlipped READ controlFlipped NOTIFY controlChanged)
+    Q_PROPERTY(bool controlRoofHas READ controlRoofHas NOTIFY controlChanged)
+    Q_PROPERTY(QString controlRunning READ controlRunning NOTIFY controlChanged)
+    Q_PROPERTY(QVariantList controlGoing READ controlGoing NOTIFY controlChanged)
+    Q_PROPERTY(qreal controlBar READ controlBar NOTIFY controlMoved)
+    Q_PROPERTY(int controlBeatMs READ controlBeatMs NOTIFY controlChanged)
+    Q_PROPERTY(QString controlNext READ controlNext NOTIFY controlChanged)
+    Q_PROPERTY(int controlNextBeats READ controlNextBeats NOTIFY controlMoved)
+    Q_PROPERTY(QString controlHue READ controlHue NOTIFY liveChanged)
+    Q_PROPERTY(QString controlPartner READ controlPartner NOTIFY liveChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
     /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
@@ -777,6 +803,12 @@ class TrackEngine : public QObject
     Q_PROPERTY(int aniIndex READ aniIndex NOTIFY aniHandChanged)
     Q_PROPERTY(int aniCount READ aniCount NOTIFY aniHandChanged)
     Q_PROPERTY(QString aniNote READ aniNote NOTIFY aniHandChanged)
+    /** TRACK_APP_LASERSWITCH_R712 (Tobias 12-25: "Animations-laseren skal have en motor off og en control off, saadan at man f.eks.
+     *  kan slaa dem til, og kun bruge animationslaserne til control, men uden at motoren selv vaelger dem. Default er begge off
+     *  naar man aabner programmet"): ENGINE - may the engine choose it; CONTROL - may he play it by hand; aniHandOn - either */
+    Q_PROPERTY(bool aniEngineOn READ aniEngineOn WRITE setAniEngine NOTIFY aniSwitchChanged)
+    Q_PROPERTY(bool aniControlOn READ aniControlOn WRITE setAniControl NOTIFY aniSwitchChanged)
+    Q_PROPERTY(bool aniHandOn READ aniHandOn NOTIFY aniSwitchChanged)
 
     /** Freeze the look: no colour, cast or move changes until released. */
     Q_PROPERTY(bool hold READ hold WRITE setHold NOTIFY liveChanged)
@@ -1134,7 +1166,14 @@ public:
     void stopEcho();
 
     QVariantList groups();
-    Q_INVOKABLE void setGroupEnabled(QString key, bool enable);
+    Q_INVOKABLE void setGroupEnabled(QString key, bool enable);      // (the animation laser: its ENGINE switch)
+    // TRACK_APP_LASERSWITCH_R712: the animation laser's two switches (laserSet, below)
+    bool aniEngineOn() const { return m_laserEngine; }
+    bool aniControlOn() const { return m_laserControl; }
+    bool aniHandOn() const { return m_laserEngine || m_laserControl; }
+    Q_INVOKABLE void setAniEngine(bool on) { laserSet(on, m_laserControl); }
+    Q_INVOKABLE void setAniControl(bool on) { laserSet(m_laserEngine, on); }
+    bool aniGroup(const QString &key) const;         // an animation laser: its switches are these two
     Q_INVOKABLE bool groupEnabled(QString key) const;
     /** ON -> BASE -> OFF -> ON. The base group is always lit; the others
      *  are effects added on top as the evening's energy rises. */
@@ -1794,6 +1833,7 @@ signals:
     void syncChanged();                  // R470_SYNC
     void barsHandChanged();              // TRACK_APP_BARS_R552
     void aniHandChanged();               // TRACK_APP_ANI_R561
+    void aniSwitchChanged();             // TRACK_APP_LASERSWITCH_R712
     void clockHandChanged();             // R470_CLOCK_HAND
     void atmosChanged();                 // R473_ATMOS
     void micChanged();                   // R467_MIC_CHECK
@@ -1806,6 +1846,8 @@ signals:
     void controlHit(const QString &type, bool loop, int ms);     // a hit went out now; its light falls to a tenth in ms
     void controlWave(qreal x, qreal y, qreal x2, qreal y2, int ms, bool loop);     // a throw runs from here to there
     void controlLanded(int count);       // what waited has fallen
+    void controlPoured(const QString &colour, qreal x, qreal y, qreal reach, int ms);    // R713: a colour runs out from here
+    void controlSpotsFull();             // ... and he has six places already
     void controlEnergyShown();           // TrackManager: the ENERGY his tile shows is another (it waits, or waits no more)
     void liveChanged();
     void labChanged();                   // R410_LAB
@@ -1859,6 +1901,19 @@ protected:
     void ensureStrobeScenes();
     void ensureOffScenes();
     void applyGroupOff();
+    // TRACK_APP_LASERSWITCH_R712: m_groupOff is "the engine does not choose it" and goes on being asked wherever the engine
+    // chooses. Where his hand does, and where a group is masked, groupShut() is asked: "nothing may light it". The two are the
+    // same but for the animation laser with ENGINE off and CONTROL on
+    bool groupShut(const QString &key) const;
+    bool lookShut(const QVariantMap &look, const QString &key) const;      // ... for a saved look: his own, or UNDO's
+    void groupSwitch(QString key, bool enable);
+    void laserSet(bool engine, bool control);
+    void laserSync();                    // the table is new: the animation laser's place in m_groupOff is its ENGINE switch
+    void laserStart();                   // the program opens: both off - after a crash the same night as they stood
+    void laserLeave(const QString &key); // ENGINE goes off, CONTROL is on: what the engine had put it into lets go of it
+    bool laserHis(const QString &key) const;         // his hand has it on the stage now
+    bool m_laserEngine = false, m_laserControl = false;
+    QStringList m_laserSaw;              // what the engine had planned for the section that runs on his lamps, before his tap
     /** runde 352: the bars' move this section lights more than one eye at a time */
     bool barsWide(const QString &group) const;
     void driveStrobe(const QSet<QString> &cast, int beat, qreal energy, bool isDrop, bool isBuild,
@@ -3166,7 +3221,11 @@ public:
     // deciding the section's own lamps, the plan and the next drop as if nobody had tapped: only what is drawn is the one type
     QStringList soloTypes();
     QStringList soloReady() const;
-    QString solo() const { return m_r707Type; }
+    // TRACK_APP_SOLO_R712 (Tobias 12-25: "mulighed for at vaelge flere end en type lampe"): a tap turns that type on or off, the
+    // others stay. Those that are on share the stage as a cast of the engine's of that size does - one of them is the room's
+    // light (r712Carry()), the rest play on top of it. The last one off, and the engine has the room again
+    QString solo() const { return m_r707Type.isEmpty() ? QString() : m_r707Type.last(); }
+    QStringList soloOn() const;
     QString soloUntil() const { return m_r707Type.isEmpty() ? QString() : m_r707Coming ? m_r707After : m_r707Next; }
     Q_INVOKABLE void soloTap(const QString &type);
     // TRACK_APP_CONTROL_R711: his hand (all of it in trackcontrol.cpp)
@@ -3193,7 +3252,7 @@ public:
     int controlWaitCount() const;
     QStringList controlWaitKeys() const;
     bool controlWaitOnOne() const;
-    Q_INVOKABLE void controlPad(const QString &type, bool down);
+    Q_INVOKABLE void controlPad(const QString &type, bool down, bool quiet = false);         // quiet (R713): held from now, no hit at once
     Q_INVOKABLE void controlDark(bool down);
     Q_INVOKABLE void controlAgain();
     Q_INVOKABLE void controlTouch(int phase, qreal x, qreal y);
@@ -3210,6 +3269,57 @@ public:
     void controlGiveBack();                                  // ALL AUTO: what of CONTROL goes on by itself ends (on the 1), what waits is forgotten
     void controlMidi(const QString &what, bool down);        // a controller: "bars", "dark", "again", "throw-away" ... (no "still held" there)
     void controlKnob(bool vertical, qreal v);                // ... two knobs that are his finger on the surface
+    // TRACK_APP_CONTROL2_R713 (all of it in trackcontrol2.cpp)
+    void controlBy(int hand, int late);                      // whose the next calls are (0 the page, 1 a button, 2 a phone), played so many ms ago
+    void controlLetGo();                                     // every finger of that hand is off
+    QStringList controlPlaces() const;
+    QStringList controlPlacesOn() const;
+    int controlTapMs() const;
+    QVariantList controlSpots() const;
+    QVariantMap controlFigure() const;
+    qreal controlFigurePos() const;
+    qreal controlLiftAt() const;
+    int controlLiftState() const;
+    QVariantList controlPours() const;
+    int controlCrowdState() const;
+    int controlRoofState() const;
+    int controlFlipState() const;
+    bool controlFlipped() const;
+    bool controlRoofHas() const;
+    QString controlRunning() const;
+    qreal controlBar() const;
+    int controlBeatMs() const;
+    QString controlNext() const;
+    int controlNextBeats() const;
+    QString controlHue() const;
+    QString controlPartner() const;
+    Q_INVOKABLE void controlPlace(const QString &place, bool down, bool quiet = false);
+    Q_INVOKABLE void controlPoint(int phase, qreal x, qreal y);
+    Q_INVOKABLE int controlSpotKeep(qreal x, qreal y);
+    Q_INVOKABLE void controlSpotMove(int n, qreal x, qreal y);
+    Q_INVOKABLE void controlSpotDrop(int n);
+    Q_INVOKABLE void controlSpotGo(int n, bool on);
+    Q_INVOKABLE bool controlDraw(const QVariantList &points, int ms);
+    Q_INVOKABLE void controlDrawStop();
+    Q_INVOKABLE void controlLift(qreal height, bool down);
+    void controlLiftKnob(qreal v);
+    Q_INVOKABLE void controlPour(const QString &colour, qreal x, qreal y);
+    Q_INVOKABLE void controlPourBack();
+    Q_INVOKABLE void controlEnd(const QString &what);        // "AGAIN" "BALL" "CROWD" "ROOF" "SPOT" "DRAW" "LIFT" "FLIP" or "ALL"
+    QVariantList controlGoing() const;
+    Q_INVOKABLE void controlCrowd(bool on, bool held);
+    Q_INVOKABLE void controlRoof(bool on, bool held);
+    Q_INVOKABLE void controlFlip(bool on, bool held);
+    bool r713Inked() const;                                  // two poured colours stand: the bars are lit whole
+    bool r713Pours() const;                                  // CONTROL taps the tiles of a poured colour: not his taste
+    // TRACK_APP_CONTROL_R712: BLACKOUT with who holds it. `blackout` is still the state, and writing it a plain on / off
+    Q_INVOKABLE void controlBlackout(bool on, bool held);
+    void r712BoHold(int hand, bool on);                      // 0 the page, 1 a controller, 2 a phone's CONTROL, 3 a phone's PLAY
+    bool r712BoHeld() const { return m_blackout && m_r712BoHands.isEmpty() == false; }
+    void r712Undark();                                       // a landing lets go of it
+    QSet<int> m_r712BoHands;                                 // who holds it down now (none: it stands)
+    QHash<int, qint64> m_r712BoDown;                         // whose finger is down on the key, and when it last said so
+    bool m_r712Lands = false;
     QList<QStringList> controlMidiTargets();                 // for MIDI LEARN: { target, name, kind }
     friend class TrackControl;
     TrackControl *m_control = nullptr;
@@ -3223,7 +3333,12 @@ public:
     QString r707TypeOf(const QString &key) const;                  // a lamp group's tile ("" the Minis: never a solo)
     QSet<QString> r707GroupsOf(const QString &type) const;         // ... and a tile's groups that are on tonight
     QStringList r707Types(bool tonight) const;
-    QString m_r707Type;                  // the tile that is on
+    QStringList m_r707Type;              // the tiles that are on, the one tapped last at the end (TRACK_APP_SOLO_R712: was one)
+    QStringList m_r712Late;              // ... those of them tapped on in the section's last beat (m_r707Coming)
+    QSet<QString> m_r712Room;            // of its lamp groups (m_r707Keys) those that are the room's light: all of them where one type is alone
+    void r712Leave(const QString &type, const QString &why);                   // one of several goes, the others stay
+    QSet<QString> r712Carry(const QSet<QString> &keys) const;
+    QSet<QString> r712Swinging(const QSet<QString> &keys, const QString &state, int beat);     // bars beside other lamps: their mirrors move
     int m_r707Sec = -1;                  // the section it was tapped in: its first beat ...
     QString m_r707State, m_r707Press;    // ... its kind, and the SECTION press held then
     // (Tobias 12-25: a tap must never be for nothing) tapped in the last beat of a section: it is for the one that comes. The
@@ -3607,6 +3722,28 @@ public:
     int m_r493EfxGrows = 0;               // EFX figures grown in (harness)
     void r493EnsureEase();
     void r493EaseTick();
+    // TRACK_APP_ROOMFIGURES_R712: the wash heads the room knows are aimed in the room (trackheads.h)
+    TrackHeads *m_r712Heads = nullptr;
+    QString m_r712Group;                  // their group, empty: this show has none whose every head the room knows
+    quint32 m_r712Prog = 0xFFFFFFFFu;     // the aim programme that runs, its step now (x) and the one before (y)
+    QPoint m_r712Step;
+    qint64 m_r712Last = 0;                // when they were last ours
+    qreal m_r712Fader = 0.5;              // the slider they were aimed for last (HOLD and ENERGY 0 keep it)
+    int m_r712Round = 0;                  // the beats of the figure's round now
+    QString m_r712Told;                   // the picture the trail (crumbs) was told last
+    void r712Tell(const QString &what, double width, double height, double dx, double dy, double roundMs);
+    struct R712Step { int fader = -1, beat = 0, beats = 2; qreal most = 1.0; };
+    mutable QMap<int, R712Step> m_r712Steps;      // an aim programme (and the step it was drawn with): its beats a step and how much of its size it is drawn, for this slider and tempo
+    mutable qreal m_r712Most = 1.0;       // ... of the one asked for last
+    qreal m_r712Asked[4] = { 0.0, 0.0, 0.0, 0.0 };    // the pace, tier, tempo and round m_r712Round was worked out for, and the figure
+    QByteArray m_r712AskedFor;
+    void r712Ensure();
+    QByteArray r712Aim(const QString &key, quint32 fid, int *prog) const;    // which of ours this position is
+    bool r712Drives(const QString &key) const;
+    bool r712Tick(const QString &key, quint32 pf, int step, qint64 since, qreal stepMs);
+    int r712Beats(const QString &key, const TrackSweep &sw, int width, int height, qreal raw, qreal beatMs);
+    int r712StepBeats(quint32 fid, int drawn) const;
+    int r712Whole(const QString &key, quint32 aim) const;    // TRACK_APP_WHOLEFIGURE_R712: the beats of one whole round of what they draw now
     void r493EaseRelease(quint32 fid);
     Scene *r493EaseScene(const R493EaseHead &h) const;
     void r493EaseEfxStart(const QString &group, Function *func, int width, int height, uint ms);

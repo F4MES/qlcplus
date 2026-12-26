@@ -49,9 +49,13 @@ set(SRC_FILES
     trackshow.cpp trackshow.h
     trackwave.cpp trackwave.h trackwavedata.h
     trackaim.h
+    trackfigures.h
+    trackheads.cpp trackheads.h
     trackdeck.cpp trackdeck.h
     trackroom.cpp trackroom.h
+    trackroommarks.cpp trackroommarks.h
     trackroomaim.cpp trackroomaim.h
+    trackphone.cpp trackphone.h
     mainview2d.cpp mainview2d.h
     mainview3d.cpp mainview3d.h
     mainviewdmx.cpp mainviewdmx.h
@@ -68,7 +72,7 @@ set(SRC_FILES
     tardis/simplecrypt.cpp tardis/simplecrypt.h
     tardis/tardis.cpp tardis/tardis.h
     trackmanager.cpp trackmanager.h
-    trackcontrol.cpp trackcontrol.h
+    trackcontrol.cpp trackcontrol.h trackbeam.h trackcontrol2.cpp trackline.h
     trackengine.cpp trackengine.h trackstagepolicy.h barcoverage.h showphrases.h programlottery.h
     treemodel.cpp treemodel.h
     treemodelitem.cpp treemodelitem.h

@@ -41,6 +41,7 @@
 class QTcpServer;
 class QTcpSocket;
 class QQuickView;
+class TrackPhone;
 class TrackEngine;
 class QProcess;                          // R465_BLT_LIVE_FWD
 class Function;
@@ -710,6 +711,7 @@ private:
     void setBltStart(int state);
     static QString bltShortcut();
     qint64 m_remoteSeenMs = 0;           // the last line from a phone
+    TrackPhone *m_phone = nullptr;       // TRACK_APP_CONTROL_PHONE_R713: CONTROL's lines, from the first one on
     QTimer m_remoteTimer;
     bool m_remoteTimerOn = false;
     QJsonArray m_remoteGroups;           // the groups for the phone, every 2 s

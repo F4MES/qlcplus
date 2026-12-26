@@ -14,8 +14,19 @@
   Every frame (10 ms, only while something of CONTROL runs) compose() works out M, the level and the colour of every lamp
   - it is the mockup's own light(), line for line - and show() puts on the DMX what has changed.
 
-  His hand's order: BLACKOUT > DARK TO THE 1 > pads, TOUCH, THROW > HOLD, SOLO, a saved look, the engine. MASTER, the
-  group faders and a group that is OFF hold over all of it; FLASH and the FLASH pads are full, as always.
+  His hand's order: DARK TO THE 1 > pads, TOUCH, THROW ... > BLACKOUT > HOLD, SOLO, a saved look, the engine. MASTER, the
+  group faders, a group that is OFF and the closing hold over all of it; FLASH and the FLASH pads are full, as always.
+
+  TRACK_APP_CONTROL_R712 (Tobias 12-25: "så man kan køre en eller flere effekt(er) alene i et tomt rum"): BLACKOUT takes the
+  ENGINE's light, all of it, and what he plays here is lit over it - alone in an empty room. Nothing glows there and nothing
+  of the room comes on a landing; what he lets go of is black again on the beat the room would have been back on. A new
+  section does not end what goes on by itself there (there is no look to go back to; from the first one after BLACKOUT it
+  does), and a drop's first beat is his too. DARK TO THE 1 and WIND UP are the way out on the beat: a BLACKOUT that stands lets go when they land, one that a finger or a pad
+  holds down does not. DROP HIT's own dark lies over CONTROL as before.
+
+  ... and the moving heads' zoom (r23/ZOOM.md, trackbeam.h). No key for it: under his finger one round pool, the same size
+  wherever it is; wide open for a throw, in the dark before the 1 and on a landing; WIND UP closes it. It is the engine's
+  own again with the aim.
 
   Licensed under the Apache License, Version 2.0 (the "License");
   you may not use this file except in compliance with the License.
@@ -31,12 +42,17 @@
 #include <QVariantMap>
 #include <QStringList>
 #include <QVector>
+#include <QPointF>
+#include <QSharedPointer>
 #include <QString>
 #include <QTimer>
 #include <QHash>
 #include <QList>
 #include <QSet>
 
+#include "scenevalue.h"
+
+struct TrackLine;                        // trackline.h
 class TrackEngine;
 class Scene;
 
@@ -49,7 +65,8 @@ public:
     enum Kind { Bars = 0, Strobes, Heads, Laser, Minis, Kinds };
 
     /* ---- his hand (TrackEngine's control...() call these) ---- */
-    void pad(const QString &type, bool down, bool button = false);      // button: a controller's, not a finger on the page
+    void pad(const QString &type, bool down, bool button = false, bool still = false);      // button: a controller's, not a finger on the page
+                                                         // still: held from now, but no hit at once (R713: a phone's press that came too late)
     void dark(bool down, bool button = false);
     void again();
     void touch(int phase, qreal x, qreal y);
@@ -110,11 +127,56 @@ public:
     bool shown() const { return m_shown; }
     bool runs() const;
 
+    /* ---- page 2 (TRACK_APP_CONTROL2_R713, all of it in trackcontrol2.cpp) ---- */
+    enum PadPlace { PlaceBack = 16, PlaceDj, PlaceLeft, PlaceRight, PlaceEnd };             // a pad that is a place: beside the Kinds
+    enum Finger2 { FingerCrowd = 32, FingerRoof, FingerFlip, FingerLift };
+    enum Hand { HandPage = 0, HandButton, HandPhone };
+    void by(int hand, int late) { m_hand = hand; m_late = qBound(0, late, 1000); }       // whose the next calls are, played so many ms ago
+    void letGoHand();                                    // every finger of that hand is off
+    void point(int phase, qreal x, qreal y);             // page 2's surface: only heads, and AGAIN does not hear it
+    void stand(int what, bool on, bool held);            // FingerCrowd, FingerRoof, FingerFlip: the state he wants
+    int standState(int what) const;                      // 0 off, 1 on, 2 on its way out
+    bool flippedNow() const { return m_flip.on && m_flip.now; }
+    int spotKeep(qreal x, qreal y);
+    void spotMove(int n, qreal x, qreal y);
+    void spotDrop(int n);
+    void spotGo(int n, bool on);
+    QVariantList spots() const;
+    bool draw(const QVariantList &points, int ms);
+    void drawStop();
+    QVariantMap figure() const;
+    qreal figurePos() const;
+    void lift(qreal height, bool down);
+    void liftKnob(qreal v);
+    qreal liftAt() const { return m_lift.on ? m_lift.q : 0.0; }
+    int liftState() const { return m_lift.on == false ? 0 : m_lift.down ? 1 : 2; }
+    void pour(const QString &colour, qreal x, qreal y);
+    void pourBack();                                     // a tap on the gold colour: the room's own again
+    QVariantList pours() const;
+    QVariantList going() const;                          // r23/GIVEBACK.md: what goes on by itself ...
+    void end(const QString &what);                       // ... and a tap on it: back on the 1, once more: at once
+    QStringList placesThere(bool tonight) const;
+    bool roofHas() const;
+    QString running() const;
+    qreal barNow() const { return m_inBar + within(e_now()); }
+    int nextBeats() const { return m_toNext; }
+    QString roomHue(bool second) const;
+    QList<QStringList> midiTargets2() const;
+    bool flipNow(bool section);                          // r707Top(), once a beat: are the lamps changed over on this one?
+    QSet<QString> flipped(const QSet<QString> &own) const;
+    bool inked() const { return m_inkTwo; }              // two poured colours stand: which lamp has which is CONTROL's
+    bool tiling() const { return m_tiling; }             // ... and it taps their tiles itself: nothing to learn from
+
     /* ---- the engine's side: few and small places ---- */
     void top(const QString &state, int beat, int secStart, const QString &nextState, int beatsToNext);   // tick(), before it draws
     void drawn(int beatInBar);                           // tick(), the beat drawn: what lands on a beat lands here
     void stop(const QString &why);                       // the show, the track, LAST TRACK, ENERGY 0: all of it, at once
     void refresh();                                      // reapplyLevels(): BLACKOUT, MASTER, a fader, a group OFF - now, not next frame
+    /* TRACK_APP_CONTROL_R712 */
+    void blackout(bool on);                              // setBlackout(), just before the room goes, or is back
+    void lands(int beatInBar);                           // tick(), before the beat is drawn: DARK or WIND UP lands on it, and BLACKOUT lets go
+    int hand() const { return m_hand; }                  // whose the calls are: 0 the page, 1 a button, 2 a phone
+    qreal poolNow() const;                               // the light at his finger on the floor, across, in room widths: the ring round it
     void mirrors(const QString &group, quint32 aim);     // the bars' mirrors are about to move (to this aim, where there is one)
     bool over() const { return m_over; }                 // CONTROL has the room: the engine's own flashed masks step aside
     bool holds(const QString &group) const { return m_holds.contains(group); }     // ... this group's lamps: no dark mask on top
@@ -143,6 +205,8 @@ private:
         qreal m = 1.0, l = 0.0;
         QString colour;
         int eyes = 0xFF;                 // a bar's eyes, bit 0 nearest the back wall
+        QString tint;                    // R713: poured on: the engine's picture on it wears this colour
+        bool mild = false;               // ... his line, a poured crest: the room plays on round it
     };
     enum Finger { FingerDark = Kinds, FingerWind };
     struct Hit { int kind; int place; qreal at; bool longOne; QString colour; };
@@ -166,6 +230,7 @@ private:
     qreal grid(qint64 now) const { return 4.0 * m_bar + m_inBar + within(now); }
     bool quiet() const;                  // no kick is expected: a break, an intro, an outro
     bool stalled(qint64 now) const;
+    qint64 e_now() const;
     bool pressed(int key, bool button);  // a press, not "still held"
     bool lifted(int key, bool button);   // ... let go: nobody holds it any more
     bool holding(int key) const;
@@ -221,12 +286,113 @@ private:
         qint64 homeMs = -1;              // let go: on its way back to the engine's aim ...
         qint64 homeFrom = 0, homeTill = 0;               // ... from then until then
         qreal homeOff = 0.0;             // ... so many degrees
+        qreal open = 0.0;                // ... with at least this much light (R713)
     };
+    /* TRACK_APP_CONTROL_R712: the heads' zoom, 0 sharp .. 255 wide */
+    struct Zoom
+    {
+        quint32 fixture = 0, channel = 0, scene = 0xFFFFFFFFu;
+        int dmx = 0;
+        QString group;
+        bool turned = false;             // (a channel that runs the other way: 255 is sharp)
+        bool on = false, moves = false;
+        qreal now = 0.0;
+        qreal was = -1.0;                // what the engine had it at when BLACKOUT came (it has none under it), -1: nobody looked
+        qreal from = 255.0, windAt = -1.0;               // WIND UP closes from here, and which one it was
+        qint64 freeMs = -1;              // his hand has let go of it: since
+    };
+    enum BeamWay { BeamSlack = 0, BeamEven, BeamNow };   // with slack, so that it never flutters; evenly; at once (in the dark, on a landing)
+    struct Beam { qreal zoom = -1.0; BeamWay way = BeamSlack; };                 // -1: as the engine has it
+    Beam zoomWanted(const Zoom &z, qreal at) const;
+    qreal zoomTheirs(const Zoom &z) const;
+    void zoomsMade();
+    void zooms(qint64 now);
+    void zoomsOff();
+    bool zoomsOn(qint64 now) const;      // CONTROL still has one of them
+    void pool(qint64 now, qreal dt);
+    int dmxNow(quint32 fixture, quint32 channel) const;
+    bool full(const QString &group) const;               // FLASH, or his pad: full, nothing of ours on it
+    bool empty() const;                                  // his own BLACKOUT is on: the room is empty but for what he plays
+    bool darkLands(bool one, bool first, qreal at) const;
+    int windLands(bool one, qreal at) const;             // 0 not on this beat, 1 on the 1, 2 on the drop
+
     void turns(qint64 now);
     void turnsOff(bool soft);
     void turnTell();
     bool standsAt(const Turn &t, double *pan, double *tilt) const;
     Turn *turnOf(quint32 fixture);
+
+    /* page 2 (trackcontrol2.cpp) */
+    struct Stand { bool on = false, held = false, now = false, fell = false; qreal at = 0.0, off = -1.0; qint64 ms = 0; };
+    struct Spot { int n = 0; qreal x = 0.5, y = 0.5; };
+    struct Pour { int id = 0; QString colour; qreal x = 0.5, y = 0.5, at = 0.0, end = 4.0, reach = 0.0, done = -1.0; };
+    struct Ink { QString colour; int id = 0; qreal at = 0.0, start = 0.0, away = 0.0; };
+    struct Aim { int pan = -1, tilt = 0; bool spot = false; double quick = 7.0, zoom = 255.0; };         // pan -1: it stays
+    struct Mirror { quint32 fixture = 0, tilt = 0, fine = 0xFFFFFFFFu, scene = 0xFFFFFFFFu; int dmx = 0, home = 0; QString group; bool on = false; qreal now = 0.0; };
+    static int placeOf(const QString &name);
+    static QString nameOf(int kind);     // a lamp type or a place
+    bool hangsAt(const Lamp &lamp, int place) const;
+    int strobeTurn(int place, int step) const;
+    void strike(int kind, qreal at, bool loop, int strobe);
+    bool struck(const Hit &h, const Lamp &p) const;
+    bool looped(const QSet<int> &his, const Lamp &p) const;
+    bool placePlayed(int place, qreal at) const;
+    QHash<int, qint64> &fingers();
+    qint64 fingerMost() const;
+    bool phoneHolds(int key) const;
+    QSet<int> &buttons(int key);
+    qreal lateBeats() const;
+    qint64 touchMost() const;
+    void touchGone(int phase);
+    Stand &standOf(int what);
+    const Stand &standOf(int what) const;
+    void standButton(int what, bool down);
+    void standEnd(int what, bool landing);
+    void landBack();
+    QVector<Spot> &spotList() const;
+    void spotsKeep() const;
+    void lineEnd();
+    void liftFall();
+    void pourRun(const QString &colour, qreal x, qreal y);
+    qreal lineRound() const;
+    qreal lineLight(qreal in) const;
+    void tiles(const QStringList &colours);
+    QStringList inkColours() const;
+    void inkClear();
+    void inkRun(qreal at);
+    void top2(bool turned);              // before the beat
+    void beat2(int beatInBar);           // ... and when it is drawn
+    void frame2(qint64 now);
+    void giveBack2();
+    void stop2(const QString &why);
+    void off2();
+    void rig2();
+    void prepare2();
+    quint32 holder(quint32 id, const QString &name, quint32 fixture, quint32 channel) const;
+    bool stood() const;                  // the room is out round what stands
+    bool plays2() const;
+    bool runs2() const;
+    QString told2() const;
+    void under(qreal at, qreal in);      // compose(): over the engine's picture ...
+    void stands(qreal at, qreal in, bool thrown);        // ... under his fingers ...
+    void standsAgain();
+    void inks();                         // ... and last
+    qreal colourOut(const Lamp &p) const;
+    quint32 warmScene(const Lamp &lamp, const QString &colour);
+    quint32 tintScene(const Lamp &lamp, const QString &colour);
+    quint32 sceneOf(quint32 had, const QString &key, const QString &name, const QList<SceneValue> &values);
+    quint32 tinted(const Lamp &p);
+    bool tintOn(Lamp &p);
+    quint32 downScene() const;
+    void down2(const Turn &t, const Scene *center, Aim *a) const;
+    void aims2(qint64 now, QSet<int> *chosen);
+    bool aimNow(int i, const Turn &t, double x, double y, int *pan16, int *tilt16) const;
+    double aimQuick(int i) const;
+    bool zoom2(const Zoom &z, int turn, Beam *b) const;  // zoomWanted(): what stands on page 2 has a say (turn -1: a head without an aim of ours)
+    void mirrors2(qint64 now, qreal dt);
+    bool barsBack() const;
+    bool barsSafe(const QString &group, qint64 now, bool *safe) const;
+    bool midi2(const QString &what, bool down);
 
     /* the frame */
     void frame();
@@ -278,15 +444,22 @@ private:
     QHash<QString, Mirrors> m_mirrors;
 
     struct { bool on = false; bool held = false; bool drop = false; qreal at = 0.0; } m_dark;       // drop: tapped in the last half beat before one (the count)
-    struct { bool on = false; bool out = false; qreal at = 0.0; } m_land;
+    struct { bool on = false; bool out = false; qreal at = 0.0; bool soft = false; } m_land;       // soft: only the heads (R713)
     struct { bool on = false; bool held = false; bool drop = false; bool build = false; qreal at = 0.0, beats = 16.0, let = -1.0; } m_wind;
-    struct { bool on = false; bool down = false; bool lit = true; qreal x = 0.5, y = 0.5, up = 0.0, wrote = -1.0; qint64 heardMs = 0; bool knob = false; } m_touch;
+    struct { bool on = false; bool down = false; bool lit = true; qreal x = 0.5, y = 0.5, up = 0.0, wrote = -1.0; qint64 heardMs = 0; bool knob = false; bool two = false; int hand = 0; qreal late = 0.0; } m_touch;       // two: page 2's (point())
     struct { bool on = false; qreal x = 0.5, y = 0.5, till = 0.0; } m_ghost;
     struct { bool on = false; bool lit = false; bool leaving = false; qreal at = 0.0, home = -1.0; quint32 look = 0xFFFFFFFFu, darkId = 0xFFFFFFFFu; bool homing = false; QList<quint32> heads; QString group; qreal since = 0.0; } m_ball;
     QVector<Wave> m_waves;
 
     QVector<Turn> m_turns;
     qint64 m_turnMs = -1;
+    /* TRACK_APP_CONTROL_R712 */
+    QVector<Zoom> m_zooms;
+    bool m_zoomsRead = false;
+    qint64 m_zoomMs = -1, m_litMs = -1000000;            // the last frame of theirs; when CONTROL last lit anything
+    int m_wasSection = -1;               // the section Zoom::was belongs to
+    qreal m_poolX = -1.0, m_poolY = 0.0, m_poolSpeed = 0.0, m_poolRun = 0.0, m_poolOpen = 0.0;      // the pool under his finger: how fast it runs, how far it has opened
+    qint64 m_poolMs = -1;
 
     QVector<Played> m_heard, m_cand, m_loop;
     int m_candL = 0, m_loopL = 0;        // beats
@@ -317,7 +490,43 @@ private:
     bool m_shown = false;
     qint64 m_movedMs = 0;
     QString m_told;
-    qreal m_padLogged[Kinds] = { -100.0, -100.0, -100.0, -100.0, -100.0 };
+    qreal m_padLogged[Kinds + 4] = { -100.0, -100.0, -100.0, -100.0, -100.0, -100.0, -100.0, -100.0, -100.0 };
+
+    /* TRACK_APP_CONTROL2_R713 */
+    int m_hand = HandPage, m_late = 0;
+    bool m_pointing = false;
+    QHash<int, qint64> m_phones;         // what is held down on a phone, and when it last said so
+    int m_placeStep[4] = { 0, 0, 0, 0 };
+    qreal m_placeAt[4] = { -100.0, -100.0, -100.0, -100.0 };
+    Stand m_crowd, m_roof, m_flip;
+    QSet<int> m_buttons2;                // what a controller's button holds of page 2 (m_buttons: page 1's)
+    bool m_knobUp = false;               // LIFT's knob is off the bottom
+    QHash<int, bool> m_ends;             // a controller's press that ended what stood
+    QHash<int, qint64> m_downMs;
+    mutable QVector<Spot> m_spots;
+    mutable bool m_spotsRead = false;
+    struct { bool on = false; int n = 0; qreal x = 0.5, y = 0.5, at = 0.0, off = -1.0; qint64 ms = 0; QList<quint32> heads; } m_spot;
+    struct { bool on = false, closed = false; int beats = 8, version = 0; qreal at = 0.0, off = -1.0, from = 0.0; QVariantList points; } m_line;
+    struct { bool on = false, down = false, drop = false; qreal p = 0.0, q = 0.0, from = 0.0, end = 0.0; qint64 ms = 0; QHash<quint32, QPointF> sides; } m_lift;       // sides: a head's pan (degrees) and which side its tilt leans to
+    QSharedPointer<TrackLine> m_way;     // ... and the line itself (trackline.h)
+    QVector<Pour> m_pours;
+    int m_pourId = 0;
+    QString m_ownHue;                    // the room's own colour before he poured, and the section it was that in
+    int m_ownFrom = -1;
+    QHash<quint32, Ink> m_ink;           // a lamp -> the colour that has reached it
+    QStringList m_inkSet, m_owed;        // the tiles as it left them; a colour the next track begins with
+    bool m_inkTwo = false, m_tiling = false, m_section2 = false, m_onlyInk = false;
+    qreal m_inkDrop = -1.0;
+    qint64 m_frame2Ms = -1;
+    QVector<qreal> m_stood;
+    QVector<QString> m_stoodColour;
+    QHash<int, Aim> m_aims;              // m_turns' index -> where, when it is not at his finger
+    QSet<quint32> m_atFinger;            // the heads that are
+    QVector<Mirror> m_mirrors2;
+    QSet<QString> m_barsMine;            // bars whose mirrors CONTROL holds
+    QHash<QString, qint64> m_barsBack;   // ... and those that go down to his own aim in the dark, until then
+    mutable quint32 m_down = 0xFFFFFFFFu;
+    mutable bool m_downRead = false;
 };
 
 #endif

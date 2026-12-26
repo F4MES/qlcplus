@@ -1,0 +1,130 @@
+/*
+  Q Light Controller Plus - TRACK
+  trackheads.h
+
+  Sends the rig's moving heads where trackfigures.h says (TRACK_APP_ROOMFIGURES_R712).
+
+  The engine goes on as it was: it draws a position, a figure (its hidden EFX) or an aim programme, with its size, its
+  beats, its dice and all its rules. This is only the last step, from "which figure" to pan and tilt: a DMX source on the
+  MasterTimer's own thread, fifty times a second, right after the EFX has moved on, so the light is as smooth as QLC+'s own
+  figures and no hitch of the page shows in it. The EFX is the clock: its round is read, its own pan and tilt (which know
+  nothing of the room) lie under this layer.
+
+  Nothing jumps with the lamps lit: when the target leaps (another position, another figure, a round that starts over) the
+  light glides there from where it is, and no motor is asked for more than it can do or walked to its end stop.
+
+  It lies where the engine's easing layer lies (Replace, over the playbacks): his flashes, the ball, CONTROL's finger, a
+  VC slider and Simple Desk are above it. Only for a group whose every head the room knows; any other rig is as before.
+*/
+
+#ifndef TRACKHEADS_H
+#define TRACKHEADS_H
+
+#include <QList>
+#include <QMutex>
+#include <QSharedPointer>
+
+#include "dmxsource.h"
+#include "trackfigures.h"
+#include "trackline.h"                   // TRACK_APP_CONTROL2_R713: the line his finger drew
+
+class Doc;
+class EFX;
+class GenericFader;
+class Universe;
+
+class TrackHeads final : public DMXSource
+{
+public:
+    explicit TrackHeads(Doc *doc);
+    ~TrackHeads() override;
+
+    /** The group's heads. False: the room does not know them all, so this group stays with QLC+'s own figures. The same heads
+     *  again (the table made anew in the middle of a show): nothing happens to them */
+    bool build(const QList<quint32> &fixtures);
+    bool knows() const { return m_known; }
+
+    /** What the engine draws now. All from the GUI thread */
+    struct Want
+    {
+        QByteArray position;             // "Fan", "Wide Wave" ... (empty: an aim programme)
+        int prog = ProgNone;
+        EFX *efx = nullptr;              // the running figure, or none: the heads stand on the position
+        bool figure = false;             // (for fits(): a figure that is not started yet)
+        int shape = 0, rotation = 0, fx = 2, fy = 3;
+        double width = 0.0, height = 0.0;    // the size it is on its way to
+        double dx = 0.0, dy = 0.0, out = 0.0;
+        int spread = 0, fan = 0;
+        bool mirror = false;
+        double fader = 0.5;
+        double roundMs = 0.0;            // one round of the figure, or of the programme
+        double most = 1.0;               // a programme: how much of its size it is drawn (trackFigStep: the pace)
+        bool same(const Want &o) const;
+    };
+    void want(const Want &w);
+    /** An aim programme's place in its round now, and how fast it goes on (rounds a millisecond) */
+    void phase(double at, double rate);
+    /** Nobody of ours aims the heads (SHOW OFF, a position he holds, the start scene): let go at once */
+    void off(bool waits = false);
+    bool on() const { return m_on; }
+    /** TRACK_APP_CONTROL2_R713, CONTROL's DRAW: the seven run his line, over whatever the engine draws, until lineOff(); then they
+     *  glide back to it. `at` = the rounds so far, `rate` = rounds a millisecond (a deck that stands still: 0) */
+    void line(const TrackLine &l, double at, double rate);
+    void linePhase(double at, double rate);
+    void lineOff();
+    /** A function is about to be deleted: never look at it again */
+    void forget();
+
+    /** How much of its size the motors can follow (1 = all of it) */
+    double fits(const Want &w) const;
+    /** The beats of a round for the engine's figure on its position (trackFigRound) */
+    int round(const Want &w, double raw, int tier, double beatMs, int was) const;
+    /** One of the engine's positions as one head's pan and tilt, with no figure on it, at 60 % ENERGY */
+    bool aimOf(const char *position, quint32 fixture, int *pan16, int *tilt16) const;
+
+    void writeDMX(MasterTimer *timer, QList<Universe *> universes) override;
+
+private:
+    struct Head
+    {
+        quint32 fixture = 0;
+        quint32 pan = 0, panFine = 0, tilt = 0, tiltFine = 0;    // channels; fine: invalid when there is none
+        int address = 0;
+        int dmx = 0;
+        // the timer's own
+        double round = 0.0;              // the last round read off the figure
+        bool started = false;
+        bool leap = true;                // another picture: choose the way to turn, and glide over to it
+        bool fresh = true;               // the target's way is not known yet
+        TrackFigPlace raw = { 0.0, 0.0 }, rawWay = { 0.0, 0.0 };     // the target a tick ago, and its way in that tick
+        double rawPan = 0.0, rawTilt = 0.0;                          // ... as pan and tilt (16 bit), always the same way round
+        double pan16 = 0.0, tilt16 = 0.0, panWay = 0.0, tiltWay = 0.0;   // the head a tick ago, and its way
+        double gapPan = 0.0, gapTilt = 0.0, gapPanWay = 0.0, gapTiltWay = 0.0;   // from the target to the head when it leapt
+        double gapMs = 0.0, gapFor = 0.0;
+    };
+
+    bool planOf(const Want &w, TrackFigPlan *plan) const;
+    void letGo();
+    TrackFigPlace target(int i, bool live);
+
+    Doc *m_doc;
+    bool m_known = false;
+    bool m_on = false;
+    int m_closing = 0;                   // ticks left to stand still in, until the figure under this layer has stopped
+    mutable QMutex m_lock;               // between the GUI's calls and writeDMX()
+    Head m_heads[TRACK_FIG_HEADS];
+    Want m_want;
+    TrackFigPlan m_plan, m_goal;         // as it is on this tick, and what it is on its way to (the slider, the melody)
+    double m_size = 1.0, m_goalSize = 1.0;
+    double m_progAt = 0.0, m_progRate = 0.0, m_progNow = 0.0;
+    bool m_progNew = true;
+    bool m_first = true;
+    uint m_efxElapsed = 0;
+    TrackLine m_line;                    // R713
+    bool m_lineOn = false, m_lineNew = false;
+    double m_lineAt = 0.0, m_lineNow = 0.0, m_lineRate = 0.0;
+    QSharedPointer<GenericFader> m_fader;
+    bool m_empty = true;                 // nothing of ours in it
+};
+
+#endif // TRACKHEADS_H

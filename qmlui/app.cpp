@@ -61,6 +61,7 @@
 #include "trackmanager.h"
 #include "trackwave.h"
 #include "trackroom.h"
+#include "trackroommarks.h"
 
 #include "tardis.h"
 #include "networkmanager.h"
@@ -186,6 +187,7 @@ void App::startup()
     qmlRegisterType<FolderBrowser>("org.qlcplus.classes", 1, 0, "FolderBrowser");
     qmlRegisterType<TrackWave>("org.qlcplus.classes", 1, 0, "TrackWave");   // TRACK_APP_LIVEDECK_R702
     qmlRegisterType<TrackRoomView>("org.qlcplus.classes", 1, 0, "TrackRoomView");   // TRACK_APP_ROOMLIGHT_R710
+    qmlRegisterType<TrackRoomMarks>("org.qlcplus.classes", 1, 0, "TrackRoomMarks");   // TRACK_APP_CONTROL2_R713
 
     setTitle(APPNAME);
     setIcon(QIcon(":/qlcplus.svg"));

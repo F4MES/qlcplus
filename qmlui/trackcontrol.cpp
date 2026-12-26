@@ -20,6 +20,7 @@
 #include "inputoutputmap.h"
 #if __has_include("trackaim.h")
 #include "trackaim.h"                    // TRACK_APP_AIM_R710: where a head's light lands
+#include "trackbeam.h"                   // TRACK_APP_BEAM_R712: how wide it is there, and the zoom for it
 #define CONTROL_AIMS 1
 #else
 #define CONTROL_AIMS 0                   // (a tree without it: the heads stay on the engine's aim and only light)
@@ -57,6 +58,11 @@
 #define CONTROL_PAN_SPEED   180.0        // degrees a second: no faster than the motors, so that CONTROL knows where they are
 #define CONTROL_TILT_SPEED  110.0
 
+#define CONTROL_WIND_LEAST  128.0        // WIND UP closes the heads from here at least: from a sharp beam there is nothing to see
+#define CONTROL_BLACK_WIDE  196.0        // the heads' zoom under BLACKOUT, where the engine has none, when nobody knows what it was: in a break ...
+#define CONTROL_BLACK_MID   112.0        // ... and in a beat (the engine's own steps, ensureZoomScenes)
+#define CONTROL_RING        0.9          // beats a break's swell has at least, before the black takes it on the beat
+
 #define CONTROL_INTENSITY   0            // Function::Intensity (as ENGINE_INTENSITY_ATTR)
 
 namespace
@@ -74,6 +80,11 @@ const qreal barLong = 0.085;             // a laser bar is this long, of the dep
 
 int kindOf(const QString &type)
 {
+    // TRACK_APP_CONTROL2_R713: a place in the room is a pad as a lamp type is
+    static const char *const places2[] = { "back", "dj", "left", "right" };
+    for (int k = 0; k < TrackControl::PlaceEnd - TrackControl::PlaceBack; k++)
+        if (type == QLatin1String(places2[k]))
+            return TrackControl::PlaceBack + k;
     for (int k = 0; k < TrackControl::Minis; k++)
         if (type == QLatin1String(kindNames[k]))
             return k;
@@ -125,6 +136,8 @@ TrackControl::~TrackControl()
  *  The clock
  * ===================================================================== */
 
+qint64 TrackControl::e_now() const { return e->m_clock.elapsed(); }
+
 qreal TrackControl::within(qint64 now) const
 {
     if (e->m_beatMs <= 0.0)
@@ -150,7 +163,13 @@ bool TrackControl::ready() const
         && e->m_testTimer.isActive() == false && e->m_docTimer.isActive() == false;
 }
 
-QStringList TrackControl::types(bool tonight) const { return e->r707Types(tonight); }
+QStringList TrackControl::types(bool tonight) const
+{
+    QStringList out = e->r707Types(tonight);
+    if (tonight && e->aniControlOn() == false)
+        out.removeAll(QStringLiteral("laser"));              // TRACK_APP_LASERSWITCH_R712: CONTROL is off for it (RIG)
+    return out;
+}
 
 /* =====================================================================
  *  The lamps and their scenes
@@ -170,6 +189,8 @@ bool TrackControl::lamps()
         return m_lamps.isEmpty() == false;
     letGo();
     m_turns.clear();
+    m_zooms.clear();
+    m_zoomsRead = false;
     m_lampKey = key;
     m_lamps.clear();
     m_litIds.clear();
@@ -218,6 +239,7 @@ bool TrackControl::lamps()
             m_lamps[order.at(i)].place = i;
     }
     homes();
+    rig2();                                  // TRACK_APP_CONTROL2_R713
     return m_lamps.isEmpty() == false;
 }
 
@@ -290,12 +312,16 @@ void TrackControl::prepare()
         }
         lamp.level = level != nullptr ? level->id() : Function::invalidId();
     }
+    zoomsMade();
+    prepare2();                              // TRACK_APP_CONTROL2_R713
 }
 
 quint32 TrackControl::litScene(const Lamp &lamp, const QString &colour, int eyes)
 {
     // the lamp in this colour: the group's own colour scene's values for it - never its aim, zoom or speed, not its
     // dimmer - every other colour nought, the shutter open, no strobe, no programme of the lamp's own (r498RushMasks)
+    if (colour.startsWith(QLatin1Char('#')))
+        return warmScene(lamp, colour);      // TRACK_APP_CONTROL2_R713: light on people
     const quint32 from = lamp.kind == Laser ? laserPicture(lamp.group) : e->colourFunction(lamp.group, colour);
     Scene *source = qobject_cast<Scene *>(e->m_doc->function(from));
     if (source == nullptr)
@@ -405,6 +431,14 @@ quint32 TrackControl::laserPicture(const QString &group) const
     // room's colour (still pictures, the same one all through the section); else its plain colour
     if (m_pictureMs >= 0 && e->m_doc->function(m_picture) != nullptr)
         return m_picture;
+    if (e->m_blackout && onStage(Laser))
+    {
+        // TRACK_APP_CONTROL_R712: the engine's own is on it, under BLACKOUT's mask: that one, so that the room goes and his hit stays
+        const quint32 theirs = e->m_active.value(QStringLiteral("mot:") + group, Function::invalidId());
+        const Scene *scene = qobject_cast<const Scene *>(e->m_doc->function(theirs));
+        if (scene != nullptr && scene->values().isEmpty() == false && e->m_funcs.value(theirs).colour.isEmpty() == false)
+            return theirs;               // (one that brings its own colour: under the mask nothing else gives it one)
+    }
     const QString colour = hue(group);
     QList<quint32> fits;
     const QList<TrackFuncInfo *> list = e->candidates(ENGINE_ROLE_MOTION, group);
@@ -454,6 +488,9 @@ bool TrackControl::safe(const QString &group, qint64 now)
         return true;
     if (g.patternDevice)
         return e->r507SafeClosed(group) == false;
+    bool mine = false;
+    if (barsSafe(group, now, &mine))
+        return mine;                         // TRACK_APP_CONTROL2_R713: ROOF and LIFT hold them themselves
     if (e->m_position.contains(group) == false)
         return false;                        // nobody has aimed them yet
     Mirrors &m = m_mirrors[group];
@@ -510,13 +547,14 @@ int TrackControl::underHome(const QString &group, quint32 aim) const
 
 bool TrackControl::lampOn(const Lamp &lamp) const
 {
-    return e->m_groupOff.contains(lamp.group) == false;
+    return lamp.kind == Laser ? e->aniControlOn() : e->m_groupOff.contains(lamp.group) == false;      // TRACK_APP_LASERSWITCH_R712
 }
 
 bool TrackControl::soloed(const Lamp &lamp) const
 {
     // SOLO is on and this lamp is not in it: what the whole room does (the landing, WIND UP) is not for it. A pad is
-    return e->m_r707On && e->m_r707Keys.isEmpty() == false && e->m_r707Keys.contains(lamp.group) == false;
+    // (TRACK_APP_CONTROL2_R713: under FLIP it is)
+    return flippedNow() == false && e->m_r707On && e->m_r707Keys.isEmpty() == false && e->m_r707Keys.contains(lamp.group) == false;
 }
 
 qreal TrackControl::reach(qreal x, qreal y, qreal a, qreal b) const
@@ -551,6 +589,11 @@ int TrackControl::walk(int kind)
 
 void TrackControl::hit(int kind, qreal at, bool loop, int place)
 {
+    if (kind >= PlaceBack)
+    {
+        strike(kind, at, loop, place);       // TRACK_APP_CONTROL2_R713
+        return;
+    }
     QString group;
     for (const Lamp &lamp : std::as_const(m_lamps))
         if (lamp.kind == kind && lampOn(lamp))
@@ -571,7 +614,7 @@ void TrackControl::hit(int kind, qreal at, bool loop, int place)
     if (loop == false)
     {
         Played p;
-        p.at = grid(e->m_clock.elapsed()) - (played(e->m_clock.elapsed()) - at);
+        p.at = grid(e->m_clock.elapsed()) - (played(e->m_clock.elapsed()) - at) - lateBeats();
         p.kind = kind;
         p.place = h.place;
         heard(p);
@@ -584,7 +627,7 @@ void TrackControl::hit(int kind, qreal at, bool loop, int place)
 bool TrackControl::holding(int key) const
 {
     // a finger on the page (it says so once a second) or a button of his controller
-    return m_buttons.contains(key)
+    return m_buttons.contains(key) || m_buttons2.contains(key) || phoneHolds(key)
         || (m_fingers.contains(key) && e->m_clock.elapsed() - m_fingers.value(key) <= CONTROL_HAND_MS);
 }
 
@@ -594,11 +637,11 @@ bool TrackControl::pressed(int key, bool button)
     // deck that stopped, SHOW OFF): then the finger that is still there says nothing new until it has been lifted. (A
     // controller says it once: always a press)
     const qint64 now = e->m_clock.elapsed();
-    const bool still = button == false && m_fingers.contains(key) && now - m_fingers.value(key) <= CONTROL_HAND_MS;
+    const bool still = button == false && fingers().contains(key) && now - fingers().value(key) <= fingerMost();
     if (button)
-        m_buttons.insert(key);
+        buttons(key).insert(key);
     else
-        m_fingers.insert(key, now);
+        fingers().insert(key, now);          // (the page's, or a phone's: R713)
     return still == false;
 }
 
@@ -606,13 +649,13 @@ bool TrackControl::lifted(int key, bool button)
 {
     // both hands on one thing, one on the screen and one on the controller: it is let go when the last one leaves
     if (button)
-        m_buttons.remove(key);
+        buttons(key).remove(key);
     else
-        m_fingers.remove(key);
+        fingers().remove(key);
     return holding(key) == false;
 }
 
-void TrackControl::pad(const QString &type, bool down, bool button)
+void TrackControl::pad(const QString &type, bool down, bool button, bool still)
 {
     const int kind = kindOf(type);
     if (kind < 0)
@@ -624,7 +667,7 @@ void TrackControl::pad(const QString &type, bool down, bool button)
             tell(false);
         return;
     }
-    if (pressed(kind, button) == false || ready() == false || stalled(now) || types(true).contains(type) == false)
+    if (pressed(kind, button) == false || ready() == false || stalled(now) || (kind < PlaceBack ? types(true) : placesThere(true)).contains(type) == false)
         return;                              // "still held", or nothing to play on (a deck that stands still has no beat to give
                                              // the room back on). Held already by the other hand: another hit
     wake();
@@ -637,11 +680,13 @@ void TrackControl::pad(const QString &type, bool down, bool button)
     const qreal gap = at - m_tapAt;
     m_tapAt = at;
     m_tapGap = gap > CONTROL_PLAYS_ON ? 0.0 : qMax(m_tapGap, gap);
-    hit(kind, at, false);
+    if (still == false)
+        hit(kind, at, false);
     frame();
-    if (at - m_padLogged[kind] > 8.0)        // one row for a burst of taps
+    const int row = kind < PlaceBack ? kind : int(Kinds) + kind - PlaceBack;
+    if (at - m_padLogged[row] > 8.0)         // one row for a burst of taps
         log(QStringLiteral("pad:") + type);
-    m_padLogged[kind] = at;
+    m_padLogged[row] = at;
     tell(false);
 }
 
@@ -673,6 +718,7 @@ void TrackControl::giveBack()
         again();
     if (m_ball.on && m_ball.leaving == false)
         ball();
+    giveBack2();                             // TRACK_APP_CONTROL2_R713
 }
 
 bool TrackControl::busy() const { return m_held.isEmpty() == false || (m_touch.on && m_touch.down); }
@@ -683,6 +729,7 @@ void TrackControl::land(bool outwards)
 {
     // the landing: the whole room once - from everywhere, or out from the DJ
     m_land.on = true;
+    m_land.soft = false;
     m_land.out = outwards;
     m_land.at = played(e->m_clock.elapsed());
     m_backBeat = m_backOne = m_backAt = -1.0;    // the taps before it are over
@@ -723,6 +770,61 @@ void TrackControl::dark(bool down, bool button)
     frame();
     log(QStringLiteral("dark"));
     tell(false);
+}
+
+bool TrackControl::darkLands(bool one, bool first, qreal at) const
+{
+    // on this beat? (tapped in the last half beat before a drop: the drop itself, whoever knew that it was coming)
+    if (m_dark.on == false)
+        return false;
+    const bool intoDrop = one && first && isDrop(m_state) && at - m_dark.at < 0.5;
+    return intoDrop || (m_dark.held == false && ((one && at - m_dark.at >= 0.5) || at - m_dark.at >= CONTROL_LONGEST + 4.0));
+}
+
+int TrackControl::windLands(bool one, qreal at) const
+{
+    if (m_wind.on == false)
+        return 0;
+    const qreal past = at - (m_wind.at + m_wind.beats);
+    const bool drop = m_wind.let < -1.5;
+    const bool let = m_wind.held == false && m_wind.let >= 0.0 && at - m_wind.let >= 0.3;
+    const bool late = m_wind.drop ? past >= CONTROL_LATE - 0.01 : past >= -0.01;
+    return drop ? 2 : (one && (let || late)) || at - m_wind.at > m_wind.beats + 12.0 ? 1 : 0;
+}
+
+void TrackControl::lands(int beatInBar)
+{
+    // TRACK_APP_CONTROL_R712: the beat that is about to be drawn is the one DARK or WIND UP lands on. A BLACKOUT that stands
+    // lets go with it, before the engine draws, so that the whole room is back on that very beat, with all the engine has for
+    // a landing; until drawn() the room is held dark by what lands. Not one that a finger or a pad holds down: there the
+    // landing is a hit of the whole room, and black again. Nor DROP HIT's own dark
+    if (m_awake == false || e->m_blackout == false || e->m_hitDark || e->r712BoHeld())
+        return;
+    const bool one = beatInBar == 0;
+    const int bar = beatInBar <= m_inBar ? m_bar + 1 : m_bar;
+    const qreal at = m_beats + 1;            // (as drawn() counts it)
+    if (darkLands(one, m_secBar < 0 || m_secBar == bar, at) == false && windLands(one, at) == 0)
+        return;
+    m_logs << QStringLiteral("blackout-lets-go");
+    e->r712Undark();
+}
+
+void TrackControl::blackout(bool on)
+{
+    // TRACK_APP_CONTROL_R712: setBlackout(), the flag turned and the masks not yet
+    if (on == false)
+        return;
+    m_land.on = false;                       // what a landing leaves behind is the room's light: it goes with the room
+    m_wasSection = m_section;
+    for (Zoom &z : m_zooms)
+    {
+        // the engine has no zoom under BLACKOUT, and its mask sends the motor to nought: what it had stays for his hits
+        const int now = z.on ? -1 : dmxNow(z.fixture, z.channel);
+        const qreal theirs = z.on ? zoomTheirs(z) : -1.0;
+        z.was = now >= 0 ? (z.turned ? 255 - now : now) : theirs;
+    }
+    if (m_awake)
+        zooms(e->m_clock.elapsed());         // now, not in the next frame: the masks are a moment away
 }
 
 int TrackControl::darkBeats() const
@@ -901,7 +1003,7 @@ QVariantList TrackControl::againMarks() const
         }
         m.insert(QStringLiteral("t"), p.in / length);
         m.insert(QStringLiteral("k"), p.what == 1 ? QStringLiteral("touch") : p.what == 2 ? QStringLiteral("throw")
-                                                  : QString(QLatin1String(kindNames[p.kind])));
+                                                  : nameOf(p.kind));
         out.append(m);
     }
     return out;
@@ -930,18 +1032,21 @@ void TrackControl::touch(int phase, qreal x, qreal y)
         wake();
         m_touch.on = m_touch.down = true;
         m_touch.knob = false;
+        m_touch.two = m_pointing;            // TRACK_APP_CONTROL2_R713: page 2's surface, and whose finger it is
+        m_touch.hand = m_hand;
+        m_touch.late = lateBeats();
         m_touch.x = x;
         m_touch.y = y;
         m_touch.wrote = -1.0;
         m_touch.heardMs = now;
         frame();
-        log(QStringLiteral("touch"));
+        log(m_touch.two ? QStringLiteral("point") : QStringLiteral("touch"));
         tell(true);
         tell(false);
         return;
     }
-    if (m_touch.on == false || m_touch.down == false)
-        return;
+    if (m_touch.on == false || m_touch.down == false || m_touch.hand != m_hand || m_touch.two != m_pointing)
+        return;                              // (the finger that came last has the light)
     m_touch.heardMs = now;
     if (phase == 1)
     {
@@ -977,6 +1082,8 @@ void TrackControl::midi(const QString &what, bool down)
 {
     // a controller's button: held as long as it is down, and nobody has to say "still held" (it lets go when it is let go,
     // unlearned or unplugged)
+    if (midi2(what, down))
+        return;                              // TRACK_APP_CONTROL2_R713
     if (kindOf(what) >= 0)
         pad(what, down, true);
     else if (what == QLatin1String("dark"))
@@ -1051,7 +1158,7 @@ void TrackControl::wave(qreal x, qreal y, qreal dx, qreal dy, bool fast, bool lo
     if (loop == false)
     {
         Played p;
-        p.at = grid(e->m_clock.elapsed());
+        p.at = grid(e->m_clock.elapsed()) - lateBeats();
         p.what = 2;
         p.x = x;
         p.y = y;
@@ -1073,6 +1180,8 @@ QVariantMap TrackControl::spot() const
         m.insert(QStringLiteral("x"), m_touch.on ? m_touch.x : m_ghost.x);
         m.insert(QStringLiteral("y"), m_touch.on ? m_touch.y : m_ghost.y);
         m.insert(QStringLiteral("down"), m_touch.on && m_touch.down);
+        m.insert(QStringLiteral("page"), m_touch.on && m_touch.two ? 2 : 1);     // (R713)
+        m.insert(QStringLiteral("pool"), poolNow());         // TRACK_APP_CONTROL_R712: how big its light is
     }
     return m;
 }
@@ -1197,7 +1306,7 @@ void TrackControl::turns(qint64 now)
         bool usable = trackAimSees(t.dmx, x, y) && e->r493DiscoHolds(t.fixture) == false
                    && ((m_ball.on || m_ball.homing) && m_ball.heads.contains(t.fixture)) == false;
         for (const Lamp &lamp : std::as_const(m_lamps))
-            if (lamp.fixture == t.fixture && (lampOn(lamp) == false || e->heldFull(lamp.group)))
+            if (lamp.fixture == t.fixture && (lampOn(lamp) == false || full(lamp.group)))
                 usable = false;
         if (usable)
             close << qMakePair(trackAimAway(t.dmx, x, y) - (t.on ? 0.10 : 0.0), i);
@@ -1207,6 +1316,7 @@ void TrackControl::turns(qint64 now)
     for (int k = 0; k < close.count() && k < CONTROL_HEADS; k++)
         if (k < 2 || close.at(k).first <= CONTROL_REACH)
             chosen.insert(close.at(k).second);
+    aims2(now, &chosen);                     // TRACK_APP_CONTROL2_R713: LIFT, CROWD, a SPOT, a place that is played: the other heads
     bool changed = false;
     for (int i = 0; i < m_turns.count(); i++)
     {
@@ -1269,10 +1379,10 @@ void TrackControl::turns(qint64 now)
             changed = true;
         }
         int pan16 = 0, tilt16 = 0;
-        if (trackAimAt(t.dmx, x, y, &pan16, &tilt16, int(t.panNow), int(t.tiltNow)) == false)
+        if (aimNow(i, t, x, y, &pan16, &tilt16) == false)
             continue;
         const double panMost = CONTROL_PAN_SPEED / TRACK_AIM_PAN * 65536.0 * dt, tiltMost = CONTROL_TILT_SPEED / TRACK_AIM_TILT * 65536.0 * dt;
-        const double part = 1.0 - std::exp(-7.0 * dt);           // it brakes into the spot
+        const double part = 1.0 - std::exp(-aimQuick(i) * dt);   // it brakes into the spot
         t.panNow = qBound(0.0, t.panNow + qBound(-panMost, (pan16 - t.panNow) * part, panMost), 65535.0);
         t.tiltNow = qBound(0.0, t.tiltNow + qBound(-tiltMost, (tilt16 - t.tiltNow) * part, tiltMost), 65535.0);
         Scene *aim = qobject_cast<Scene *>(e->m_doc->function(t.scene));
@@ -1291,6 +1401,302 @@ void TrackControl::turns(qint64 now)
         turnTell();
 #else
     Q_UNUSED(now);
+#endif
+}
+
+/* =====================================================================
+ *  TRACK_APP_CONTROL_R712, the heads' zoom (r23/ZOOM.md; Tobias 12-25: "husk at moving heads har zoom, tænker ikke vi skal
+ *  have noget kontrol til dem som sådan"). A hidden scene a head, flashed over the engine's zoom, its pulse and its trading
+ *  heads, and given back with the aim. The engine's own pick (m_zoom), a saved look and all that is learned never see it
+ * ===================================================================== */
+
+bool TrackControl::full(const QString &group) const
+{
+    // FLASH, or his pad on RIG: full, nothing of ours on it. (Under BLACKOUT they are dark, and in nobody's way)
+    return e->m_blackout == false && e->heldFull(group);
+}
+
+bool TrackControl::empty() const { return e->m_blackout && e->m_hitDark == false; }
+
+int TrackControl::dmxNow(quint32 fixture, quint32 channel) const
+{
+    const Fixture *fxi = e->m_doc->fixture(fixture);
+    int out = -1;
+    const QList<Universe *> ua = e->m_doc->inputOutputMap()->claimUniverses();
+    if (fxi != nullptr && fxi->universe() < quint32(ua.count()) && ua.at(int(fxi->universe())) != nullptr)
+        out = int(ua.at(int(fxi->universe()))->preGMValue(int(fxi->address() + channel)));
+    e->m_doc->inputOutputMap()->releaseUniverses(false);
+    return out;
+}
+
+void TrackControl::zoomsMade()
+{
+    // prepare(): the scenes are there before his first touch - to look for one by its name among the show's functions takes a
+    // moment that a finger would feel
+#if CONTROL_AIMS
+    if (m_zoomsRead)
+        return;
+    m_zoomsRead = true;
+    for (const Lamp &p : std::as_const(m_lamps))
+    {
+        const Fixture *fxi = p.kind == Heads ? e->m_doc->fixture(p.fixture) : nullptr;
+        for (quint32 ch = 0; fxi != nullptr && ch < fxi->channels(); ch++)
+        {
+            const QLCChannel *qch = fxi->channel(ch);
+            if (qch == nullptr || (qch->preset() != QLCChannel::BeamZoomSmallBig && qch->preset() != QLCChannel::BeamZoomBigSmall))
+                continue;
+            Zoom z;
+            z.fixture = p.fixture;
+            z.channel = ch;
+            z.dmx = p.dmx;
+            z.group = p.group;
+            z.turned = qch->preset() == QLCChannel::BeamZoomBigSmall;
+            Scene *scene = made(z.scene, QStringLiteral("TRACK R712: control zoom %1").arg(z.dmx));
+            if (scene != nullptr && scene->values().isEmpty())
+                scene->setValue(SceneValue(z.fixture, z.channel, 0), true, false);       // (so that it is found again without a search)
+            z.scene = scene != nullptr ? scene->id() : Function::invalidId();
+            m_zooms.append(z);
+            break;
+        }
+    }
+#endif
+}
+
+qreal TrackControl::zoomTheirs(const Zoom &z) const
+{
+    // what the engine has this head's zoom at now, under ours. -1: it has none (a position or a programme of his own zooms)
+    const Scene *scene = qobject_cast<const Scene *>(e->m_doc->function(e->m_active.value(QStringLiteral("zoom:") + z.group, Function::invalidId())));
+    const QList<SceneValue> values = scene != nullptr ? scene->values() : QList<SceneValue>();
+    for (const SceneValue &sv : values)
+        if (sv.fxi == z.fixture && sv.channel == z.channel)
+            return z.turned ? 255 - int(sv.value) : int(sv.value);
+    return -1.0;
+}
+
+TrackControl::Beam TrackControl::zoomWanted(const Zoom &z, qreal at) const
+{
+    // the beam, by what his hand does now
+    Beam b;
+#if CONTROL_AIMS
+    if (e->r493DiscoHolds(z.fixture) || ((m_ball.on || m_ball.homing) && m_ball.heads.contains(z.fixture)))
+        return b;                                // the ball's own
+    qreal hangsX = 0.5, hangsY = 0.5;
+    for (const Lamp &p : m_lamps)
+        if (p.fixture == z.fixture)
+        {
+            if (lampOn(p) == false || full(p.group))
+                return b;                        // off, or full: nothing of ours on it
+            hangsX = p.x;
+            hangsY = p.y;
+        }
+    for (int i = 0; i < m_turns.count(); i++)
+    {
+        const Turn &t = m_turns.at(i);
+        if (t.fixture != z.fixture || t.on == false)
+            continue;
+        if (zoom2(z, i, &b))
+            return b;                            // TRACK_APP_CONTROL2_R713: an aim of its own: LIFT, CROWD, a SPOT, a place
+        // at his finger, or where AGAIN goes with it: one pool, the same size wherever it is, that opens as it runs
+        const qreal x = m_touch.on ? m_touch.x : m_ghost.x, y = m_touch.on ? m_touch.y : m_ghost.y;
+        b.zoom = trackBeamFor(trackAimAway(t.dmx, x, y), TRACK_BEAM_SPOT * (1.0 + (TRACK_BEAM_OPENS - 1.0) * m_poolOpen));
+        return b;
+    }
+    if (zoom2(z, -1, &b))
+        return b;                                // TRACK_APP_CONTROL2_R713: CROWD, ROOF, his line
+    if (m_dark.on)
+    {
+        b.zoom = 255.0;                          // it opens while nobody sees it: the 1 comes with the whole room
+        b.way = BeamNow;
+        return b;
+    }
+    if (m_wind.on)
+    {
+        b.zoom = z.from * (1.0 - qBound(0.0, (at - m_wind.at) / m_wind.beats, 1.0));      // it closes as the wall comes in
+        b.way = BeamEven;
+        return b;
+    }
+    for (const Wave &w : m_waves)
+    {
+        // a throw: open before its light gets there, and until it has gone out on this head (compose(), the waves)
+        const qreal along = (hangsX - w.x) * roomShape * w.dx + (hangsY - w.y) * w.dy;
+        if (at < w.at || along < -0.07 || at - w.at - qBound(0.0, along / w.len, 1.0) * w.beats > 0.8 * w.beats)
+            continue;
+        b.zoom = 255.0;
+        b.way = BeamNow;
+        return b;
+    }
+    if (m_land.on)
+    {
+        // the landing: everything wide on its first beat, then evenly to where the engine has it, as its light falls
+        const qreal x = at - m_land.at - (m_land.out ? hangsY * 0.95 : 0.0), theirs = e->m_blackout ? 255.0 : zoomTheirs(z);
+        if (x < 1.0 || theirs >= 0.0)
+        {
+            const qreal s = qBound(0.0, (x - 1.0) / 2.5, 1.0);
+            b.zoom = 255.0 + (qMax(0.0, theirs) - 255.0) * s;
+            b.way = x < 1.0 ? BeamNow : BeamEven;
+            return b;
+        }
+    }
+    if (e->m_blackout)
+    {
+        // his hits in the empty room: the beam the engine had when the room went, as long as the section lasts (or his loop)
+        b.zoom = z.was >= 0.0 && (m_wasSection == m_section || m_loopL > 0) ? z.was : quiet() ? CONTROL_BLACK_WIDE : CONTROL_BLACK_MID;
+        b.way = z.on ? BeamEven : BeamNow;
+    }
+#else
+    Q_UNUSED(z);
+    Q_UNUSED(at);
+#endif
+    return b;
+}
+
+void TrackControl::pool(qint64 now, qreal dt)
+{
+    // how fast his finger runs over the floor, or AGAIN's with it (room widths a second), and how far the pool has opened. A
+    // finger says where it is now and then, not every frame: the way it went over the time that took
+#if CONTROL_AIMS
+    if (m_touch.on || m_ghost.on)
+    {
+        const qreal x = m_touch.on ? m_touch.x : m_ghost.x, y = m_touch.on ? m_touch.y : m_ghost.y;
+        if (m_poolX < 0.0)
+        {
+            m_poolSpeed = 0.0;
+            m_poolMs = now;
+        }
+        else if (x != m_poolX || y != m_poolY)
+        {
+            m_poolSpeed = std::hypot(x - m_poolX, (y - m_poolY) / roomShape) * 1000.0 / qMax(qint64(10), now - m_poolMs);
+            m_poolMs = now;
+        }
+        else if (now - m_poolMs > 120)
+            m_poolSpeed = 0.0;
+        m_poolX = x;
+        m_poolY = y;
+        m_poolRun += (m_poolSpeed - m_poolRun) * qMin(1.0, 8.0 * dt);
+        m_poolOpen = trackBeamOpen(m_poolOpen, m_poolRun, dt, e->m_beatMs / 1000.0);
+        return;
+    }
+#else
+    Q_UNUSED(now);
+    Q_UNUSED(dt);
+#endif
+    m_poolX = -1.0;
+    m_poolSpeed = m_poolRun = m_poolOpen = 0.0;
+}
+
+void TrackControl::zooms(qint64 now)
+{
+#if CONTROL_AIMS
+    const qreal dt = m_zoomMs < 0 ? 0.01 : qBound(0.0, qreal(now - m_zoomMs) / 1000.0, 0.1), at = played(now);
+    m_zoomMs = now;
+    pool(now, dt);
+    for (Zoom &z : m_zooms)
+    {
+        if (m_wind.on && z.windAt != m_wind.at)
+        {
+            const int stands = z.on ? -1 : dmxNow(z.fixture, z.channel);
+            z.windAt = m_wind.at;
+            z.from = qMax(CONTROL_WIND_LEAST, z.on || stands < 0 ? z.now : qreal(z.turned ? 255 - stands : stands));
+        }
+        Beam b = zoomWanted(z, at);
+        if (b.zoom < 0.0)
+        {
+            if (z.on == false)
+                continue;
+            // given back: with an aim that goes home at once, its light is low; else it closes to the engine's own first, within a beat
+            const Turn *t = turnOf(z.fixture);
+            const qreal theirs = zoomTheirs(z);
+            if (z.freeMs < 0)
+                z.freeMs = now;
+            if (theirs < 0.0 || qAbs(theirs - z.now) <= TRACK_BEAM_SLACK || qreal(now - z.freeMs) >= e->m_beatMs
+                || (t != nullptr && (t->homeMs >= 0 || now < t->homeTill)))
+            {
+                Function *f = e->m_doc->function(z.scene);
+                if (f != nullptr)
+                    f->unFlash(e->m_doc->masterTimer());
+                z.on = z.moves = false;
+                z.freeMs = -1;
+                continue;
+            }
+            b.zoom = theirs;
+            b.way = BeamEven;
+        }
+        else
+            z.freeMs = -1;
+        Scene *scene = nullptr;
+        if (z.on == false)
+        {
+            const int stands = dmxNow(z.fixture, z.channel);
+            scene = made(z.scene, QStringLiteral("TRACK R712: control zoom %1").arg(z.dmx));
+            if (scene == nullptr || stands < 0)
+                continue;
+            z.scene = scene->id();
+            z.now = b.way == BeamNow || e->m_blackout ? b.zoom : qreal(z.turned ? 255 - stands : stands);        // (under BLACKOUT it stands at nought)
+            z.moves = false;
+            scene->setBlendMode(Universe::ReplaceBlend);         // over the engine's zoom, and over its pulse
+            scene->setValue(SceneValue(z.fixture, z.channel, uchar(qBound(0, qRound(z.turned ? 255.0 - z.now : z.now), 255))), true, false);
+            scene->flash(e->m_doc->masterTimer(), true, true);
+            z.on = true;
+            continue;
+        }
+        const int was = qRound(z.now);
+        const qreal most = TRACK_BEAM_PACE * dt;
+        z.now = b.way == BeamNow ? b.zoom : b.way == BeamEven ? z.now + qBound(-most, b.zoom - z.now, most)
+                                                             : trackBeamStep(z.now, b.zoom, dt, &z.moves);
+        if (qRound(z.now) == was)
+            continue;
+        scene = qobject_cast<Scene *>(e->m_doc->function(z.scene));
+        if (scene != nullptr)
+            scene->setValue(SceneValue(z.fixture, z.channel, uchar(qBound(0, qRound(z.turned ? 255.0 - z.now : z.now), 255))), false, false);
+    }
+#else
+    Q_UNUSED(now);
+#endif
+}
+
+void TrackControl::zoomsOff()
+{
+    // letGo(): the DMX is the engine's own again
+    for (Zoom &z : m_zooms)
+    {
+        Function *f = z.on && e->m_doc != nullptr ? e->m_doc->function(z.scene) : nullptr;
+        if (f != nullptr)
+            f->unFlash(e->m_doc->masterTimer());
+        z.on = z.moves = false;
+        z.freeMs = -1;
+        z.windAt = -1.0;
+    }
+    m_zoomMs = -1;
+    m_poolX = -1.0;
+    m_poolSpeed = m_poolRun = m_poolOpen = 0.0;
+}
+
+bool TrackControl::zoomsOn(qint64 now) const
+{
+    // on their way back to the engine's. Under BLACKOUT it has none, and its mask would send them to nought between two hits of
+    // his: there they stay for his next one, as long as the animation laser's picture does
+    if (e->m_blackout && qreal(now - m_litMs) > CONTROL_KEEP * qMax(200.0, e->m_beatMs))
+        return false;
+    return std::any_of(m_zooms.constBegin(), m_zooms.constEnd(), [](const Zoom &z) { return z.on; });
+}
+
+qreal TrackControl::poolNow() const
+{
+    // how big the light at his finger is on the floor: the ring his page draws round it
+#if CONTROL_AIMS
+    const qreal x = m_touch.on ? m_touch.x : m_ghost.x, y = m_touch.on ? m_touch.y : m_ghost.y;
+    qreal sum = 0.0;
+    int n = 0;
+    for (const Turn &t : m_turns)
+        for (const Zoom &z : m_zooms)
+            if (t.on && z.fixture == t.fixture && z.on && m_atFinger.contains(t.fixture))          // (R713: a SPOT's heads are not at it)
+            {
+                sum += trackBeamWidth(trackAimAway(t.dmx, x, y), z.now);
+                n++;
+            }
+    return (n > 0 ? sum / n : TRACK_BEAM_SPOT) / TRACK_BEAM_ROOM;
+#else
+    return 0.12;
 #endif
 }
 
@@ -1814,11 +2220,14 @@ void TrackControl::top(const QString &state, int beat, int secStart, const QStri
         waitLand();
     else
         m_landing = false;
+    top2(turned);                            // TRACK_APP_CONTROL2_R713
     if (turned == false)
         return;
     // a new section: the loop and the ball are over, WIND UP lets go on the drop it was wound up to
     m_secBar = -1;                           // (set when the beat is drawn)
-    if (m_loopL > 0)
+    // (TRACK_APP_CONTROL_R712: not under BLACKOUT: there is no look of the room's to go back to, it would end in pitch black on the
+    // drop. The loop counts from the new section's first beat then)
+    if (m_loopL > 0 && empty() == false)
     {
         m_loopL = m_candL = 0;
         m_loop.clear();
@@ -1828,7 +2237,7 @@ void TrackControl::top(const QString &state, int beat, int secStart, const QStri
         m_ghost.on = false;
         m_logs << QStringLiteral("again-end:section");
     }
-    if (m_ball.on)
+    if (m_ball.on && empty() == false)
     {
         ballOff(true);
         m_logs << QStringLiteral("ball-end:section");
@@ -1850,6 +2259,7 @@ void TrackControl::drawn(int beatInBar)
     m_inBar = beatInBar;
     if (m_secBar < 0)
         m_secBar = m_bar;
+    beat2(beatInBar);                        // TRACK_APP_CONTROL2_R713
     if (m_awake == false)
     {
         m_ran = 4.0 * m_bar + m_inBar;
@@ -1879,24 +2289,16 @@ void TrackControl::drawn(int beatInBar)
         m_candL = 0;
         m_cand.clear();
     }
-    // (tapped in the last half beat before a drop: the drop itself, whoever knew that it was coming)
-    const bool intoDrop = one && m_secBar == m_bar && m_state == QLatin1String("drop") && at - m_dark.at < 0.5;
-    if (m_dark.on && (intoDrop || (m_dark.held == false && ((one && at - m_dark.at >= 0.5) || at - m_dark.at >= CONTROL_LONGEST + 4.0))))
+    if (darkLands(one, m_secBar == m_bar, at))
     {
         m_dark.on = m_dark.held = m_dark.drop = false;
         land(false);
     }
-    if (m_wind.on)
+    const int wound = windLands(one, at);
+    if (wound > 0)
     {
-        const qreal past = at - (m_wind.at + m_wind.beats);
-        const bool drop = m_wind.let < -1.5;
-        const bool let = m_wind.held == false && m_wind.let >= 0.0 && at - m_wind.let >= 0.3;
-        const bool late = m_wind.drop ? past >= CONTROL_LATE - 0.01 : past >= -0.01;
-        if (drop || (one && (let || late)) || at - m_wind.at > m_wind.beats + 12.0)
-        {
-            m_wind.on = m_wind.held = false;
-            land(drop == false);             // a drop: the whole room on the kick. A 1: out from the DJ
-        }
+        m_wind.on = m_wind.held = false;
+        land(wound == 1);                    // a drop: the whole room on the kick. A 1: out from the DJ
     }
     if (m_land.on && at - m_land.at > 4.0)
         m_land.on = false;
@@ -1927,8 +2329,10 @@ void TrackControl::drawn(int beatInBar)
         for (int i = int(m_hits.count()) - 1; i >= 0; i--)
         {
             const Hit &h = m_hits.at(i);
-            const bool other = (h.kind == Laser && onStage(Bars)) || (h.kind == Bars && onStage(Laser));
-            if (h.at < at - 0.3 && m_loopL <= 0 && (h.longOne == false || other))
+            const bool other = (h.kind == Laser && onStage(Bars)) || (h.kind == Bars && onStage(Laser)) || h.kind >= PlaceBack;
+            // (TRACK_APP_CONTROL_R712: under BLACKOUT there is no engine's light to ring on under: black on this beat, as the room
+            // would have been back on it)
+            if (h.at < at - 0.3 && m_loopL <= 0 && (h.longOne == false || other || (e->m_blackout && h.at <= at - CONTROL_RING)))
                 m_hits.removeAt(i);
         }
     }
@@ -1967,6 +2371,7 @@ void TrackControl::stop(const QString &why)
                 gone->unFlash(doc->masterTimer());
         });
     }
+    stop2(why);                              // TRACK_APP_CONTROL2_R713
     letGo();
     m_landing = false;
     waitClear(false);
@@ -2000,6 +2405,8 @@ void TrackControl::mirrors(const QString &group, quint32 aim)
     // (Also while nothing of CONTROL runs: his next hit asks. Nothing is written here then)
     if (e->m_doc == nullptr || lamps() == false)
         return;
+    if (m_barsMine.contains(group))
+        return;                              // TRACK_APP_CONTROL2_R713: CONTROL holds them: the engine's new aim waits under it
     Mirrors &m = m_mirrors[group];
     const quint32 stood = e->m_active.value(QStringLiteral("pos:") + group, Function::invalidId());
     const bool low = m.lost || (e->m_riseStage != 0 && e->m_riseGroup == group) || (aim != Function::invalidId() && tooLow(underHome(group, aim)))
@@ -2023,13 +2430,14 @@ bool TrackControl::playing() const
 {
     return resting() || m_hits.isEmpty() == false || m_waves.isEmpty() == false || m_dark.on || m_land.on || m_wind.on
         || m_touch.on || m_ghost.on || m_ball.on || m_ball.homing || m_loopL > 0 || m_restKinds.isEmpty() == false || m_pictureMs >= 0
+        || zoomsOn(e->m_clock.elapsed()) || plays2()
         || std::any_of(m_turns.constBegin(), m_turns.constEnd(), [this](const Turn &t) {
                return t.on || t.homeMs >= 0 || e->m_clock.elapsed() < t.homeTill; });
 }
 
 bool TrackControl::runs() const
 {
-    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on;
+    return m_loopL > 0 || m_ball.on || m_dark.on || m_wind.on || m_touch.on || m_wait.on || runs2();
 }
 
 void TrackControl::wake()
@@ -2040,6 +2448,7 @@ void TrackControl::wake()
         return;
     m_awake = true;
     m_hueMs = -1000;
+    m_litMs = e->m_clock.elapsed();
     m_ran = grid(e->m_clock.elapsed());
     prepare();
     for (Lamp &lamp : m_lamps)
@@ -2064,6 +2473,8 @@ void TrackControl::letGo()
 {
     // everything of CONTROL off the DMX: the room is exactly what the engine draws
     m_timer.stop();
+    off2();                                  // TRACK_APP_CONTROL2_R713
+    zoomsOff();
     turnsOff(true);
     if (e->m_doc != nullptr && m_awake)
         for (Lamp &lamp : m_lamps)
@@ -2073,7 +2484,7 @@ void TrackControl::letGo()
             if (rest != nullptr)
             {
                 rest->requestAttributeOverride(CONTROL_INTENSITY, 1.0);
-                if (rest->isRunning() && rest->stopped() == false)
+                if (rest->stopped() == false)        // (TRACK_APP_CONTROL2_R713: also one that was started just now and has not run yet)
                     rest->stop(FunctionParent::master());
             }
             lamp.restNow = 1.0;
@@ -2199,13 +2610,13 @@ void TrackControl::frame()
     const QList<int> kinds = m_held.keys();
     for (int kind : kinds)
         if (holding(kind) == false)
-            pad(QLatin1String(kindNames[kind]), false);
+            pad(nameOf(kind), false);
     if (m_dark.on && m_dark.held && holding(FingerDark) == false)
         dark(false);
     if (m_wind.on && m_wind.held && holding(FingerWind) == false)
         wind(false);
-    if (m_touch.on && m_touch.down && now - m_touch.heardMs > (m_touch.knob ? 1000 : CONTROL_HAND_MS))
-        touch(2, m_touch.x, m_touch.y);
+    if (m_touch.on && m_touch.down && now - m_touch.heardMs > touchMost())
+        touchGone(2);                        // (R713: whoever's it was)
     if (stalled(now))
     {
         // the deck stands still: no 1 will come. The light is back now; what goes round waits for the music
@@ -2232,10 +2643,10 @@ void TrackControl::frame()
         }
         if (m_ghost.on && at > m_ghost.till)
             m_ghost.on = false;
-        if (m_touch.on && m_touch.down && (m_touch.wrote < 0.0 || at - m_touch.wrote > 0.12))
+        if (m_touch.on && m_touch.down && m_touch.two == false && (m_touch.wrote < 0.0 || at - m_touch.wrote > 0.12))
         {
             Played p;                        // AGAIN hears where the finger goes
-            p.at = here;
+            p.at = here - m_touch.late;
             p.what = 1;
             p.x = m_touch.x;
             p.y = m_touch.y;
@@ -2257,7 +2668,9 @@ void TrackControl::frame()
             gone->unFlash(e->m_doc->masterTimer());
         m_ball.homing = false;
     }
+    frame2(now);                             // TRACK_APP_CONTROL2_R713
     turns(now);
+    zooms(now);
     compose(now);
     show(now);
     if (playing() == false)
@@ -2296,7 +2709,8 @@ qreal TrackControl::glow() const
 {
     // the heads while he plays: steady, and never brighter than they are by themselves in this kind of section. Nothing glows
     // where the dark is the point: DARK TO THE 1, the lit ball, a throw on its way, WIND UP, the music's own dark (and STUTTER's)
-    if (m_dark.on || m_wind.on || (m_ball.on && m_ball.lit) || e->m_autoDark)
+    // - and under BLACKOUT, where the room is empty (R712)
+    if (m_dark.on || m_wind.on || (m_ball.on && m_ball.lit) || e->m_autoDark || e->m_blackout)
         return 0.0;
     if (isDrop(m_state) || m_state == QLatin1String("build"))
         return CONTROL_REST_HEADS;
@@ -2309,7 +2723,7 @@ void TrackControl::compose(qint64 now)
     // light(), in its order
     const bool still = stalled(now);
     const qreal at = played(now), in = within(now);
-    const bool laserOn = onStage(Laser);
+    const bool laserOn = onStage(Laser) && e->m_blackout == false;           // (R712: under BLACKOUT the engine's laser is as dark as the rest)
     if (now - m_hueMs >= 50 || now < m_hueMs)
     {
         // the room's two colours, asked for twenty times a second
@@ -2362,8 +2776,9 @@ void TrackControl::compose(qint64 now)
         }
     };
     // the first beat of a landing (DARK's 1, WIND UP) and of every drop is the whole room's, also when he still holds a pad or
-    // plays on: his hits come on top, and the rest is out again from the next beat
-    const bool landing = (m_land.on && at - m_land.at < 0.9995) || (isDrop(m_state) && m_beat == m_section);
+    // plays on: his hits come on top, and the rest is out again from the next beat. (R712: under BLACKOUT a drop has no room to
+    // light, only the landing of his own is seen)
+    const bool landing = (m_land.on && at - m_land.at < 0.9995) || (isDrop(m_state) && m_beat == m_section && e->m_blackout == false);
     // a throw on its way: a wave is only seen in the dark. One that goes round in AGAIN for minutes: as under the pads
     bool thrown = false, comesRound = false;
     for (const Wave &w : std::as_const(m_waves))
@@ -2374,17 +2789,18 @@ void TrackControl::compose(qint64 now)
     const QSet<int> &his = m_loopL > 0 ? m_loopKinds : m_restKinds;
     if (still == false)
         for (Lamp &p : m_lamps)
-            if (his.contains(p.kind))
+            if (looped(his, p) && (p.kind != Laser || lampOn(p)))      // TRACK_APP_LASERSWITCH_R712: a loop that may not light it leaves it to the engine
             {
                 p.m = 0.0;
                 glows(p, soft);
             }
+    under(at, in);                           // TRACK_APP_CONTROL2_R713: a poured colour, his line
     // the landing. (STUTTER is his hand too: it chops the landing and WIND UP as it chops the room)
     const bool chopped = e->m_stutter && e->m_autoDark;
     if (m_land.on && chopped == false)
         for (Lamp &p : m_lamps)
         {
-            if (p.kind == Laser || (p.kind == Bars && laserOn) || soloed(p))
+            if (p.kind == Laser || (p.kind == Bars && laserOn) || soloed(p) || (m_land.soft && p.kind != Heads))
                 continue;
             const qreal y = p.kind == Minis ? 0.04 : p.y;
             const qreal x = at - m_land.at - (m_land.out ? y * 0.95 : 0.0);
@@ -2427,6 +2843,7 @@ void TrackControl::compose(qint64 now)
     // his fingers: the rest is out, the heads glow
     else if ((resting() || comesRound) && landing == false)
         aside(soft, m_wind.on ? CONTROL_REST_WIND : 0.0);
+    stands(at, in, thrown && landing == false);              // TRACK_APP_CONTROL2_R713: SPOT, CROWD, LIFT, ROOF
     // the light where the finger is
     const bool finger = m_touch.on && m_touch.lit;
     if ((finger || m_ghost.on) && landing == false)
@@ -2449,6 +2866,8 @@ void TrackControl::compose(qint64 now)
         {
             const qreal d = reach(p.x, p.y, fx, fy);
             const QString own = hues.value(p.group);
+            if (finger && m_touch.two && p.kind != Heads)
+                continue;                    // TRACK_APP_CONTROL2_R713: page 2's finger turns heads, nothing else
             if (p.kind == Heads)
             {
                 // the ones that turn to him are full where their light meets his finger; the others glow. Without aims (another
@@ -2487,6 +2906,7 @@ void TrackControl::compose(qint64 now)
             }
         }
     }
+    standsAgain();                           // TRACK_APP_CONTROL2_R713: ... and what stands beside it
     // the waves
     for (const Wave &w : std::as_const(m_waves))
     {
@@ -2512,8 +2932,8 @@ void TrackControl::compose(qint64 now)
         if (v <= 0.0)
             continue;
         for (Lamp &p : m_lamps)
-            if (p.kind == h.kind && (h.place < 0 || h.place == p.place))
-                raise(p, h.kind == Laser ? (v > 0.18 ? 1.0 : 0.0) : v, h.colour);
+            if (h.kind >= PlaceBack ? struck(h, p) : p.kind == h.kind && (h.place < 0 || h.place == p.place))
+                raise(p, p.kind == Laser ? (v > 0.18 ? 1.0 : 0.0) : v, h.kind >= PlaceBack ? hues.value(p.group) : h.colour);
     }
     if (m_held.contains(Laser) && in < 0.8)
         for (Lamp &p : m_lamps)
@@ -2523,7 +2943,7 @@ void TrackControl::compose(qint64 now)
     for (const Turn &t : std::as_const(m_turns))
         if (t.on == false && (t.homeMs >= 0 || now < t.homeTill))
         {
-            const qreal v = t.homeMs >= 0 ? 0.12 : swingLight(t.homeOff * qreal(t.homeTill - now) / qreal(qMax(qint64(1), t.homeTill - t.homeFrom)));
+            const qreal v = qMax(t.open, t.homeMs >= 0 ? 0.12 : swingLight(t.homeOff * qreal(t.homeTill - now) / qreal(qMax(qint64(1), t.homeTill - t.homeFrom))));
             for (Lamp &p : m_lamps)
                 if (p.fixture == t.fixture)
                 {
@@ -2540,12 +2960,15 @@ void TrackControl::compose(qint64 now)
                 if (m_ball.on)
                     p.m = 0.0;
             }
+    inks();                                  // TRACK_APP_CONTROL2_R713: a lamp that has been poured on shows that colour
 }
 
 void TrackControl::show(qint64 now)
 {
     MasterTimer *timer = e->m_doc->masterTimer();
-    const bool black = e->m_blackout || e->m_closingDim <= 0.0;
+    // TRACK_APP_CONTROL_R712: his BLACKOUT is the engine's light, all of it, and his hand's is lit over it: the closing and DROP
+    // HIT's own dark before the drop lie over both
+    const bool black = e->m_closingDim <= 0.0 || (e->m_blackout && e->m_hitDark);
     QHash<QString, bool> open;               // the lasers' own safety, once a frame
     QSet<QString> holds;
     QHash<QString, qreal> rest;
@@ -2553,7 +2976,7 @@ void TrackControl::show(qint64 now)
     // first what may be lit at all
     for (Lamp &p : m_lamps)
     {
-        const bool his = e->heldFull(p.group);           // FLASH, or his pad: full, nothing of ours on it
+        const bool his = full(p.group);                  // FLASH, or his pad: full, nothing of ours on it
         if (black || his || lampOn(p) == false)
             p.l = 0.0;
         if (his)
@@ -2571,15 +2994,18 @@ void TrackControl::show(qint64 now)
                 p.l = 0.0;
         }
         if (p.l > 0.004)
+        {
             holds.insert(p.group);
-        over = over || p.m < 0.999 || p.l > 0.004;
+            m_litMs = now;
+        }
+        over = over || (p.mild == false && (p.m < 0.999 || p.l > 0.004));
     }
     // the animation laser's picture: its own programme when it is on stage, else one of ours, two frames in the dark first
     bool laserStage = false, laserWanted = false;
     for (const Lamp &p : std::as_const(m_lamps))
         if (p.kind == Laser)
         {
-            laserStage = laserStage || (e->m_cast.contains(p.group)
+            laserStage = laserStage || (e->m_blackout == false && e->m_cast.contains(p.group)       // (R712: BLACKOUT's mask has emptied it)
                                         && (e->m_active.contains(QStringLiteral("mot:") + p.group)
                                             || e->m_active.contains(QStringLiteral("col:") + p.group)));
             laserWanted = laserWanted || p.l > 0.0;
@@ -2616,7 +3042,7 @@ void TrackControl::show(qint64 now)
     }
     for (Lamp &p : m_lamps)
     {
-        if (e->m_autoDark && holds.contains(p.group) && e->heldFull(p.group) == false)
+        if (e->m_autoDark && holds.contains(p.group) && full(p.group) == false)
             p.m = 0.0;
         rest.insert(p.group, qMin(p.m, rest.value(p.group, 1.0)));
         if (qAbs(p.m - p.restNow) > 0.002 || (p.m != p.restNow && (p.m == 0.0 || p.m == 1.0)))
@@ -2634,21 +3060,22 @@ void TrackControl::show(qint64 now)
             }
             p.restNow = p.m;
         }
-        qreal out = p.l * e->masterOut() * e->m_groupTrim.value(p.group, 1.0) * e->colourLevel(p.group);
+        qreal out = p.l * e->masterOut() * e->m_groupTrim.value(p.group, 1.0) * colourOut(p);
         if (p.kind == Laser)
             out = p.l > 0.0 && (laserStage || (m_pictureMs >= 0 && now - m_pictureMs >= 2 * qint64(MasterTimer::tick()))) ? 1.0 : 0.0;
         if (out <= 0.004)
         {
-            lampOff(p);
+            if (tintOn(p) == false)          // TRACK_APP_CONTROL2_R713
+                lampOff(p);
             continue;
         }
         if (p.kind != Laser)
         {
             // its colour: over an engine's light that is down, or on a lamp the engine has dark. On a lamp of the engine's own
             // picture at full the engine's colour stays, and CONTROL only lifts the level
-            const bool lifts = p.m >= 0.999 && e->m_cast.contains(p.group) && e->m_autoDark == false
+            const bool lifts = p.m >= 0.999 && e->m_cast.contains(p.group) && e->m_autoDark == false && e->m_blackout == false
                             && (e->m_active.contains(QStringLiteral("col:") + p.group) || e->m_active.contains(QStringLiteral("mot:") + p.group));
-            const quint32 want = lifts ? Function::invalidId() : litScene(p, p.colour, p.eyes);
+            const quint32 want = lifts ? tinted(p) : litScene(p, p.colour, p.eyes);
             if (want == Function::invalidId() && lifts == false)
             {
                 lampOff(p);
@@ -2682,7 +3109,7 @@ void TrackControl::show(qint64 now)
     if (m_ball.on)
     {
         Function *look = e->m_doc->function(m_ball.look);
-        const bool dark = m_ball.lit == false || black || m_dark.on || e->m_groupOff.contains(m_ball.group) || e->heldFull(m_ball.group);
+        const bool dark = m_ball.lit == false || black || m_dark.on || e->m_groupOff.contains(m_ball.group) || full(m_ball.group);
         if (look != nullptr)
             look->requestAttributeOverride(CONTROL_INTENSITY, dark ? 0.0 : qBound(0.0, e->masterOut() * e->m_groupTrim.value(m_ball.group, 1.0), 1.0));
     }
@@ -2707,6 +3134,9 @@ QStringList TrackControl::held() const
     for (int kind = 0; kind < Minis; kind++)
         if (m_held.contains(kind))
             out << QLatin1String(kindNames[kind]);
+    for (int place = PlaceBack; place < PlaceEnd; place++)
+        if (m_held.contains(place))
+            out << nameOf(place);            // TRACK_APP_CONTROL2_R713
     return out;
 }
 
@@ -2735,6 +3165,7 @@ void TrackControl::tell(bool moved)
           .arg(windTo()).arg(ballState())
         + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7").arg(runs()).arg(m_shown).arg(m_next).arg(m_candAt).arg(m_wait.on)
           .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
+    now += told2();                          // TRACK_APP_CONTROL2_R713
     if (now == m_told)
         return;
     m_told = now;
@@ -2769,7 +3200,6 @@ int TrackEngine::controlWindBeats() const { return m_control->windBeats(); }
 QString TrackEngine::controlWindTo() const { return m_control->windTo(); }
 qreal TrackEngine::controlWindPos() const { return m_control->windPos(); }
 int TrackEngine::controlBallState() const { return m_control->ballState(); }
-void TrackEngine::controlPad(const QString &type, bool down) { m_control->pad(type, down); }
 void TrackEngine::controlDark(bool down) { m_control->dark(down); }
 void TrackEngine::controlAgain() { m_control->again(); }
 void TrackEngine::controlTouch(int phase, qreal x, qreal y) { m_control->touch(phase, x, y); }
@@ -2778,6 +3208,43 @@ void TrackEngine::controlWind(bool down) { m_control->wind(down); }
 void TrackEngine::controlBall() { m_control->ball(); }
 void TrackEngine::controlMidi(const QString &what, bool down) { m_control->midi(what, down); }
 void TrackEngine::controlKnob(bool vertical, qreal v) { m_control->knob(vertical, v); }
+
+/* TRACK_APP_CONTROL_R712: who holds BLACKOUT down right now. The light does not ask - on is on, off is off, whoever says it -
+ * but a landing does: it lets go of a BLACKOUT that stands, never of one under a finger */
+void TrackEngine::controlBlackout(bool on, bool held)
+{
+    // the state he wants, as CROWD: a finger down (true, true), and again once a second while it is there; lifted at once or slid
+    // off: it stays (true, false); lifted late, or gone: (false, false)
+    const int hand = m_control->hand();
+    const qint64 now = m_clock.elapsed();
+    if (on && held)
+    {
+        const bool still = m_r712BoDown.contains(hand) && now - m_r712BoDown.value(hand) <= CONTROL_HAND_MS;
+        m_r712BoDown.insert(hand, now);
+        if (still)
+            return;                              // "still held": it may have been let go of elsewhere, and that stands
+    }
+    else if (m_r712BoDown.remove(hand) > 0 && on && m_blackout == false)
+        return;                                  // it was let go of elsewhere under his finger: it does not come back when he lifts it
+    setBlackout(on);
+    r712BoHold(hand, on && held);
+}
+
+void TrackEngine::r712BoHold(int hand, bool on)
+{
+    if (on && m_blackout)
+        m_r712BoHands.insert(hand);
+    else
+        m_r712BoHands.remove(hand);
+}
+
+void TrackEngine::r712Undark()
+{
+    // DARK TO THE 1 or WIND UP lands: BLACKOUT lets go. No tap of his: nothing is learned from it (r497TapEdge)
+    m_r712Lands = true;
+    setBlackout(false);
+    m_r712Lands = false;
+}
 
 QList<QStringList> TrackEngine::controlMidiTargets()
 {
@@ -2802,6 +3269,9 @@ QList<QStringList> TrackEngine::controlMidiTargets()
     add(QStringLiteral("throw-right"), QStringLiteral("THROW RIGHT"), 1);
     add(QStringLiteral("touch-x"), QStringLiteral("TOUCH LEFT - RIGHT"), 0);
     add(QStringLiteral("touch-y"), QStringLiteral("TOUCH DJ - BACK WALL"), 0);
+    const QList<QStringList> two = m_control->midiTargets2();            // TRACK_APP_CONTROL2_R713
+    for (const QStringList &t : two)
+        add(t.at(0), t.at(1), t.at(2).toInt());
     return out;
 }
 

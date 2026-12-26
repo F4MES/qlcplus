@@ -32,6 +32,7 @@ static QObject *trackAppObject();          // TRACK_APP_PHONE_R549 (with the upd
 #include <QDebug>
 
 #include "trackmanager.h"
+#include "trackphone.h"           // TRACK_APP_CONTROL_PHONE_R713
 #include "trackengine.h"
 #include "inputoutputmap.h"          // R486_MI_INC: MIDI LEARN hears the inputs
 #include "inputpatch.h"
@@ -2888,6 +2889,11 @@ QVariantList TrackManager::midiTargets() const
         for (const QVariant &g : groups)
         {
             const QVariantMap gm = g.toMap();
+            if (gm.value(QStringLiteral("ani")).toBool())        // TRACK_APP_LASERSWITCH_R712: its two keys on RIG
+            {
+                add(QStringLiteral("laserEngine"), QStringLiteral("LASER ENGINE"), MidiButton);
+                add(QStringLiteral("laserControl"), QStringLiteral("LASER CONTROL"), MidiButton);
+            }
             if (gm.value(QStringLiteral("switchOnly")).toBool())
                 continue;
             const QString key = gm.value(QStringLiteral("key")).toString();
@@ -3212,6 +3218,14 @@ void TrackManager::midiFader(int idx, int raw, qint64 now)
     MidiMap &m = m_midiMaps[idx];
     const QString target = m.target;
     const qreal v = raw / 255.0;
+    if (target == QLatin1String("control:lift"))                 // TRACK_APP_CONTROL2_R713: the height of the beams; back to 0 lets go
+    {
+        const bool moved = m.lastRaw >= 0 && raw != m.lastRaw;
+        m.lastRaw = raw;
+        if (moved)
+            m_engine->controlLiftKnob(v);
+        return;
+    }
     if (target.startsWith(QLatin1String("control:touch-")))      // TRACK_APP_CONTROL_R711: a knob is his finger, there is nothing to pick up
     {
         const bool moved = m.lastRaw >= 0 && raw != m.lastRaw;
@@ -3380,6 +3394,7 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                 else
                 {
                     m_engine->setBlackout(true);
+                    m_engine->r712BoHold(1, (pc >= 384 && pc <= 511) == false);     // TRACK_APP_CONTROL_R712 (a Program Change is a tap)
                     m.armed = true;
                     m.boGen = m_r561BoOff;       // TRACK_APP_PAD_R561
                 }
@@ -3451,6 +3466,13 @@ void TrackManager::midiTap(const QString &target)
         e->soloTap(target.mid(5));
     else if (target.startsWith(QLatin1String("control:")))   // TRACK_APP_CONTROL_R711
         e->controlMidi(target.mid(8), true);
+    // TRACK_APP_LASERSWITCH_R712: a button that was put on the group's own switch, by the names RIG's row had: ENGINE
+    else if (target == QLatin1String("laserEngine")
+             || ((target.startsWith(QLatin1String("groupSwitch:")) || target.startsWith(QLatin1String("groupTrim:")))
+                 && e->aniGroup(target.section(QLatin1Char(':'), 1))))
+        e->setAniEngine(!e->aniEngineOn());
+    else if (target == QLatin1String("laserControl"))
+        e->setAniControl(!e->aniControlOn());
     else if (target == QLatin1String("energyAuto"))
         e->setRoomAuto(true);
     else if (target == QLatin1String("followMusic"))
@@ -4673,6 +4695,7 @@ QString TrackManager::remoteState()
             ani.insert(QStringLiteral("sec"), m_engine->aniSection());
             ani.insert(QStringLiteral("i"), m_engine->aniIndex());
             ani.insert(QStringLiteral("n"), m_engine->aniCount());
+            ani.insert(QStringLiteral("may"), m_engine->aniHandOn());        // TRACK_APP_LASERSWITCH_R712: one of its switches is on
             o.insert(QStringLiteral("ani"), ani);
         }
         if (m_engine != nullptr)
@@ -4680,6 +4703,11 @@ QString TrackManager::remoteState()
             // TRACK_APP_ROOMLIGHT_R710: there is a room to show; the phone asks for it itself ("room|map", remoteCommand)
             o.insert(QStringLiteral("room"), QCoreApplication::instance()->property("trackRoomCtl").value<QObject *>() != nullptr);
             o.insert(QStringLiteral("cdark"), QJsonArray::fromStringList(m_engine->coloursDark()));
+            // TRACK_APP_CONTROL_PHONE_R713: there is a CONTROL tab, and what of it runs (gold on the tab)
+            QJsonObject control;
+            control.insert(QStringLiteral("run"), m_engine->controlRunning());
+            control.insert(QStringLiteral("wait"), m_engine->controlWaiting());
+            o.insert(QStringLiteral("control"), control);
         }
     }
     if (m_engine != nullptr)
@@ -4751,7 +4779,7 @@ QString TrackManager::remoteState()
             {
                 const QVariantMap g = v.toMap();
                 QJsonObject j;
-                for (const char *k : { "key", "enabled", "base", "switchOnly", "strobes", "lasers" })
+                for (const char *k : { "key", "enabled", "base", "switchOnly", "strobes", "lasers", "ani" })
                     j.insert(QLatin1String(k), QJsonValue::fromVariant(g.value(QLatin1String(k))));
                 m_remoteGroups.append(j);
             }
@@ -4770,6 +4798,10 @@ QString TrackManager::remoteState()
             }
         }
         o.insert(QStringLiteral("groups"), m_remoteGroups);
+        QJsonObject laser;                       // TRACK_APP_LASERSWITCH_R712: the animation laser's two switches
+        laser.insert(QStringLiteral("engine"), e->aniEngineOn());
+        laser.insert(QStringLiteral("control"), e->aniControlOn());
+        o.insert(QStringLiteral("laser"), laser);
         o.insert(QStringLiteral("trims"), QJsonObject::fromVariantMap(e->trims()));
         QJsonObject last;
         last.insert(QStringLiteral("stage"), e->lastTrack());
@@ -4827,6 +4859,14 @@ QString TrackManager::remoteCommand(const QString &line)
                 m_remoteHeldMs.insert(what, m_remoteSeenMs);
         }
         return remoteState();
+    }
+    // TRACK_APP_CONTROL_PHONE_R713: CONTROL on the phone has a door of its own (trackphone.h): each line has its age, what a finger
+    // holds is said ten times a second, and the answer is some 60 bytes and not the whole state
+    if (cmd == QLatin1String("c") && m_engine != nullptr && trackAppObject() != nullptr)
+    {
+        if (m_phone == nullptr)
+            m_phone = new TrackPhone(m_engine, this);
+        return m_phone->line(line);
     }
     // TRACK_APP_ROOMLIGHT_R710: ROOM on the phone. "room|map" the places, "room|<number>" the light since that frame, some 200
     // bytes, up to 30 a second - only while a phone shows ROOM (it asks for each). The room was in the state before, places,
@@ -4905,6 +4945,7 @@ QString TrackManager::remoteCommand(const QString &line)
         const bool on = a.value(1) == QStringLiteral("1");
         e->setBlackout(on);
         remoteHeld(QStringLiteral("blackout"), on, a);
+        e->r712BoHold(3, on && a.value(2) == QStringLiteral("held"));               // TRACK_APP_CONTROL_R712
     }
     else if (cmd == QStringLiteral("stutter"))
     {
@@ -5019,6 +5060,17 @@ QString TrackManager::remoteCommand(const QString &line)
             return QStringLiteral("TRACKERR|no group ") + a.value(1);
         e->setGroupEnabled(a.value(1), a.value(2) == QStringLiteral("1"));
         m_remoteGroupsMs = 0;                // the list again at once
+    }
+    else if (cmd == QStringLiteral("laser"))     // TRACK_APP_LASERSWITCH_R712: laser|engine|1, laser|control|0 - what it shall be, not a toggle
+    {
+        const bool on = a.value(2) == QStringLiteral("1");
+        if (a.value(1) == QStringLiteral("engine"))
+            e->setAniEngine(on);
+        else if (a.value(1) == QStringLiteral("control"))
+            e->setAniControl(on);
+        else
+            return bad;
+        m_remoteGroupsMs = 0;
     }
     else if (cmd == QStringLiteral("haze"))
     {
