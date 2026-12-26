@@ -424,7 +424,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             h.gapTilt = h.tilt16 - h.rawTilt;
             h.gapPanWay = h.panWay;
             h.gapTiltWay = h.tiltWay;
-            const double speed = (20.0 + 90.0 * m_want.fader) * 256.0 / 1000.0;
+            const double speed = (40.0 + 70.0 * m_want.fader) * 256.0 / 1000.0;      // TRACK_APP_HEADSPACE_R723 (was 20 + 90)
             h.gapFor = trackFigBound(HEADS_LEAST_MS, 1.5 * std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) / speed, HEADS_MOST_MS);
             h.gapMs = 0.0;
         }

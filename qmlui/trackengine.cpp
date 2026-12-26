@@ -13631,7 +13631,8 @@ quint32 TrackEngine::positionFunction(const QString &group, int cursor, int tier
             continue;
         // TRACK_APP_HEADS80B_R572: from 80 % (groove, drop) the figure moves them, not a small glide programme
         if (lasers == false && fader >= 0.50 && tier >= 1 && m_buildLen <= 0   // TRACK_APP_EVEN_R572: from 50 %, a growing share
-            && QRandomGenerator::global()->generateDouble() < qBound(0.0, (fader - 0.50) / 0.30, 1.0)
+            && QRandomGenerator::global()->generateDouble() < qBound(0.0, (fader - 0.50) / 0.30, 0.40)    // TRACK_APP_FREEHEADS_R723: (was up to 1.0:
+                                             // none left from 80 %) - since R712 they are as big as the figures and keep the slider's pace
             && info->type != int(Function::SceneType)
             && info->name.contains(QStringLiteral("ballyhoo"), Qt::CaseInsensitive) == false)
             continue;
@@ -13665,6 +13666,17 @@ quint32 TrackEngine::positionFunction(const QString &group, int cursor, int tier
     QList<TrackFuncInfo *> pool = tagged + tagged + plain;
     if (pool.isEmpty())
         pool = safe;
+    // TRACK_APP_FREEHEADS_R723 (Tobias at the rig, 12-26: the heads need "lidt mere fri leg, saa det ikke altid koerer de samme programmer"): a
+    // groove may take a drop's programme and a drop a groove's. Never a break (its pace is its own), never a climb
+    if (lasers == false && m_buildLen <= 0 && (tier == 1 || tier == 2))
+    {
+        foreach (TrackFuncInfo *info, safe)
+        {
+            if (info->tier == 3 - tier && info->type == int(Function::ChaserType) && info->name.startsWith(QStringLiteral("AUTO Wash "))
+                && info->name.contains(QStringLiteral("climb"), Qt::CaseInsensitive) == false)
+                pool.append(info);
+        }
+    }
     // R405_AIM_DRAW: the heads' aims are drawn by rest. A place on in this
     // list per walk took the heads round the same tour all night (the next
     // aim 60-70 % predictable from 33). The bars keep the cursor (runde 190).
@@ -19074,7 +19086,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         qreal eWalk = qBound(0.0, energy, 1.0);
         int walkBase = isDrop ? qMax(1, int(qRound(4.0 - 3.0 * eWalk)))
                      : isDrive ? qMax(1, int(qRound(6.0 - 4.5 * eWalk)))
-                              : qMax(2, int(qRound(8.0 - 6.0 * eWalk)));
+                              : qMax(2, int(qRound(6.0 - 4.0 * eWalk)));     // TRACK_APP_HEADSPACE_R723 (was 8 - 6)
         int walkBars = qMax(1, walkBase * (m_speed < -1 ? 4 : (m_speed < 0 ? 2 : 1)) / (m_speed > 0 ? 2 : 1));   // TRACK_APP_SPEED_R563
         // A position FIGURE (a chaser of aims, runde 254) finishes its loop
         // before the walk takes the next aim: at a high fader a drop walks
@@ -19112,6 +19124,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // TRACK_APP_PHRASEWALK_R698: the walk's line - the phrase's or the music's own turn
         bool r698Walk = false;
         bool r712Climb = false;          // TRACK_APP_WHOLEFIGURE_R712: ... which a build's climb alone may take
+        bool r723Break = false;          // TRACK_APP_FREEHEADS_R723: a long break: a new picture on an eight-bar line, when this one has been round twice
         if (g.heads && g.lasers == false && beatInBar == 0 && bar > 0)
         {
             const int since = m_aimSince.contains(key) ? beat - m_aimSince.value(key) : 64;
@@ -19145,11 +19158,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 r712Climb = r698Walk && ripe == false && m_buildLen > 0 && (programme == false || stood >= whole);
                 r698Walk = ripe || r712Climb;
                 figureRunning = false;
+                r723Break = stood >= qMax(32, 2 * whole) && line % 8 == 0;
             }
         }
         else if (g.heads && beatInBar == 0 && bar > 0)
             r698Walk = (bar % walkBars) == 0;
-        if (g.heads && inCast && hold == false && isBreak == false && isCalm == false   // CALM: no walk (r199)
+        if (g.heads && inCast && hold == false && (isBreak == false || r723Break) && isCalm == false   // CALM: no walk (r199)
             && figureRunning == false
             && m_floorRound == false                                                    // the floor round holds Center (r214)
             && (m_fullAuto || (m_moves.value(key).ownChaser
@@ -20111,7 +20125,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_musicTurnBeat = beat + 4; // colour now, completed head figure next bar
                 turnDraws = false;
             }
-            if (fresh && clockRedraw && buildKeeps == false && turnDraws == false)
+            // TRACK_APP_FREEHEADS_R723: a long section need not be one figure: on the eight-bar dice there is a new one when this one has
+            // been round twice (32 beats at least) and the section has room for a round of the next
+            const int whole = r712Whole(key, m_position.value(key, Function::invalidId())), drawnAt = m_sweepDrawn.value(key, -1);
+            const bool seenIt = whole > 0 && drawnAt >= 0 && beat - drawnAt >= qMax(32, 2 * whole) && isBuild == false && loopRepeat == false
+                             && (secEnd <= beat || secEnd - beat >= qMax(16, whole));
+            if (fresh && clockRedraw && buildKeeps == false && turnDraws == false && seenIt == false)
                 fresh = false;
             else if (fresh == false && turnDraws)
                 fresh = true;
@@ -20148,7 +20167,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             for (int sample = 0; sample < samples; sample++)
             {
                 TrackSweep candidate = drawSweep(sweepTier, isBuild && isCalm == false, prog, energy, sweepHeads, g.lasers, isDrive);
-                for (int attempt = 0; attempt < 4 && candidate.shape >= 0 && history.contains(candidate.shape); attempt++)
+                for (int attempt = 0; attempt < (g.lasers ? 4 : 8) && candidate.shape >= 0 && history.contains(candidate.shape); attempt++)
                     candidate = drawSweep(sweepTier, isBuild && isCalm == false, prog, energy, sweepHeads, g.lasers, isDrive);
                 if (m_fullAuto && g.lasers == false && sweepTier > 0 && key != m_rhythmLead)
                 {
@@ -20173,7 +20192,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     // support heads keep a start offset (a trail) from 75 %,
                     // still mirrored and in one wave)
                     const bool keepRelation = key == base
-                        && rng->bounded(1000) < int(1000.0 * qBound(0.0, (fader - 0.40) / 0.30, 1.0));
+                        && rng->bounded(1000) < int(1000.0 * qBound(0.0, 0.40 + fader, 1.0));    // TRACK_APP_FREEHEADS_R723 (was none at 40 %)
                     if (keepRelation == false)
                     {
                         const int drawnFan = candidate.fan;
@@ -20195,15 +20214,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (sw.shape >= 0)
             {
                 history.append(sw.shape);
-                while (history.count() > 2)
+                while (history.count() > (g.lasers ? 2 : 4))         // TRACK_APP_FREEHEADS_R723
                     history.removeFirst();
                 m_sweepHistory.insert(key, history);
             }
         }
-        if (fresh && m_r698At == beat && g.heads && g.lasers == false && tier == m_r698Look.tier
-            && m_r698Look.sweep.contains(key)
-            && (tier > 0 || (m_r698Look.fader >= R651_FADER - 1e-9) == (fader >= R651_FADER - 1e-9)))   // R651: a break's pace
-            m_sweep.insert(key, m_r698Look.sweep.value(key));   // TRACK_APP_SONGBACK_R698: the figure they moved in
+        // (TRACK_APP_FREEHEADS_R723: a part of the song that comes back has its lamps, lead, moves and colour again (R698) - not the heads' figure any more)
         savedSweep(key); // SAVED_LOOKS_SWEEP: applySweep still handles dark repositioning
         // the floor round: no figure on the heads - they stand straight down (r214)
         if (applySweep(key, ((m_floorRound || positionHeld(key)) && g.heads) ? TrackSweep() : m_sweep.value(key), bpm, energy)   // R378_POSITIONS: no figure on a held aim
@@ -20296,7 +20312,15 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             for (int sample = 0; sample < samples; sample++)
             {
                 int w3;                                      // 0 narrow, 1 mid, 2 wide
-                if (isBreak)       w3 = rng->bounded(4) == 0 ? 1 : 2;
+                // TRACK_APP_BEAMS_R723 (Tobias at the rig, 12-26: "Mere beams paa moving heads"): the sharpest beam in every kind of
+                // section, the more the higher the slider: a break 25 -> 50 %, a groove 30 -> 80 %, a drop 30 -> 80 % (they were wide in
+                // a break, never sharp in a groove under 50 %, and by the drop's character). A drop still lands wide, a build closes
+                const qreal r723 = qBound(0.0, fader, 1.0);
+                if (isBreak)
+                {
+                    const int roll = int(rng->bounded(1000));
+                    w3 = roll < int(250.0 + 250.0 * r723) ? 0 : (roll < 700 ? 1 : 2);
+                }
                 else if (isDrop)   w3 = (m_dropStyle == 2 || m_dropStyle == 4) ? 2 : ((m_dropStyle == 3 || m_dropStyle == 5) ? 0 : (m_dropStyle == 1 ? int(rng->bounded(2)) : int(rng->bounded(3))));
                 else
                 {
@@ -20307,9 +20331,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     // beam travelling and not as a wash breathing.
                     qreal ez = qBound(0.0, energy, 1.0);
                     int roll = int(rng->bounded(1000));
-                    if (roll < int(600.0 * qBound(0.0, (ez - 0.50) / 0.50, 1.0)))
+                    const int sharp = int(300.0 + 500.0 * r723);          // TRACK_APP_BEAMS_R723
+                    if (roll < sharp)
                         w3 = 0;
-                    else if (roll < int(600.0 * qBound(0.0, (ez - 0.50) / 0.50, 1.0)) + int(500.0 * (1.0 - ez)))
+                    else if (roll < sharp + int(250.0 * (1.0 - ez)))
                         w3 = 2;
                     else
                         w3 = 1;
@@ -20332,6 +20357,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     const qreal zx = qBound(0.0, (fader - 0.50) / 0.50, 1.0);
                     if (isDrop && want > 0 && zx > 0.0 && rng->bounded(1000) < int(500.0 * zx * zx))
                         want = 0;
+                    // TRACK_APP_BEAMS_R723: ... and a die of its own on top (the draw above is left as it was: the rest of the show's dice stay)
+                    const quint32 die = ((quint32(secStart) * 2654435761u + quint32(sample) * 40503u + quint32(m_motionCursor) * 97u) >> 12) % 1000u;
+                    if (isDrop && want > 0 && die < quint32(300.0 + 350.0 * r723))
+                        want = 0;
                 }
                 m_zoom.insert(key, want);
                 int weight = samples == 1 ? 2 : autoLookWeight(autoLookKeys(castSet, energy), key);
@@ -20347,7 +20376,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             if (isDrop && (m_dropStyle == 1 || m_dropStyle == 5) && energy >= 0.55)     // hard, nervous
                 mode = 1;
             else if (isDrop == false && isBreak == false && energy >= 0.45
-                     && rng->bounded(1000) < int(500.0 * qBound(0.0, (energy - 0.45) / 0.45, 1.0)))
+                     && rng->bounded(1000) < int(500.0 * qBound(0.0, (energy - 0.45) / 0.45, 1.0))
+                     && want > 0)            // TRACK_APP_BEAMS_R723: a sharp one is sharp on all of them
                 mode = 2;                            // runde 292: 0 -> 1 in 2 over 45-90 % (was 1 in 3)
         }
         savedZoom(key, want, mode); // SAVED_LOOKS_ZOOM
@@ -25230,7 +25260,12 @@ TrackSweep TrackEngine::drawSweep(int tier, bool build, qreal prog, qreal energy
     if (tier > 0 && (e > 0.30 || tier == 2))
         shapes << int(EFX::Leaf) << int(EFX::Diamond) << int(EFX::Line2) << int(EFX::Circle)
                << int(EFX::SquareTrue);
-    if (tier > 0 && (e > 0.55 || tier == 2))
+    // TRACK_APP_FREEHEADS_R723: a break has six shapes instead of three, and the weaves come from the bottom of the slider (was: over 55 %)
+    if (laser == false && tier == 0)
+        shapes << int(EFX::Leaf) << int(EFX::Diamond) << int(EFX::Lissajous);
+    else if (laser == false && tier == 1 && e <= 0.30)
+        shapes << int(EFX::Leaf) << int(EFX::Diamond) << int(EFX::Line2);
+    if (tier > 0 && (e > 0.55 || tier == 2 || laser == false))
         shapes << int(EFX::Lissajous) << int(EFX::Square) << int(EFX::Lissajous) << int(EFX::Eight);
     if (tier == 2 && e > 0.45)
         shapes << int(EFX::SquareChoppy) << int(EFX::Diamond);

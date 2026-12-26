@@ -481,8 +481,8 @@ inline double trackFigTable(const double *at, const double *v, int n, double x)
             return x <= at[0] ? v[0] : v[i - 1] + (v[i] - v[i - 1]) * (x - at[i - 1]) / (at[i] - at[i - 1]);
     return v[n - 1];
 }
-/** Metres a beat at this slider: 0 a break, 1 a groove or a build, 2 a drop */
-inline double trackFigPace(int tier, double fader)
+/** Metres a beat at this slider: 0 a break, 1 a groove or a build, 2 a drop. As it was until R723 */
+inline double trackFigPaced(int tier, double fader)
 {
     static const double at[10] = { 0.05, 0.20, 0.35, 0.50, 0.60, 0.75, 0.80, 0.90, 0.995, 0.9951 };
     static const double v[3][10] = { { 0.049, 0.062, 0.079, 0.107, 0.129, 0.171, 0.189, 0.247, 0.247, 0.309 },
@@ -490,6 +490,19 @@ inline double trackFigPace(int tier, double fader)
                                      { 0.169, 0.295, 0.449, 0.588, 0.955, 1.555, 1.829, 2.510, 2.510, 3.138 } };
     return trackFigTable(at, v[tier < 0 ? 1 : (tier > 2 ? 2 : tier)], 10, fader);
 }
+/** TRACK_APP_HEADSPACE_R723 (Tobias at the rig, 12-26: "lidt mere bevaegelse paa movingheads i de lavere energier, de er meget langsomme. Taenker
+ *  de skal koere op til 100% paa 100% energi"): how many times quicker than that. A groove went at 11 % of the top pace at 35 on the slider, 16 %
+ *  at 50 and 41 % at 75: now 24, 33 and 51 %. From 90 on grooves and drops are as they were (80 % of the top until 99), a break is quicker
+ *  all the way and still the slowest */
+inline double trackFigQuick(int tier, double fader)
+{
+    static const double at[9] = { 0.05, 0.20, 0.35, 0.50, 0.60, 0.75, 0.80, 0.90, 1.0 };
+    static const double v[3][9] = { { 2.90, 2.75, 2.65, 2.40, 2.30, 2.10, 2.00, 1.80, 1.80 },
+                                    { 2.10, 2.15, 2.15, 2.10, 1.65, 1.25, 1.20, 1.00, 1.00 },
+                                    { 2.50, 2.15, 2.05, 2.00, 1.50, 1.15, 1.05, 1.00, 1.00 } };
+    return trackFigTable(at, v[tier < 0 ? 1 : (tier > 2 ? 2 : tier)], 9, fader);
+}
+inline double trackFigPace(int tier, double fader) { return trackFigPaced(tier, fader) * trackFigQuick(tier, fader); }
 /** The engine's own figures: how much of the pace they had is right now (80 % of the top from 90 to 99 %), and how much
  *  quicker the top is than here */
 inline double trackFigHold(int tier, double fader)
@@ -572,7 +585,7 @@ template <typename At> inline int trackFigRound(const TrackFigPlan &p, double ra
     const double way = trackFigWay(p, at), today = trackFigWas(width, height);
     if (way <= 0.05 || raw <= 0.0)
         return int(raw + 0.5);
-    const double want = raw * way / today / trackFigHold(tier, fader);
+    const double want = raw * way / today / trackFigHold(tier, fader) / trackFigQuick(tier, fader);
     auto fits = [&](int n) { return trackFigFit(p, n * beatMs / 1000.0, false, at); };
     auto choose = [&](double beats, double least, int stay) {
         const int n = trackFigLength(beats, least);
@@ -594,7 +607,7 @@ template <typename At> inline int trackFigRound(const TrackFigPlan &p, double ra
     };
     double least = 0.0;
     if (fader >= 0.80 && fader < 0.995)                      // the top is kept for 100 % (1.04: never its length by a hair)
-        least = 1.2 * choose(1.04 * raw * way / today / trackFigTop(tier, fader), 0.0, 0);
+        least = 1.2 * choose(1.04 * raw * way / today / trackFigTop(tier, fader) / trackFigQuick(tier, 1.0), 0.0, 0);
     if (was > 0 && was >= least && std::fabs(std::log(was / want)) < 0.24 && fits(was) >= 0.85)
         return was;
     return choose(want, least, was);
