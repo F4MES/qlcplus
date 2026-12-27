@@ -125,6 +125,7 @@ button{font-family:inherit;cursor:pointer}
 .b.on{background:var(--green);color:#0A2A0A}
 .b.gold{background:var(--gold);color:#1A1408}
 .b.blue{background:var(--blue);color:#06182A}
+.b.ice{background:#BFE3F2;color:#06182A}#freezeb.no{opacity:.32}   /* TRACK_APP_FREEZE_R727 */
 .b.white{background:#E9E9EE;color:#101010}
 .b.ring{box-shadow:inset 0 0 0 2px #E9E9EE}
 .b .sub{font-size:12px;font-weight:500;letter-spacing:0;margin-top:3px;opacity:.85}
@@ -350,9 +351,10 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
         <button class="b sm" data-c="calm" id="calm">CALM</button>
       </div>
       <div class="lbl">LOOK</div>
-      <div class="grid g2 two">
+      <div class="grid g3 two">
         <button class="b" data-c="next">NEXT LOOK</button>
         <button class="b" data-c="hold" id="holdb">HOLD</button>
+        <button class="b" id="freezeb">FREEZE<span class="sub">hold</span></button><!-- TRACK_APP_FREEZE_R727 -->
       </div>
       <!-- R468_RATE: the look right now - a tap rates it all, a hold picks one group -->
       <div class="grid g2 two" style="margin-top:8px" id="rateRow">
@@ -390,7 +392,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
         <button class="k big wind" id="cWind" data-id="WIND UP" data-p="1"><i class="fl2"></i><span class="two">WIND UP</span><span class="cnt"></span></button>
         <div class="k lift" id="cLift" data-id="LIFT" data-p="2"><i class="fl"></i><svg viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg><span>LIFT</span></div>
         <!-- TRACK_APP_CONTROL_PHONE3_R714: page 3, HANDS -->
-        <button class="k hk" data-id="ROULETTE" data-p="3" data-h="ROULETTE"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray=".1 4.6" stroke-width="3.4"/><circle cx="12" cy="3" r="2.6" fill="currentColor"/><path d="M12 9v4.5M9.8 11.6 12 13.8l2.2-2.2"/></svg><span>ROULETTE</span></button><button class="k hk" data-id="FIRE" data-p="3" data-h="FIRE"><svg viewBox="0 0 24 24"><path d="M12 21.5c-4 0-6.6-2.7-6.6-6.3 0-3.9 3.2-5.6 3.6-9.7C11.800 7 13 9.200 13 11.300c1-.7 1.500-1.700 1.600-3 2.500 1.900 4 4.300 4 7 0 3.600-2.600 6.200-6.600 6.200Z"/></svg><span>FIRE</span></button><button class="k hk" data-id="BOUNCE" data-p="3" data-h="BOUNCE"><svg viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M4 17 20 11 8 5"/><circle cx="6.8" cy="4.6" r="2.2" fill="currentColor"/></svg><span>BOUNCE</span></button><button class="k hk" data-id="SWING" data-p="3" data-h="SWING"><svg viewBox="0 0 24 24"><path d="M12 3v0M4 3h16M12 3 6 16"/><circle cx="5.2" cy="18" r="2.6"/><path d="M12 3l6 13" opacity=".45"/><circle cx="18.8" cy="18" r="2.6" opacity=".45"/></svg><span>SWING</span></button><button class="k hk" data-id="SPIN" data-p="3" data-h="SPIN"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 7.4V3M6.5 12a5.5 5.5 0 0 1 2-4.2M17.5 12a5.5 5.5 0 0 1-2 4.2"/></svg><span>SPIN</span></button><button class="k hk" data-id="PILLAR" data-p="3" data-h="PILLAR"><svg viewBox="0 0 24 24"><path d="M8 3h8M8 21h8M9.7 3v18M14.3 3v18"/><path d="M6 8.200a6 6 0 0 0 0 7.600M18 8.200a6 6 0 0 1 0 7.600" opacity=".7"/><path d="M3.100 5.700a10 10 0 0 0 0 12.600M20.900 5.700a10 10 0 0 1 0 12.600" opacity=".45"/></svg><span>PILLAR</span></button><button class="k hk" data-id="HARP" data-p="3" data-h="HARP"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M12 3c2 3-2 5 0 9s-1 6 0 9" stroke-width="2.6"/></svg><span>HARP</span></button><button class="k hk" data-id="LASER" data-p="3" data-h="LASER"><svg viewBox="0 0 24 24"><path d="M3.500 4v16M3.500 6h16M3.500 10.700h11.500M3.500 15.300h7.500M3.500 20h3.500"/><circle cx="20" cy="6" r="1.500" fill="currentColor"/><circle cx="15.500" cy="10.700" r="1.500" fill="currentColor"/><circle cx="11.500" cy="15.300" r="1.500" fill="currentColor"/><circle cx="7.500" cy="20" r="1.500" fill="currentColor"/></svg><span>LASER</span></button>
+        <button class="k hk" data-id="ROULETTE" data-p="3" data-h="ROULETTE"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray=".1 4.6" stroke-width="3.4"/><circle cx="12" cy="3" r="2.6" fill="currentColor"/><path d="M12 9v4.5M9.8 11.6 12 13.8l2.2-2.2"/></svg><span>ROULETTE</span></button><button class="k hk" data-id="FIRE" data-p="3" data-h="FIRE"><svg viewBox="0 0 24 24"><path d="M12 21.5c-4 0-6.6-2.7-6.6-6.3 0-3.9 3.2-5.6 3.6-9.7C11.800 7 13 9.200 13 11.300c1-.7 1.500-1.700 1.600-3 2.500 1.900 4 4.300 4 7 0 3.600-2.600 6.200-6.600 6.200Z"/></svg><span>FIRE</span></button><button class="k hk" data-id="BOUNCE" data-p="3" data-h="BOUNCE"><svg viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M4 17 20 11 8 5"/><circle cx="6.8" cy="4.6" r="2.2" fill="currentColor"/></svg><span>BOUNCE</span></button><button class="k hk" data-id="SWING" data-p="3" data-h="SWING"><svg viewBox="0 0 24 24"><path d="M12 3v0M4 3h16M12 3 6 16"/><circle cx="5.2" cy="18" r="2.6"/><path d="M12 3l6 13" opacity=".45"/><circle cx="18.8" cy="18" r="2.6" opacity=".45"/></svg><span>SWING</span></button><button class="k hk" data-id="SPIN" data-p="3" data-h="SPIN"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 7.4V3M6.5 12a5.5 5.5 0 0 1 2-4.2M17.5 12a5.5 5.5 0 0 1-2 4.2"/></svg><span>SPIN</span></button><button class="k hk" data-id="PILLAR" data-p="3" data-h="PILLAR"><svg viewBox="0 0 24 24"><path d="M8 3h8M8 21h8M9.7 3v18M14.3 3v18"/><path d="M6 8.200a6 6 0 0 0 0 7.600M18 8.200a6 6 0 0 1 0 7.600" opacity=".7"/><path d="M3.100 5.700a10 10 0 0 0 0 12.600M20.900 5.700a10 10 0 0 1 0 12.600" opacity=".45"/></svg><span>PILLAR</span></button><button class="k hk" data-id="SNAKE" data-p="3" data-h="SNAKE"><svg viewBox="0 0 24 24"><path d="M3.500 19.500c4 2.600 8.600 1.200 8-2.600s-6-4.200-4.600-8.200 6.600-4.400 9.600-2.600"/><circle cx="18.4" cy="7.3" r="2.2" fill="currentColor"/></svg><span>SNAKE</span></button><button class="k hk" data-id="HARP" data-p="3" data-h="HARP"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><path d="M12 3c2 3-2 5 0 9s-1 6 0 9" stroke-width="2.6"/></svg><span>HARP</span></button><button class="k hk" data-id="LASER" data-p="3" data-h="LASER"><svg viewBox="0 0 24 24"><path d="M3.500 4v16M3.500 6h16M3.500 10.700h11.500M3.500 15.300h7.500M3.500 20h3.500"/><circle cx="20" cy="6" r="1.500" fill="currentColor"/><circle cx="15.500" cy="10.700" r="1.500" fill="currentColor"/><circle cx="11.500" cy="15.300" r="1.500" fill="currentColor"/><circle cx="7.500" cy="20" r="1.500" fill="currentColor"/></svg><span>LASER</span></button>
         <div class="k nlk" id="cNext" data-id="NEXT LOOK" data-p="3"><canvas></canvas></div>
         <button class="k t bo" id="cBlack" data-id="BLACKOUT" data-p="123"><span>BLACKOUT</span></button>
         <button class="k t dk" id="cDark" data-id="DARK" data-p="123"><span class="two">DARK TO THE&nbsp;1</span><span class="cnt"></span></button>
@@ -751,6 +753,7 @@ holdButton($('blackout'), 'blackout', {});
 holdButton($('stutter'), 'stutter', {tapMs: 250});
 holdButton($('flash'), 'flash', {momentary: true});
 holdButton($('flashc'), 'flashc', {momentary: true});   // TRACK_APP_FLASHCOLOUR_R610
+holdButton($('freezeb'), 'freeze', {momentary: true});   // TRACK_APP_FREEZE_R727: all stands still while the finger is on it
 // TRACK_APP_PHONE_R705: on the tap, not on the landing - a swipe that began on a chip armed the HIT
 $('rates').addEventListener('click', e => { const c = e.target.closest('[data-r]'); if (c) { send('stutterRate|' + c.dataset.r); } });
 $('kinds').addEventListener('click', e => { const c = e.target.closest('[data-k]'); if (c) { send('hit|' + c.dataset.k); } });
@@ -1071,9 +1074,9 @@ const Ctl = (() => {
      in the same place on every page). Each gives the room and every key as {id, x, y, w, h} in px of the whole page. k = what sort of key, side = the wall
      a place is, vert = its word stands up, row = icon beside the word. Page 3 (R714) is in them already ================= */
   /* R717: which of MIDNIGHT, ON TOP and PILLAR the app has (an app without one: the page as it was) */
-  const NEW = {mid: true, top: true, pil: true, whi: true};      // (whi: R718's WHITE)
+  const NEW = {mid: true, top: true, pil: true, whi: true, snk: true};      // (whi: R718's WHITE, snk: R727's SNAKE)
   const MEASURES = (() => {
-    const R=Math.round
+    const R=Math.round,HANDS=()=>['SPIN','PILLAR','SNAKE','HARP','LASER'].filter(id=>id==='PILLAR'?NEW.pil:id==='SNAKE'?NEW.snk:true)      /* TRACK_APP_SNAKE_R727: page 3's keys beside the four */
     /* the phone. hd = the line on top, tb = the tabs. PHONE's own: `low` can be asked for (fit() takes the one with the bigger room), its column is never under 89 (LIFT and the colours, 42 each), and on 320 px the places are narrower */
     function phone(pg,W,H,low=H<700){
       const hd=low?52:66,tb=low?44:54,p=low?6:8,g=low?5:6,x=p,y=hd+p,w=W-2*p,h=H-hd-tb-2*p,K=[],kh=NEW.top||NEW.pil?44:40   /* R717: no key under 44 */
@@ -1090,7 +1093,7 @@ const Ctl = (() => {
         else{add('LIFT',sx,y,sw,rh,{k:'lift'});line(INK,x,uy,w,ih,3,ink)}
         const s=W<340?44:low?47:50,a=W<340?44:low?54:56,L=['CROWD','ROOF','FLIP'];L.forEach((id,i)=>add(id,x+w-(3-i)*s-(2-i)*g,cy,s,ch,{k:'pad',small:1}));const cw=w-3*(s+g),m=cw-2*(a+g),q=(ch-g)/2
         add('LEFT',x,cy,a,ch,{k:'place',side:'left'});add('BACK',x+a+g,cy,m,q,{k:'place',side:'top',row:1});add('DJ',x+a+g,cy+q+g,m,q,{k:'place',side:'bottom',row:1});add('RIGHT',x+a+m+2*g,cy,a,ch,{k:'place',side:'right'})}
-      if(pg===3){add('NEXT LOOK',sx,y,sw,rh,{k:'next'});const q=(uh-g)/2;line(['ROULETTE','FIRE','BOUNCE','SWING'],x,uy,w,q,g,PAD);line(NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER'],x,uy+q+g,w,q,g,id=>({k:'pad',on:id==='LASER'}))}
+      if(pg===3){add('NEXT LOOK',sx,y,sw,rh,{k:'next'});const q=(uh-g)/2;line(['ROULETTE','FIRE','BOUNCE','SWING'],x,uy,w,q,g,PAD);line(HANDS(),x,uy+q+g,w,q,g,id=>({k:'pad',on:id==='LASER'}))}
       if(NEW.top&&NEW.whi){const u=w-4*g,f=[.235,.265,.175,.165,.16];let xx=x;['BLACKOUT','DARK','WHITE','ON TOP','PAGE'].forEach((id,i)=>{add(id,xx,by,u*f[i],bh,{k:id==='PAGE'?'page':'dark',one:1});xx+=u*f[i]+g})}      /* R718: five; none under 44 (320 px: 46) */
       else if(NEW.top){const u=w-3*g,f=W<340?[.26,.26,.165,.315]:[.235,.295,.18,.29];let xx=x;['BLACKOUT','DARK','ON TOP','PAGE'].forEach((id,i)=>{add(id,xx,by,u*f[i],bh,{k:id==='PAGE'?'page':'dark',one:1});xx+=u*f[i]+g})}
       else{const u=(w-2*g)/3.4;add('BLACKOUT',x,by,u,bh,{k:'dark',one:1});add('DARK',x+u+g,by,1.26*u,bh,{k:'dark',one:1});add('PAGE',x+2.26*u+2*g,by,1.14*u,bh,{k:'page'})}
@@ -1115,11 +1118,11 @@ const Ctl = (() => {
         if(pg===1&&NEW.mid){const s=R(rw*.15);add('AGAIN',rx0,ry,rw-3*(s+p),row,{k:'again'});add('MIDNIGHT',rx0+rw-3*s-2*p,ry,s,row,{k:'tile',row:1});add('BALL',rx0+rw-2*s-p,ry,s,row,{k:'tile',row:1});add('WAIT FOR',rx0+rw-s,ry,s,row,{k:'tile'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
         else if(pg===1){const s=R(rw*.17);add('AGAIN',rx0,ry,rw-2*(s+p),row,{k:'again'});add('BALL',rx0+rw-2*s-p,ry,s,row,{k:'tile',row:1});add('WAIT FOR',rx0+rw-s,ry,s,row,{k:'tile'});add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
         if(pg===2){line(INK,rx0,ry,rw,row,p,ink);col(['CROWD','ROOF','FLIP'],lx,y3,k,PAD);add('LIFT',rx,y0,c,rEnd-y0,{k:'lift'})}
-        if(pg===3){add('NEXT LOOK',rx0,ry,rw,row,{k:'next',flat:1});const l=NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER'],n=l.length;col(l,rx,rEnd-n*k4-(n-1)*p,k4,id=>({k:'pad',on:id==='LASER'}))}}
+        if(pg===3){add('NEXT LOOK',rx0,ry,rw,row,{k:'next',flat:1});const l=HANDS(),n=l.length,z=Math.min(k4,Math.floor((rEnd-y0-(n-1)*p)/n));col(l,rx,rEnd-n*z-(n-1)*p,z,id=>({k:'pad',on:id==='LASER'}))}}
       else{const t=56
         if(pg===1){if(NEW.mid){col(['WAIT FOR','MIDNIGHT','BALL'],lx,y3,k,{k:'tile'});add('AGAIN',rx,y3,c,3*k+2*p,{k:'againt'})}else{col(['WAIT FOR','BALL'],lx,y3+k+p,k,{k:'tile'});add('AGAIN',rx,y3+k+p,c,2*k+p,{k:'againt'})}add('WIND UP',rx,y4,c,rEnd-y4,{k:'pad'})}
         if(pg===2){col(['CROWD','ROOF','FLIP'],lx,y3,k,PAD);const q=Math.min(t,Math.floor((y3-gg-y0-3*p)/4));if(q>=44){col(INK.slice(0,4),lx,y0,q,ink);col(INK.slice(4),rx,y0,q,ink);add('LIFT',rx,y0+4*(q+p)-p+gg,c,rEnd-y0-4*(q+p)+p-gg,{k:'lift'})}else{const L=rEnd-y0,z=Math.min(t,52);col(INK,rx,y0,z,ink);add('LIFT',rx,y0+8*(z+p)-p+gg,c,L-8*(z+p)+p-gg,{k:'lift'})}}
-        if(pg===3){const l=NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER'];col(l,lx,y4-gg-l.length*(k+p)+p,k,id=>({k:'pad',on:id==='LASER'}));add('NEXT LOOK',rx,y0,c,rEnd-y0,{k:'next'})}}
+        if(pg===3){const l=HANDS(),n=l.length,z=Math.min(k,Math.floor((y4-gg-y0-(n-1)*p)/n));col(l,lx,y4-gg-n*(z+p)+p,z,id=>({k:'pad',on:id==='LASER'}));add('NEXT LOOK',rx,y0,c,rEnd-y0,{k:'next'})}}
       return{room,keys:K,hd,tb,tabs:{x:room.x,y:H-tb,w,h:tb},W,H,ly,k,k4,c,gg}}
     /* a phone on its side (he had no picture of it): the room lies between two columns, all the height that is free */
     function flat(pg,W,H,turn='L'){
@@ -1129,7 +1132,7 @@ const Ctl = (() => {
       if(pg===1){const q=(u-p)/2,s=(u-3*p)/4;line(['BARS','STROBES'],lx,y0,c,q,{k:'pad'});line(['HEADS','LASER'],lx,y0+q+p,c,q,{k:'pad'});if(NEW.mid){const v=(u-3*p)/5;add('AGAIN',rx,y0,c,v,{k:'again'});line(['BALL','MIDNIGHT'],rx,y0+v+p,c,v,{k:'tile'});add('WAIT FOR',rx,y0+2*(v+p),c,v,{k:'tile'});add('WIND UP',rx,y0+3*(v+p),c,2*v,{k:'pad'})}else{add('AGAIN',rx,y0,c,s*1.1,{k:'again'});line(['BALL','WAIT FOR'],rx,y0+s*1.1+p,c,s,{k:'tile'});add('WIND UP',rx,y0+s*2.1+2*p,c,u-s*2.1-2*p,{k:'pad'})}}
       if(pg===2){const q=(u-3*p)/4,SD=turn==='L'?{LEFT:'top',DJ:'left',BACK:'right',RIGHT:'bottom'}:{LEFT:'bottom',DJ:'right',BACK:'left',RIGHT:'top'},P=id=>({k:'place',side:SD[id]}),T=turn==='L'?['LEFT','DJ','BACK','RIGHT']:['RIGHT','BACK','DJ','LEFT'],lw=44,cw=c-lw-p
         ;[[T[0]],[T[1],T[2]],[T[3]]].forEach((l,i)=>line(l,lx,y0+i*(q+p),c,q,P));line(['CROWD','ROOF','FLIP'],lx,y0+3*(q+p),c,q,{k:'pad'});add('LIFT',rx+cw+p,y0,lw,u,{k:'lift'});[['blue','cyan'],['green','magenta'],['orange','red'],['white','AUTO']].forEach((l,i)=>line(l,rx,y0+i*(q+p),cw,q,id=>({k:id==='AUTO'?'auto':'ink'})))}
-      if(pg===3){const q=(u-p)/2,lw=44,cw=c-lw-p;line(['ROULETTE','FIRE'],lx,y0,c,q,{k:'pad'});line(['BOUNCE','SWING'],lx,y0+q+p,c,q,{k:'pad'});(NEW.pil?['SPIN','PILLAR','HARP','LASER']:['SPIN','HARP','LASER']).forEach((id,i,l)=>{const n=l.length,v=(u-(n-1)*p)/n;add(id,rx,y0+i*(v+p),cw,v,{k:'pad'})});add('NEXT LOOK',rx+cw+p,y0,lw,u,{k:'next'})}
+      if(pg===3){const rs=NEW.snk?3:2,q=(u-(rs-1)*p)/rs,lw=44,cw=c-lw-p;line(['ROULETTE','FIRE'],lx,y0,c,q,{k:'pad'});line(['BOUNCE','SWING'],lx,y0+q+p,c,q,{k:'pad'});if(NEW.snk)add('SNAKE',lx,y0+2*(q+p),c,q,{k:'pad'});HANDS().filter(id=>id!=='SNAKE').forEach((id,i,l)=>{const n=l.length,v=(u-(n-1)*p)/n;add(id,rx,y0+i*(v+p),cw,v,{k:'pad'})});add('NEXT LOOK',rx+cw+p,y0,lw,u,{k:'next'})}
       return{room,keys:K,low:true,hd,tb,W,H}}
     return {phone, pad, flat};
   })();
@@ -1363,7 +1366,7 @@ const Ctl = (() => {
        four beams nearest to his finger are drawn here at once; the light itself comes with the room's drawing
      - what runs comes with each answer (trackphone3.cpp movingHands()) and glides between two of them */
   const P3 = (() => {
-    const KEYS = ['ROULETTE', 'FIRE', 'BOUNCE', 'SWING', 'SPIN', 'PILLAR', 'HARP', 'LASER'], WHOLE = {LASER: 1, HARP: 1, FIRE: 1}, QUICK = 16, TAU = 2 * Math.PI;
+    const KEYS = ['ROULETTE', 'FIRE', 'BOUNCE', 'SWING', 'SPIN', 'PILLAR', 'SNAKE', 'HARP', 'LASER'], WHOLE = {LASER: 1, HARP: 1, FIRE: 1}, QUICK = 16, TAU = 2 * Math.PI;
     const has = () => !!(J.hk && J.hk.length), chosen = () => st('kc') || '', goes = w => { const g = (J.go || []).find(a => a[0] === w); return g ? g[1] : 0; }, dropOf = w => { const g = (J.go || []).find(a => a[0] === w); return g && g[2] || 0; }, lit = w => (J.hn || []).includes(w);
     let geo = null, geoAt = -9999, geoOf = null, none = false, came_ = true;
 
@@ -1475,6 +1478,7 @@ const Ctl = (() => {
         else if (w === 'L') o.L = {lit: a[0] || ''};
         else if (w === 'M') o.M = {s: a[0], left: n[1], frac: TH(n[2])};                                                    // TRACK_APP_MIDNIGHT_R717
         else if (w === 'C') o.C = {s: a[0], x: TH(n[1]), y: TH(n[2]), r: TH(n[3]), b: TH(n[4])};                            // TRACK_APP_PILLAR_R717
+        else if (w === 'K') { const way = []; for (let i = 2; i + 1 < n.length; i += 2) way.push([TH(n[i]), TH(n[i + 1])]); o.K = {s: a[0], lit: a[1] || '', way}; }          // TRACK_APP_SNAKE_R727
         else if (w === 'P') o.P = {s: a[0], a: TH(n[1]), rate: TH(n[2]), left: TH(n[3])};
         else if (w === 'N') o.N = {y: TH(n[0]), from: n[1], s: a[2], left: TH(n[3])};
         else if (w === 'B') o.B = q.slice(2).split('~').filter(b => b).map(b => { const a = b.split(' '), n = a.map(Number), hand = a[0] === 'h', at = hand ? 9 : 5, way = []; for (let i = at; i + 1 < n.length; i += 2) way.push([TH(n[i]), TH(n[i + 1])]);
@@ -1489,10 +1493,11 @@ const Ctl = (() => {
       if (o.F && was.F) o.F = Object.assign({}, is.F, {v: L(was.F.v, is.F.v)});
       if (o.P && was.P) { const w = is.P.a - was.P.a; o.P = Object.assign({}, is.P, {a: was.P.a + (FR(w / TAU + .5) * TAU - Math.PI) * u}); }
       if (o.C) { const w = was.C, rate = w ? FR(is.C.b - w.b + 1) / d : 0; o.C = Object.assign({}, is.C, {b: FR(is.C.b + rate * Math.min(150, Math.max(0, app() - is.at))), r: w ? M(w.r, is.C.r) : is.C.r}); }
+      if (o.K && was.K && was.K.way.length === is.K.way.length) o.K = Object.assign({}, is.K, {way: is.K.way.map((p, i) => [M(was.K.way[i][0], p[0]), M(was.K.way[i][1], p[1])])});
       if (o.N && was.N) o.N = Object.assign({}, is.N, {y: M(was.N.y, is.N.y)});
       if (o.B && was.B) o.B = is.B.map(b => { const a = was.B.find(q => q.n === b.n); return a && a.hand === b.hand ? Object.assign({}, b, {x: M(a.x, b.x), y: M(a.y, b.y), way: a.way.length === b.way.length ? b.way.map((p, i) => [M(a.way[i][0], p[0]), M(a.way[i][1], p[1])]) : b.way}) : b; });
       return o; }
-    const running3 = () => !!(is.T || is.S || is.R || is.F || is.H || is.P || is.C || is.B || is.N);
+    const running3 = () => !!(is.T || is.S || is.R || is.F || is.H || is.P || is.C || is.K || is.B || is.N);
 
     /* the thin lines of the 48 beams, and those that are plucked or under a finger */
     const HEAT = ['#3a0602', '#8a1406', '#e03010', '#ff7a1a', '#ffc04a', '#ffecc0'], heat = t => { t = CL(t) * 5; const i = Math.min(4, Math.floor(t)); return mixc(HEAT[i], HEAT[i + 1], t - i); };
@@ -1524,6 +1529,9 @@ const Ctl = (() => {
       if (o.C) { const q = o.C, p = [q.x, q.y], f = (1 - q.b) * (1 - q.b), core = 15 * k, own = hands.filter(f => f.w === 'PILLAR'), s = own.length === 1 && q.s === 'ring' ? spot(own[0]) : null, r = (s ? Math.hypot((s.x - q.x) * A, s.y - q.y) : q.r) * H;
         if (q.s === 'burst') ring(p, core, 3, .6); else { ring(p, core * (.45 + .55 * f), 0, .25 + .6 * f, '#fff'); ring(p, core, 3); if (r > core) { ring(p, r, 2, .9); if (q.b > .02 && q.b < .98) ring(p, core + (r - core) * q.b, 3.5, .65 * (1 - .6 * q.b)); } } }
       else if (key === 'PILLAR') { ring([.350, .3165], 15 * k, 2.5, .5); ring([.350, .3165], .16 * H, 2, .3); }
+      /* SNAKE (TRACK_APP_SNAKE_R727): its body along the way it went; a head that comes unseen is only a ring */
+      if (o.K) { const q = o.K, w = q.way; for (let i = w.length - 1; i > 0; i--) path([w[i], w[i - 1]], (4.5 - .22 * i) * k, .8 - .045 * i); for (let i = w.length - 1; i >= 0; i -= 2) { const j = i / 2, r = (i ? 9 - .8 * j : 13) * k; if (q.lit[j] === '1') ring(w[i], r, 0, 1 - .07 * j, '#fff'); else ring(w[i], r, 1.6, .5); } if (w.length && q.s === 'coil') ring(w[0], 20 * k, 2.5, .9); }
+      else if (key === 'SNAKE') { const w = [...Array(13)].map((_, i) => off(C, (i - 6) * .03, .045 * Math.sin(i * Math.PI / 4))); path(w, 3, .4); ring(w[12], 11 * k, 2.5, .6); }
       /* ROULETTE */
       if (o.R || key === 'ROULETTE') { const r = o.R; if (geo) geo.ri.forEach(p => ring(p, 5 * k, 1.6, r ? .35 : .5)); if (r) { if (r.s === 'win') ring(r.g || [r.x, r.y], 24 * k, 3.5); else { if (!(r.s === 'run' && r.left < 1)) ring([r.x, r.y], 13 * k, 3.5); if (r.g) ring(r.g, 18 * k, 2, .8); } } }
       /* FIRE: how hot it is, round the finger */
@@ -1696,7 +1704,7 @@ const Ctl = (() => {
     const were = $('cw').classList.contains('hid'), w = which(), alive_ = J.r === 1; if (w === were) fit();       // it has come or gone
     cls(root, 'idle', !alive_ && !w);
     { const e = $('cWhy'), y = J.r === 0 && !w && !night().s && J.y || ''; put(e, y); cls(e, 'hid', !y); if (y) { e.style.left = cs.offsetLeft + 'px'; e.style.top = cs.offsetTop + 'px'; e.style.width = cs.offsetWidth + 'px'; e.style.height = cs.offsetHeight + 'px'; } }     // TRACK_APP_CONTROLSTART_R719: why it is dimmed
-    if (J.r !== undefined) { const has = {mid: J.mn !== undefined, top: J.tp !== undefined, whi: J.wh !== undefined, pil: (J.hk || []).includes('PILLAR') || !(J.hk || []).length && NEW.pil}; if (Object.keys(has).some(k => has[k] !== NEW[k])) { Object.assign(NEW, has); fit(); } cls($('cMid'), 'offg', J.mn === 0 && !night().s); }     // R717
+    if (J.r !== undefined) { const has = {mid: J.mn !== undefined, top: J.tp !== undefined, whi: J.wh !== undefined, pil: (J.hk || []).includes('PILLAR') || !(J.hk || []).length && NEW.pil, snk: (J.hk || []).includes('SNAKE') || !(J.hk || []).length && NEW.snk}; if (Object.keys(has).some(k => has[k] !== NEW[k])) { Object.assign(NEW, has); fit(); } cls($('cMid'), 'offg', J.mn === 0 && !night().s); }     // R717
     const hue = col(J.hu || S.colour || 'blue'); if (hue !== wasHue) { wasHue = hue; root.style.setProperty('--hc', hue); }
     // the line on top
     const kind = S.override || S.state || 'normal', pill = $('cPill'); put(pill, S.beats > 0 ? kind.toUpperCase() : '—'); pill.style.background = S.beats > 0 ? SECTION_COL[kind] || SECTION_COL.normal : '#2A2A30'; cls(pill, 'pinned', S.override);
@@ -2017,6 +2025,7 @@ function render() {
   cls(document.querySelector('[data-c="hazeAuto"]'), 'on', S.hazeAuto === true);   // R484_HZ_PHONE_AUTO_DRAW
   const calm = $('calm'); cls(calm, 'blue', S.calm > 0); calm.firstChild.textContent = S.calm > 0 ? 'CALM ' + S.calm : 'CALM';   // TRACK_APP_UI_R700: blue with the bars left, as the desk
   cls($('holdb'), 'gold', S.hold);
+  cls($('freezeb'), 'ice', S.freeze || holding.freeze); cls($('freezeb'), 'no', S.freezeOk === false);   // TRACK_APP_FREEZE_R727
   cls($('stutter'), 'gold', S.stutter);
   [...$('rates').children].forEach(c => cls(c, 'on', +c.dataset.r === S.stutterRate));
   cls($('blackout'), 'red', S.blackout);   // TRACK_APP_UI_R700: red, as the desk
@@ -2337,7 +2346,7 @@ function mockApply(cmd) {
   }
   if (c === 'update') { S.upd.st = S.show ? 3 : S.upd.found ? 1 : 2; render(); return; }   // R474_UPDATE (R475_PHONE_MOCK)
   const m = {show: () => { S.show = on; delete S.hazeClose; }, hazeContinue: () => { S.haze = (S.hazeClose || {}).from || 0; delete S.hazeClose; }, energy: () => { S.roomAuto = false; S.energy = +a[1]; }, energyAuto: () => S.roomAuto = true,
-    calm: () => S.calm = S.calm > 0 ? 0 : 16, hold: () => S.hold = !S.hold, blackout: () => S.blackout = on, stutter: () => S.stutter = on,
+    calm: () => S.calm = S.calm > 0 ? 0 : 16, hold: () => S.hold = !S.hold, freeze: () => S.freeze = on, blackout: () => S.blackout = on, stutter: () => S.stutter = on,
     stutterRate: () => S.stutterRate = +a[1], hit: () => { S.hitKind = +a[1]; if (+a[1] > 0) S.hitLast = +a[1]; }, flash: () => S.flash = on,
     flashc: () => S.flashc = on,   // TRACK_APP_FLASHCOLOUR_R610 (mock)
     laser: () => { S.laser[a[1]] = a[2] === '1'; S.groups.forEach(g => { if (g.ani) g.enabled = S.laser.engine || S.laser.control; }); },   // TRACK_APP_LASERSWITCH_R712 (mock)
