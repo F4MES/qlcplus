@@ -2955,6 +2955,7 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("fan"), QStringLiteral("FAN SPEED"), MidiFader);
     add(QStringLiteral("nextLook"), QStringLiteral("NEXT LOOK"), MidiButton);
     add(QStringLiteral("hold"), QStringLiteral("HOLD"), MidiButton);
+    add(QStringLiteral("freeze"), QStringLiteral("FREEZE"), MidiHold);         // TRACK_APP_FREEZE_R727
     add(QStringLiteral("calm"), QStringLiteral("CALM"), MidiButton);
     add(QStringLiteral("stutter"), QStringLiteral("STUTTER"), MidiHold);
     add(QStringLiteral("blackout"), QStringLiteral("BLACKOUT"), MidiHold);
@@ -3450,6 +3451,11 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                     m_engine->setFlashColour(true);
                 }
             }
+            else if (target == QLatin1String("freeze"))       // TRACK_APP_FREEZE_R727: as FLASH WHITE
+            {
+                m.armed = (pc >= 384 && pc <= 511 && m.armed) == false;
+                m_engine->freezeHand(1, m.armed);
+            }
             else if (target == QLatin1String("blackout"))
             {
                 if (m_engine->blackout())
@@ -3495,6 +3501,8 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                 m_engine->setFlash(false);
             else if (target == QLatin1String("flashColour"))
                 m_engine->setFlashColour(false);  // TRACK_APP_FLASHCOLOUR_R610
+            else if (target == QLatin1String("freeze"))
+                m_engine->freezeHand(1, false);   // TRACK_APP_FREEZE_R727
             else if (target == QLatin1String("blackout"))
                 m_engine->setBlackout(false);
             else if (target == QLatin1String("stutter") && now - m.pressMs >= TRACK_MIDI_TAP_MS)
@@ -3851,6 +3859,8 @@ void TrackManager::midiRelease(MidiMap &m)
             m_engine->setFlash(false);
         else if (m.target == QLatin1String("flashColour"))
             m_engine->setFlashColour(false);      // TRACK_APP_FLASHCOLOUR_R610
+        else if (m.target == QLatin1String("freeze"))
+            m_engine->freezeHand(1, false);       // TRACK_APP_FREEZE_R727
         else if (m.target == QLatin1String("blackout"))
         {
             if (m.boGen == m_r561BoOff)          // TRACK_APP_FIX_R570: a stale hold lets nothing go
@@ -4577,6 +4587,7 @@ void TrackManager::midiTick()
  * ===================================================================== */
 
 #define TRACK_REMOTE_GONE_MS 1200
+#define TRACK_REMOTE_FREEZE_MS 600       // TRACK_APP_FREEZE_R727: a whole room stands still for that finger: sooner
 
 // R463_RM_ARGS: a number, or nothing - a word where a number belongs is refused,
 // not read as 100 (MASTER, a trim) or 0
@@ -4599,6 +4610,8 @@ static bool remoteHeldOn(TrackEngine *e, const QString &what)
         return e->haze() > e->hazeRest() + 0.001;   // R484_HZ_PHONE_ON: held = over its rest
     if (what == QLatin1String("flashc"))
         return e->flashColourHeld();                // TRACK_APP_BUGROUND_R612 (was flashingColour, R610)
+    if (what == QLatin1String("freeze"))
+        return e->freezing();                       // TRACK_APP_FREEZE_R727
     return e->flashing();
 }
 
@@ -4625,7 +4638,7 @@ void TrackManager::remoteWatch()
             m_remoteHeldMs.remove(what);
             continue;
         }
-        if (now - m_remoteHeldMs.value(what, 0) < TRACK_REMOTE_GONE_MS)
+        if (now - m_remoteHeldMs.value(what, 0) < (what == QLatin1String("freeze") ? TRACK_REMOTE_FREEZE_MS : TRACK_REMOTE_GONE_MS))
             continue;
         if (what == QLatin1String("blackout"))
             m_engine->setBlackout(false);
@@ -4641,6 +4654,8 @@ void TrackManager::remoteWatch()
         }
         else if (what == QLatin1String("flashc"))
             m_engine->setFlashColour(false);        // TRACK_APP_FLASHCOLOUR_R610
+        else if (what == QLatin1String("freeze"))
+            m_engine->freezeHand(2, false);         // TRACK_APP_FREEZE_R727
         else
             m_engine->setFlash(false);
         qDebug() << "[TRACK remote] the phone went quiet - let go of" << what;
@@ -4664,6 +4679,8 @@ void TrackManager::remoteHeld(const QString &what, bool on, const QStringList &a
             m_remoteTimer.setInterval(300);
             m_remoteTimerOn = true;
         }
+        if (what == QLatin1String("freeze"))
+            m_remoteTimer.setInterval(100);         // TRACK_APP_FREEZE_R727
         if (m_remoteTimer.isActive() == false)
             m_remoteTimer.start();
     }
@@ -4782,6 +4799,8 @@ QString TrackManager::remoteState()
         o.insert(QStringLiteral("roomAuto"), e->roomAuto());
         o.insert(QStringLiteral("calm"), e->calmBarsLeft());
         o.insert(QStringLiteral("hold"), e->hold());
+        o.insert(QStringLiteral("freeze"), e->freezing());               // TRACK_APP_FREEZE_R727
+        o.insert(QStringLiteral("freezeOk"), e->freezeReady());
         o.insert(QStringLiteral("blackout"), e->blackout());
         o.insert(QStringLiteral("stutter"), e->stutter());
         o.insert(QStringLiteral("stutterRate"), e->stutterRate());
@@ -5006,6 +5025,12 @@ QString TrackManager::remoteCommand(const QString &line)
         e->next();
     else if (cmd == QStringLiteral("hold"))
         e->setHold(!e->hold());
+    else if (cmd == QStringLiteral("freeze"))       // TRACK_APP_FREEZE_R727: freeze|1|held, freeze|0
+    {
+        const bool on = a.value(1) == QStringLiteral("1");
+        e->freezeHand(2, on);
+        remoteHeld(QStringLiteral("freeze"), on, a);
+    }
     else if (cmd == QStringLiteral("blackout"))
     {
         const bool on = a.value(1) == QStringLiteral("1");

@@ -113,6 +113,7 @@ private:
     void bounce(const QVariantMap &m);
     void spin(const QVariantMap &m);
     void pillar(const QVariantMap &m);       // TRACK_APP_PILLAR_R717
+    void snake(const QVariantMap &m);        // TRACK_APP_SNAKE_R727
     void beams(const QVariantMap &harp, const QVariantMap &laser);
     void rest();
     void out(const Burst &b);

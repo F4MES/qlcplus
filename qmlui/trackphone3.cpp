@@ -503,6 +503,12 @@ QString TrackPhone::movingHands() const
             v << state;
             n(m, "x"); n(m, "y"); n(m, "r"); n(m, "beat");
         }
+        else if (name == QLatin1String("SNAKE"))                 // TRACK_APP_SNAKE_R727
+        {
+            sign = QStringLiteral("K");
+            v << state << digits("lit", 1.0);
+            many(m.value(QStringLiteral("way")));
+        }
         else if (name == QLatin1String("BOUNCE"))
         {
             sign = QStringLiteral("B");

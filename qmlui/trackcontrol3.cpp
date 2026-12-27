@@ -52,6 +52,7 @@
 #include "trackaim.h"
 #include "trackbeam.h"
 #include "trackhandaim.h"
+#include "tracksnake.h"                  // TRACK_APP_SNAKE_R727
 #define CONTROL_AIMS3 1
 #else
 #define CONTROL_AIMS3 0
@@ -94,7 +95,7 @@ struct TrackControl::Hands
 
 namespace
 {
-const char *const handOrder[] = { "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "PILLAR", "HARP", "LASER" };      // the mockup's, and PILLAR (R717)
+const char *const handOrder[] = { "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "PILLAR", "SNAKE", "HARP", "LASER" };      // the mockup's, PILLAR (R717) and SNAKE (R727)
 const qreal beamLong = 0.085;            // a laser bar is this long, of the room's length (trackcontrol.cpp's barLong)
 
 QVariantMap marksMap(const TrackHandMarks &m)
@@ -149,6 +150,7 @@ TrackControl::Hands *TrackControl::hands()
             set.add(p);
 #endif
 #if CONTROL_AIMS3
+        set.add(new TrackSnake);                 // TRACK_APP_SNAKE_R727
         set.stage.sees = [this](const TrackHandVec &p) {
             int n = 0;
             for (const TrackHandLamp &l : m_hands->set.stage.lamps)
@@ -340,6 +342,8 @@ QStringList TrackControl::handKeys(bool tonight) const
     for (const char *name : handOrder)
     {
         const bool more = std::string(name) == "BOUNCE" || std::string(name) == "SPIN", beams = std::string(name) == "HARP" || std::string(name) == "LASER";
+        if (std::string(name) == "SNAKE" && CONTROL_AIMS3 == 0)
+            continue;                            // (TRACK_APP_SNAKE_R727: it is made of the heads' aims)
         if ((more == false || CONTROL_HANDS2) && (beams ? bars : heads))
             out << QLatin1String(name);
     }
@@ -568,6 +572,19 @@ bool TrackControl::hand3(const QString &what, bool down)
             set.said(p);
         }
     }
+#if CONTROL_AIMS3
+    else if (what == QLatin1String("hand-snake"))
+    {
+        TrackSnake *p = static_cast<TrackSnake *>(set.play("SNAKE"));            // TRACK_APP_SNAKE_R727: it sets out from the middle of the floor
+        if (set.state(p) != 0)
+            set.give("SNAKE");
+        else if (handBegins(p))
+        {
+            p->go(set.begins(p));
+            set.said(p);
+        }
+    }
+#endif
     else if (what == QLatin1String("hand-two-go"))
     {
         if (m_hands->heard.contains(HAND_KNOB_TWO))
@@ -666,6 +683,8 @@ QList<QStringList> TrackControl::midiTargets3() const
         add("hand-swing", "SWING", 1);
         add("hand-pillar", "PILLAR", 1);         // TRACK_APP_PILLAR_R717
         add("hand-pillar-reach", "PILLAR REACH", 0);
+        if (keys.contains(QLatin1String("SNAKE")))
+            add("hand-snake", "SNAKE", 1);       // TRACK_APP_SNAKE_R727
 #if CONTROL_HANDS2
         const std::vector<TrackHandTarget> &more = trackHandsMoreTargets();
         for (const TrackHandTarget &t : more)
@@ -1253,7 +1272,7 @@ void TrackControl::aims3(QSet<int> *chosen)
     // turns(): a head that a play turns goes where the play has it, whatever stands or loops under it
     if (m_hands.isNull() || m_hands->shown == false || m_hands->frame.size() != size_t(m_lamps.count()))
         return;
-    const TrackHand *fire = m_hands->set.play("FIRE"), *pillar = m_hands->set.play("PILLAR");
+    const TrackHand *fire = m_hands->set.play("FIRE"), *pillar = m_hands->set.play("PILLAR"), *snake = m_hands->set.play("SNAKE");
     for (int i = 0; i < m_turns.count(); i++)
     {
         Turn &t = m_turns[i];
@@ -1303,7 +1322,7 @@ void TrackControl::aims3(QSet<int> *chosen)
         }
         a.quick = qBound(1.0, f.quick, 200.0);
         a.zoom = f.pool > 0.0 ? trackBeamFor(f.way >= 0.0 ? f.way : qMin(way, 1.5), h->high, f.pool) : -1.0;
-        t.open = (fire != nullptr && fire->lives()) || (pillar != nullptr && pillar->lives()) ? CONTROL_HANDS_OPEN_BANG : CONTROL_HANDS_OPEN;
+        t.open = (fire != nullptr && fire->lives()) || (pillar != nullptr && pillar->lives()) || (snake != nullptr && snake->lives()) ? CONTROL_HANDS_OPEN_BANG : CONTROL_HANDS_OPEN;
         m_aims.insert(i, a);
         m_atFinger.remove(t.fixture);
         chosen->insert(i);

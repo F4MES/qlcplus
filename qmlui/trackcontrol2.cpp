@@ -924,9 +924,32 @@ void TrackControl::pourBack()
     pourRun(QString(), 0.5, 0.02);
 }
 
+void TrackControl::pourTile(const QString &colour, bool on)
+{
+    // TRACK_APP_COLOURS_R727: AUTO and the tiles stand beside the room now, and a colour is up to seven beats on its way. AUTO tapped meanwhile
+    // was undone when it was through, and so was a tile: the newest hand wins. AUTO stops it, a tile put on stays on with it
+    if (m_tiling || starts() || std::none_of(m_pours.constBegin(), m_pours.constEnd(), [](const Pour &p) { return p.done < 0.0 && p.colour.isEmpty() == false; }))
+        return;
+    m_beside.removeAll(colour);
+    if (colour.isEmpty() == false)
+    {
+        if (on)
+            m_beside << colour;
+        return;
+    }
+    m_beside.clear();
+    m_pours.clear();
+    inkClear();
+    log(QStringLiteral("pour-end:auto"));
+    tell(true);
+    tell(false);
+}
+
 void TrackControl::pourRun(const QString &colour, qreal x, qreal y)
 {
     const qint64 now = e->m_clock.elapsed();
+    if (std::none_of(m_pours.constBegin(), m_pours.constEnd(), [](const Pour &p) { return p.done < 0.0; }))
+        m_beside.clear();
     // (one that takes his colours back stops where it is when he pours another)
     for (int i = int(m_pours.count()) - 1; i >= 0; i--)
         if (m_pours.at(i).colour.isEmpty())
@@ -1074,10 +1097,17 @@ void TrackControl::top2(bool turned)
         if (last.isEmpty())
             last = all.value(all.count() - 1);   // (the one that is through now got no lamp: another was nearer everywhere)
         all.removeAll(last);
+        bool beside = false;                     // TRACK_APP_COLOURS_R727: a tile of his besides: the engine mixes them, no lamp keeps one
+        for (const QString &c : std::as_const(m_beside))
+            if (c != last && all.contains(c) == false)
+            {
+                all.append(c);
+                beside = true;
+            }
         all.append(last);                        // the newest leads
         tiles(all);
         m_inkSet = e->m_overrideSet;
-        m_inkTwo = all.count() > 1 && m_inkSet.count() > 1;
+        m_inkTwo = beside == false && all.count() > 1 && m_inkSet.count() > 1;
         m_inkDrop = m_inkTwo ? -1.0 : m_beats + 1 + CONTROL_POUR_KEEP;
         m_logs << QStringLiteral("pour-land:") + all.join(QLatin1Char('+'));
     }

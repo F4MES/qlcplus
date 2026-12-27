@@ -490,6 +490,8 @@ class TrackEngine : public QObject
     /** TRACK_APP_CONTROL_R711: the light played by hand on top of the show (trackcontrol.h). What each says: CONTROL.md; what
      *  moves by itself has a NOTIFY of its own, 20 a second at most */
     Q_PROPERTY(bool controlReady READ controlReady NOTIFY controlChanged)
+    Q_PROPERTY(bool freezing READ freezing NOTIFY freezeChanged)                      // TRACK_APP_FREEZE_R727
+    Q_PROPERTY(bool freezeReady READ freezeReady NOTIFY freezeChanged)
     Q_PROPERTY(QString controlWhy READ controlWhy NOTIFY controlChanged)             // TRACK_APP_CONTROLSTART_R719: why it is not, "" when it is
     Q_PROPERTY(QStringList controlTypes READ controlTypes NOTIFY controlChanged)
     Q_PROPERTY(QStringList controlOn READ controlOn NOTIFY controlChanged)
@@ -1870,6 +1872,7 @@ signals:
     void controlSpotsFull();             // ... and he has six places already
     void controlEnergyShown();           // TrackManager: the ENERGY his tile shows is another (it waits, or waits no more)
     void liveChanged();
+    void freezeChanged();                          // TRACK_APP_FREEZE_R727
     void labChanged();                   // R410_LAB
     void tasteChanged();                 // R436_LEARNED
     void showCheckChanged();             // R436_SHOW_CHECK
@@ -2968,6 +2971,12 @@ private:
     struct TrackWireLog *m_r726 = nullptr;         // TRACK_APP_WIRELOG_R726 (trackcontrol6.cpp): what went out on the wire, a row a bar
     void r726Beat(const QString &state, int beat, bool one);
     void r726End();
+    struct TrackFreezeHand *m_r727 = nullptr;      // TRACK_APP_FREEZE_R727 (trackcontrol6.cpp): his finger on FREEZE, and the last beat's frames
+    void r727Watch();                              // five times a second: the wire is listened to, the key told
+    void r727Beat(int beat);                       // the beat is drawn: his finger is off, the light is back
+    void r727Levels();                             // MASTER, a fader, BLACKOUT, OFF, his FLASH, his STUTTER: over what stands
+    void r727Off(const QString &why);
+    void r727End(bool last);                       // last: the program ends
     QByteArray m_logSettingsLast;
     int m_logSampledBeat = -1;           // TRACK_APP_FIX_R574: the 16-beat window's snapshot is taken once
     QString m_logSampledTitle;
@@ -3378,6 +3387,7 @@ public:
     Q_INVOKABLE void controlRoof(bool on, bool held);
     Q_INVOKABLE void controlFlip(bool on, bool held);
     bool r713Inked() const;                                  // two poured colours stand: the bars are lit whole
+    bool m_r727Tile = false;                                 // TRACK_APP_COLOURS_R727: a tile is being tapped, or the colour memory works: an empty set is not his AUTO
     bool r713Pours() const;                                  // CONTROL taps the tiles of a poured colour: not his taste
     // TRACK_APP_CONTROL_R712: BLACKOUT with who holds it. `blackout` is still the state, and writing it a plain on / off
     Q_INVOKABLE void controlBlackout(bool on, bool held);
@@ -5048,6 +5058,10 @@ public:
     Q_INVOKABLE void aniAuto();
     // TRACK_APP_ROOM_R563: ROOM as his drawing, with the DMX addresses (r563_room.inc.cpp) - only read
     Q_INVOKABLE void markMoment();                 // TRACK_APP_WIRELOG_R726: "sig:mark", a finger held on the clock
+    /* TRACK_APP_FREEZE_R727 (trackfreeze.h; trackcontrol6.cpp): all light and every motor stand still while a finger is on it */
+    Q_INVOKABLE void freezeHand(int hand, bool down);        // 0 the desk's page, 1 a controller's button, 2 a phone
+    bool freezing() const;                         // from the finger until the light is the engine's again
+    bool freezeReady() const;                      // the show is on, and it is not the start scene
     void r726Said(qreal sent, qreal got);          // a new beat: when the bridge sent it (0: it does not say) and when it was here, epoch ms
     Q_INVOKABLE QVariantList roomMap() const;      // x, y, k, l, c, dmx, t (a name), on (in the show)
     Q_INVOKABLE QVariantMap roomShape() const;     // aspect, shelf, pillars, dj

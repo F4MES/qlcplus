@@ -157,6 +157,7 @@ public:
     int liftState() const { return m_lift.on == false ? 0 : m_lift.down ? 1 : 2; }
     void pour(const QString &colour, qreal x, qreal y);
     void pourBack();                                     // a tap on the gold colour: the room's own again
+    void pourTile(const QString &colour, bool on);       // TRACK_APP_COLOURS_R727: a tile (empty: AUTO) tapped while one runs out
     QVariantList pours() const;
     QVariantList going() const;                          // r23/GIVEBACK.md: what goes on by itself ...
     void end(const QString &what);                       // ... and a tap on it: back on the 1, once more: at once
@@ -704,6 +705,7 @@ private:
     int m_ownFrom = -1;
     QHash<quint32, Ink> m_ink;           // a lamp -> the colour that has reached it
     QStringList m_inkSet, m_owed;        // the tiles as it left them; a colour the next track begins with
+    QStringList m_beside;                // TRACK_APP_COLOURS_R727: tiles he put on while a colour was running out: they stay with it
     bool m_inkTwo = false, m_tiling = false, m_section2 = false, m_onlyInk = false;
     qreal m_inkDrop = -1.0;
     qint64 m_frame2Ms = -1;

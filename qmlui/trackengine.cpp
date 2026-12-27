@@ -14,6 +14,7 @@
 
 #include <QRegularExpression>
 #include <QRandomGenerator>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QDebug>
 #include <functional>
@@ -422,6 +423,7 @@ TrackEngine::~TrackEngine()
     delete m_r712Heads;                  // TRACK_APP_ROOMFIGURES_R712
     m_r712Heads = nullptr;
     r726End();                           // TRACK_APP_WIRELOG_R726
+    r727End(true);                       // TRACK_APP_FREEZE_R727
     crumbsEnd();                         // R435_CRUMBS
 }
 
@@ -2358,6 +2360,8 @@ void TrackEngine::noteShow(bool on)
     if (!on) qualityFinish(QStringLiteral("show-off"));
     // R482_LOG_HAND_IMPL (night review r478): SHOW ON / OFF - the desk's switch or the phone's
     // (a sig:remote:show line beside it says which). 00:30:14 SHOW OFF was only in the atmos file
+    if (on == false)
+        r727Off(QStringLiteral("show")); // TRACK_APP_FREEZE_R727
     logSignal(on ? QStringLiteral("sig:show-on") : QStringLiteral("sig:show-off"));
     // R487_B6_SHOW_OFF (Tobias 10-21: "Bliv armeret"): SHOW OFF takes haze and fan to 0
     // (TrackManager::setAutoRun) - haze AUTO stays armed and goes on at the next SHOW ON.
@@ -10929,6 +10933,8 @@ void TrackEngine::setColourOverride(QString colour)
 {
     if (r711Caught("colour", colour))      // TRACK_APP_CONTROL_R711: it waits for the next section
         return;
+    if (colour.isEmpty() && m_r727Tile == false && m_control != nullptr)
+        m_control->pourTile(QString(), false);       // TRACK_APP_COLOURS_R727
     // R503_SAVED_TILE_KEEPS (runde 503; r501, Tobias 10-25: a saved look is "programmet, men med den farve
     // motoren (eller jeg selv) har valgt"): his colour hand stopped the saved look playing, so one tile tap
     // threw its figure and form away. A saved look carries no colour now - only UNDO's restore (its own
@@ -11007,6 +11013,8 @@ void TrackEngine::toggleColourOverride(const QString &colour)
     // m_startColour stayed true, so the DJ's red was cleared with the start
     // scene (B27 point 4)
     m_startColour = false;
+    if (m_control != nullptr)
+        m_control->pourTile(colour, set.contains(colour) == false);       // TRACK_APP_COLOURS_R727
     const int wasAt = int(set.indexOf(m_override));
     if (set.contains(colour) == false && r713Pours() == false)       // TRACK_APP_CONTROL2_R713: not from a poured colour
         learnColour(colour, m_colour);   // runde 357: a tile tapped on is his taste
@@ -11053,7 +11061,9 @@ void TrackEngine::toggleColourOverride(const QString &colour)
     }
     if (set.count() <= 1)
     {
+        m_r727Tile = true;
         setColourOverride(set.isEmpty() ? QString() : set.first());
+        m_r727Tile = false;
         return;
     }
     // the lead stays; taken out, the NEXT tile in order leads (review 305:
@@ -23616,6 +23626,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     }
     logBeat(state, beat, level, energy, sectionEnergy);
     r726Beat(state, beat, (beat - qMin(secStart, beat)) % 4 == 0);           // TRACK_APP_WIRELOG_R726
+    r727Beat(beat);                      // TRACK_APP_FREEZE_R727
     qualityBeat();
     m_hardStart = false;                 // runde 356: only this tick's own starts
     m_r673KickStart = false;             // TRACK_APP_KICKSTART_R673
@@ -24967,6 +24978,7 @@ void TrackEngine::reapplyLevels()
     r507SuckFrame(m_clock.elapsed());    // R507_SUCK_REAPPLY: the build's suck, as the timer
     r509PauseFrame(m_clock.elapsed());   // R509_PAUSE_REAPPLY: the comeback hit follows the dark's end, BLACKOUT, MASTER
     m_control->refresh();                // TRACK_APP_CONTROL_R711: his own light follows BLACKOUT, MASTER, a fader at once
+    r727Levels();                        // TRACK_APP_FREEZE_R727: and what stands
 }
 
 /* =====================================================================
@@ -26218,6 +26230,8 @@ void TrackEngine::stopSweeps()
 
 void TrackEngine::checkConflicts(const QSet<QString> &castSet)
 {
+    if (freezing())
+        return;                          // TRACK_APP_FREEZE_R727: what stands on the wire is his finger's
     // A group the engine holds at zero that still shows light on its master
     // dimmer is being driven by something else - usually a Group Dimmer
     // slider on the Virtual Console. HTP hides that; say it out loud.
@@ -29408,6 +29422,8 @@ void TrackEngine::r648FaderWatch()
 void TrackEngine::r645WashWatch()
 {
     r648FaderWatch();                    // TRACK_APP_STUCKFADER_R648: show ON or OFF
+    if (freezing())
+        return;                          // TRACK_APP_FREEZE_R727: as checkConflicts()
     if (m_doc == nullptr || m_showOnNow == false)
     {
         // the show is off: what was open is closed quietly, a new show starts clean
@@ -39449,6 +39465,7 @@ void TrackEngine::lastTrackTick(bool showOn)
     // from closingTick(), every 200 ms
     m_showOnNow = showOn;
     m_control->countTell();              // TRACK_APP_MIDNIGHT_R717: with no deck nobody else says that its key can be played
+    r727Watch();                         // TRACK_APP_FREEZE_R727
     casambiTick();                       // TRACK_APP_CASAMBI_R620: the restaurant's Casambi lights with LAST TRACK
     if (showOn == false && m_lastStage > 0)
     {
@@ -41034,6 +41051,7 @@ void TrackEngine::colourMemApply(const QString &entry)
 
 void TrackEngine::colourMemoryBeat(int beat, const QString &state, bool sectionChanged)
 {
+    const QScopedValueRollback<bool> theirs(m_r727Tile, true);        // TRACK_APP_COLOURS_R727: not his AUTO
     // from tick(), every beat: his hand is seen by what changed, whoever called
     if (m_testTrack || m_trackTitle.isEmpty() || beat < 0 || state.isEmpty())
         return;
@@ -41123,6 +41141,7 @@ void TrackEngine::colourMemoryBeat(int beat, const QString &state, bool sectionC
 
 void TrackEngine::colourMemoryTrack()
 {
+    const QScopedValueRollback<bool> theirs(m_r727Tile, true);        // TRACK_APP_COLOURS_R727: not his AUTO
     // trackLoaded(), another title: last time's colours do not go on into it
     // R512_TILES_NEWTRACK (Tobias 10-28: "altid ... tilbage til AUTO ved sektionsskifte"): a new play is a
     // section change too - his tiles go back to AUTO first, so this play starts from AUTO (the end of this file)
@@ -41146,6 +41165,7 @@ void TrackEngine::colourMemoryTrack()
 
 void TrackEngine::colourMemHoldBeat(int beatInBar)
 {
+    const QScopedValueRollback<bool> theirs(m_r727Tile, true);        // TRACK_APP_COLOURS_R727: not his AUTO
     // R513_COLOUR_MEM_RELEASE (tick(), every beat, before the room's colour is decided): the replay HOLD held back at
     // this section's start comes in on the first bar line after HOLD (and ENERGY 0) is let go - not mid-bar. His hand
     // in the meantime (a tile, AUTO, FADE/CHASE) is his and ends the wait; so does the next section
