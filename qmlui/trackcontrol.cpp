@@ -50,6 +50,7 @@
 #define CONTROL_FAR_MS      2000         // ... from under his limit, or from a place nobody knows: this long dark (as SOLO, r707Held)
 #define CONTROL_UNDER       24           // ... his limit: this far under home from 60 % ENERGY, not at all below (ENGINE_AIM_REACH)
 #define CONTROL_LATE        4.0          // WIND UP: beats it waits for a drop that comes late
+#define CONTROL_TO_DROP     8.5          // TRACK_APP_LANDDROP_R726: beats, a drop this near is what DARK and NEXT LOOK land on
 #define CONTROL_LONGEST     8.0          // beats without a 1 (a DJ loop inside the bar): then light back all the same
 #define CONTROL_KEEP        8.0          // beats the animation laser's own picture stays up in the dark after a hit
 
@@ -762,7 +763,11 @@ void TrackControl::dark(bool down, bool button)
     if (down == false)
     {
         if (lifted(FingerDark, button) && m_dark.on)
+        {
             m_dark.held = false;
+            if (dropIn(now) >= 0.5)
+                m_dark.to = m_beats + m_toNext;              // TRACK_APP_LANDDROP_R726: the light is back on the drop, not a bar before it
+        }
         return;
     }
     if (pressed(FingerDark, button) == false || (m_dark.on && m_dark.held))
@@ -783,6 +788,7 @@ void TrackControl::dark(bool down, bool button)
     // tapped in the bar's last half beat it takes the 1 after - but never a drop's first bar: a finger that is a little late
     // before a drop means the drop (a dark that shall go over it is held from before)
     m_dark.drop = m_next == QLatin1String("drop") && m_toNext == 1 && within(now) >= 0.5;
+    m_dark.to = dropIn(now) >= 0.5 ? m_beats + m_toNext : -1.0;      // TRACK_APP_LANDDROP_R726
     m_land.on = false;
     frame();
     log(QStringLiteral("dark"));
@@ -795,7 +801,23 @@ bool TrackControl::darkLands(bool one, bool first, qreal at) const
     if (m_dark.on == false)
         return false;
     const bool intoDrop = one && first && isDrop(m_state) && at - m_dark.at < 0.5;
+    if (m_dark.to >= 0.0)                    // TRACK_APP_LANDDROP_R726: the drop it was tapped before (a DJ who loops in front of it: the 1 it would have come on)
+        return intoDrop || (m_dark.held == false && ((one && at >= m_dark.to - 0.5) || at >= m_dark.to + 4.0));
     return intoDrop || (m_dark.held == false && ((one && at - m_dark.at >= 0.5) || at - m_dark.at >= CONTROL_LONGEST + 4.0));
+}
+
+bool TrackControl::isDropNext() const { return isDrop(m_next) && isDrop(m_state) == false && m_toNext > 0; }
+
+qreal TrackControl::dropIn(qint64 now) const
+{
+    const qreal left = isDropNext() && stalled(now) == false ? m_toNext - within(now) : -1.0;
+    return left <= CONTROL_TO_DROP ? left : -1.0;
+}
+
+bool TrackControl::darkDrop() const
+{
+    // (the word over the count: only when it goes on over a 1)
+    return m_dark.on && m_dark.to >= 0.0 && isDropNext() && m_beats + m_toNext <= m_dark.to + 0.5;
 }
 
 int TrackControl::windLands(bool one, qreal at) const
@@ -849,6 +871,8 @@ int TrackControl::darkBeats() const
     if (m_dark.on == false)
         return 0;
     const qint64 now = e->m_clock.elapsed();
+    if (m_dark.to > played(now))
+        return qMax(1, int(std::ceil(m_dark.to - played(now) - 0.001)));     // TRACK_APP_LANDDROP_R726
     qreal left = 4.0 - m_inBar - within(now);
     if (m_dark.drop == false && played(now) - m_dark.at + left < 0.5)
         left += 4.0;                         // tapped in the bar's last half beat: the 1 after the next
@@ -2363,6 +2387,7 @@ void TrackControl::drawn(int beatInBar)
     if (darkLands(one, m_secBar == m_bar, at))
     {
         m_dark.on = m_dark.held = m_dark.drop = false;
+        m_dark.to = -1.0;
         land(false);
     }
     const int wound = windLands(one, at);
@@ -3358,7 +3383,7 @@ void TrackControl::tell(bool moved)
     }
     QString now;
     now = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9").arg(ready()).arg(types(true).join(QLatin1Char('+')))
-          .arg(held().join(QLatin1Char('+'))).arg(darkBeats()).arg(againBars()).arg(againOn()).arg(windBeats())
+          .arg(held().join(QLatin1Char('+'))).arg(darkDrop() ? -darkBeats() : darkBeats()).arg(againBars()).arg(againOn()).arg(windBeats())
           .arg(windTo()).arg(ballState())
         + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7").arg(runs()).arg(m_shown).arg(m_next).arg(m_candAt).arg(m_wait.on)
           .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
@@ -3375,7 +3400,8 @@ void TrackControl::tell(bool moved)
 void TrackControl::log(const QString &what)
 {
     if (e->m_testTrack == false)
-        e->logSignal(QStringLiteral("sig:control:") + what);
+        e->logSignal(QStringLiteral("sig:control:") + what          // TRACK_APP_WIRELOG_R726: and whose hand (the desk's page: no word)
+                     + (m_hand == HandPhone ? QStringLiteral("@phone") : m_hand == HandButton ? QStringLiteral("@pad") : QString()));
 }
 
 /* =====================================================================
@@ -3391,6 +3417,7 @@ void TrackEngine::setControlShown(bool on) { m_control->setShown(on); }
 void TrackEngine::controlPhone(bool on) { m_control->setPhone(on); }
 bool TrackEngine::controlRuns() const { return m_control->runs(); }
 int TrackEngine::controlDarkBeats() const { return m_control->darkBeats(); }
+bool TrackEngine::controlDarkDrop() const { return m_control->darkDrop(); }          // TRACK_APP_LANDDROP_R726
 int TrackEngine::controlAgainBars() const { return m_control->againBars(); }
 bool TrackEngine::controlAgainOn() const { return m_control->againOn(); }
 QVariantList TrackEngine::controlAgainMarks() const { return m_control->againMarks(); }

@@ -1364,7 +1364,7 @@ const Ctl = (() => {
      - what runs comes with each answer (trackphone3.cpp movingHands()) and glides between two of them */
   const P3 = (() => {
     const KEYS = ['ROULETTE', 'FIRE', 'BOUNCE', 'SWING', 'SPIN', 'PILLAR', 'HARP', 'LASER'], WHOLE = {LASER: 1, HARP: 1, FIRE: 1}, QUICK = 16, TAU = 2 * Math.PI;
-    const has = () => !!(J.hk && J.hk.length), chosen = () => st('kc') || '', goes = w => { const g = (J.go || []).find(a => a[0] === w); return g ? g[1] : 0; }, lit = w => (J.hn || []).includes(w);
+    const has = () => !!(J.hk && J.hk.length), chosen = () => st('kc') || '', goes = w => { const g = (J.go || []).find(a => a[0] === w); return g ? g[1] : 0; }, dropOf = w => { const g = (J.go || []).find(a => a[0] === w); return g && g[2] || 0; }, lit = w => (J.hn || []).includes(w);
     let geo = null, geoAt = -9999, geoOf = null, none = false, came_ = true;
 
     /* ---------------- his fingers in the room ---------------- */
@@ -1547,7 +1547,7 @@ const Ctl = (() => {
       cls(strip, 'no3', J.nl === undefined); cls(strip, 'offg', !J.nl && !lineNow()); }
     function frame3(blink) {
       const key = chosen(); if (pg === 3) { const on = KEYS.map(w => { const g = goes(w); return g === 2 ? blink ? 1 : 0 : g || w === key ? 1 : 0; });
-        hkeys.forEach(e => { const w = e.dataset.h, i = KEYS.indexOf(w); cls(e, 'on', on[i]); cls(e, 'me', w === key && KEYS.some(v => v !== w && goes(v))); }); drawStrip(); }
+        hkeys.forEach(e => { const w = e.dataset.h, i = KEYS.indexOf(w); cls(e, 'on', on[i]); put(e.querySelector('span'), dropOf(w) ? 'DROP ' + dropOf(w) : w); cls(e, 'me', w === key && KEYS.some(v => v !== w && goes(v))); }); drawStrip(); }
       const ap = app(); if (bursts.length) bursts = bursts.filter(b => ap < b.at + b.ms); }
     /* page 3 opens with no key chosen (the desk's as well: there is one for both) */
     const came = () => { if (pg === 3) { none = true; geoOf = null; tick3(); } };
@@ -1744,7 +1744,7 @@ const Ctl = (() => {
     cls($('cBlack'), 'on', st('bo') === 1); cls(root.querySelector('[data-s=flip]'), 'offg', !!J.ss);      // (R719: FLIP is the engine's lamps)
     const ba = st('ba'); cls($('cBall'), 'gold', ba === 2 || ba === 1 && blink);
     { const m = night(), e = $('cMid'), n = m.n > 0; cls(e, 'on', m.s === 'armed' ? blink : m.s); cls(e, 'num', n); cls(e, 'arm', m.s === 'armed'); put(e.firstElementChild, m.s === 'armed' ? 'TO THE DROP' : 'MIDNIGHT'); if (n && e._n !== m.n + e.dataset.f) { e._n = m.n + e.dataset.f; put(e.lastElementChild, String(m.n)); e.lastElementChild.style.fontSize = (e.dataset.f || '').split(',')[m.n > 9 ? 1 : 0]; } cls($('cTop'), 'on', st('tp') === 1); cls($('cWhite'), 'on', st('wh') === 1); }     // R717, R718
-    const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, String(d));
+    const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, (J.dd ? '<b style="display:block;font-size:11px;line-height:1.1;letter-spacing:.06em">DROP</b>' : '') + d);
     const wi = J.wi || [0, 0, '']; cls($('cWind'), 'on', wi[0]); if (wi[0]) { const n = down_(wi[1], jAt), p = CL(mov.wind ); $('cWind').firstElementChild.style.transform = 'translateY(' + (p * 88).toFixed(1) + '%)'; put($('cWind').lastElementChild, (wi[2] === 'drop' && hold.wind ? '<small>DROP</small>' : '') + (n > 8 ? Math.ceil(n / 4) + '<small>BARS</small>' : n)); }
     const ag = J.ag || [0, 0], u = ag[0] ? $('cAgain').querySelector('u') : null; if (u) u.style.left = 1 + 97.6 * FR(mov.again + ran(mov.at) / (ag[0] * 4)) + '%';
     const ls = J.li || 0, lv = hold.lift ? liftAt : ls ? mov.lift : 0; cls($('cLift'), 'on', hold.lift || ls); $('cLift').firstElementChild.style.height = (lv * 100).toFixed(1) + '%';

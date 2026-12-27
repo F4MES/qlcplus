@@ -110,8 +110,17 @@ public:
         else if (what == 2)
             s.logs.push_back("bounce-burst");
         if (what != 0 && m_balls.empty())
-            m_off = s.next1(what == 2 ? 0.6 : 0.25);         // none left: the room is back on the 1
+            goes(s, what == 2 ? 0.6 : 0.25);                 // none left: the room is back on the 1
     }
+
+    /** TRACK_APP_LANDDROP_R726: the room is back on the 1, or on a drop a bar ahead at most (it is dark until then) */
+    void goes(const TrackHandStage &s, double least)
+    {
+        m_off = s.lands(least, TRACK_HAND_TO_DROP_BAR);
+        m_drop = s.nears(least, TRACK_HAND_TO_DROP_BAR);
+    }
+    double waits() const override { return m_on && m_off >= 0.0 && m_drop && m_balls.empty() ? m_off : -1.0; }
+    bool instead(TrackHandStage &s) override { m_off = s.b; tick(s); return true; }
 
     /** A controller's button: one from the DJ */
     void shoot(TrackHandStage &s)
@@ -133,7 +142,7 @@ public:
                 s.ring(spot(h.p), h.burst ? 1.2 : 0.8);
         m_seen = s.b;
         if (m_off < 0.0 && m_balls.empty())
-            m_off = s.next1(0.25);                           // TRACK_APP_FIX_R716: a section took the last of them
+            goes(s, 0.25);                                   // TRACK_APP_FIX_R716: a section took the last of them
         if (m_off >= 0.0 && s.b >= m_off - 1e-6 && m_balls.empty())
         {
             s.land = TrackHandStage::OwnLanding;
@@ -323,6 +332,7 @@ private:
     TrackBalls m_balls;
     bool m_on = false;
     double m_off = -1.0;                 // the last ball is gone: the room is back on this 1
+    bool m_drop = false;                 // TRACK_APP_LANDDROP_R726: ... or on this drop
     double m_seen = 0.0;
 
     static TrackBallPoint place(const TrackHandVec &p) { return TrackBallPoint{ trackHandClamp(p.u / TRACK_HAND_WIDE), trackHandClamp(p.v) }; }
@@ -411,6 +421,7 @@ public:
         begin(s);
         m_finger = -1;
         m_wheel = false;
+        m_record.drop = s.nears(1.2) ? s.drop : 1e9;         // TRACK_APP_LANDDROP_R726
         m_record.throwBack(s.b, m_record.way > 0 ? -1.0 : 1.0, s.end);
         s.logs.push_back("spin-back:button");
     }
@@ -505,6 +516,8 @@ public:
             m->numbers["left"] = std::fmax(0.0, m_record.over - s.b);
     }
 
+    double waits() const override { return m_record.state == TrackRecord::Back && m_record.drop < 1e8 ? m_record.over : -1.0; }      // TRACK_APP_LANDDROP_R726
+    bool instead(TrackHandStage &s) override { m_record.over = std::fmin(m_record.over, s.b); return true; }
     const TrackRecord &record() const { return m_record; }   // (for a test)
 
 private:
@@ -518,6 +531,7 @@ private:
 
     void letGo(TrackHandStage &s, bool gone)
     {
+        m_record.drop = s.nears(1.2) ? s.drop : 1e9;         // TRACK_APP_LANDDROP_R726
         m_record.up(s.b, gone, s.end, m_wheel, s.ago);
         m_finger = -1;
         m_wheel = false;

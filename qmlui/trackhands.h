@@ -149,6 +149,9 @@ struct TrackHandFinger
     TrackHandVec at0;
 };
 
+#define TRACK_HAND_TO_DROP      8.5      // beats: TRACK_APP_LANDDROP_R726, two bars and a finger that is a little early
+#define TRACK_HAND_TO_DROP_BAR  4.5      // ... one bar: what is dark while it waits (BOUNCE), or answers a finger (HARP)
+
 struct TrackHandStage
 {
     /* the clock */
@@ -165,7 +168,12 @@ struct TrackHandStage
     bool kick = true;                    // TRACK_APP_PILLAR_R717: there is a kick on the beat that plays now
     bool black = false;                  // BLACKOUT is on: only what he plays is lit
     bool top = false;                    // TRACK_APP_ONTOP_R717: the rest of the room plays on: nothing glows round what he plays
+    double drop = 1e9;                   // TRACK_APP_LANDDROP_R726: where the next section begins, when it is a drop (1e9: it is not, or nobody knows)
     double next1(double least = 0.25) const { return std::ceil((b + least) / 4.0) * 4.0; }
+    /** TRACK_APP_LANDDROP_R726 (Tobias 12-27: PILLAR's burst came one bar before the drop): is there a drop to land on instead of the 1? */
+    bool nears(double least, double most = TRACK_HAND_TO_DROP) const { return drop - b >= least && drop - b <= most; }
+    /** ... the drop when there is, else the next 1. (A break and a build pull nothing) */
+    double lands(double least = 0.25, double most = TRACK_HAND_TO_DROP) const { return nears(least, most) ? drop : next1(least); }
     /* the room */
     std::vector<TrackHandLamp> lamps;
     std::vector<TrackHandBeam> beams;    // from the DJ to the back wall
@@ -287,6 +295,10 @@ public:
     virtual bool section(TrackHandStage &s, bool held) { (void)s; if (held == false) stop(); return false; }
     /** TRACK_APP_NEWPLAY_R725: it runs to an end of its own and is on its way there (ROULETTE's light): a section line does not cut it */
     virtual bool finishes() const { return false; }
+    /** TRACK_APP_LANDDROP_R726: the drop it waits for (the stage's clock; -1: it waits for none). Its key says so */
+    virtual double waits() const { return -1.0; }
+    /** ... one more tap on its key: not the drop then, now. False: it has no such thing, the room is back on the 1 as ever */
+    virtual bool instead(TrackHandStage &s) { (void)s; return false; }
     /** over, now: nothing of it is left. The frame makes the landing (landing()) when it was given back on a 1 */
     virtual void stop() = 0;
     virtual int landing() const { return TrackHandStage::RoomLanding; }

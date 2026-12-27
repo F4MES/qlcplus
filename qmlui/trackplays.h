@@ -33,6 +33,9 @@
 #define ROULETTE_HARD       1.4      // ... from here it runs a bar longer
 #define ROULETTE_SHORT      8.5      // beats it runs at least, and to the next 1 from there
 #define ROULETTE_LONG       13.0
+#define ROULETTE_LEAST      6.2          // ... its last clicks take so long
+#define ROULETTE_QUICK      2.6          // ... (before a drop: only the last of them)
+#define ROULETTE_TO_DROP    17.0         // ... and a drop this near is what it stops on
 #define ROULETTE_GO         2.6      // beats before the stop: a head the wheel is done with sets out for the guest, dark
 #define ROULETTE_GO_ALL     1.3      // ... and all of them
 #define ROULETTE_POOL       1.36     // a head's light on the floor right under it, metres
@@ -366,14 +369,18 @@ public:
         m_off = -1.0;
         // two to four bars; where the section ends first it stops a bar before that
         m_end = s.next1(fast > ROULETTE_HARD ? ROULETTE_LONG : ROULETTE_SHORT);
-        if (m_end > s.end - 4.0 && s.end - 4.0 - s.b >= 6.2)
+        m_drop = s.nears(ROULETTE_QUICK, ROULETTE_TO_DROP);      // TRACK_APP_LANDDROP_R726: a drop it can reach is what it stops on
+        if (m_drop)
+            m_end = s.drop;
+        else if (m_end > s.end - 4.0 && s.end - 4.0 - s.b >= ROULETTE_LEAST)
             m_end = s.end - 4.0;
         // the wheel's own clicks, counted back from the 1 it stops on: 2, 1, 1, then halves, quarters, eighths
         m_t.assign(1, m_end);
         double x = m_end;
         static const double gaps[] = { 2.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5 };
         for (double g : gaps)
-            m_t.push_back(x -= g);
+            if (m_drop == false || x - g > s.b + 0.05)
+                m_t.push_back(x -= g);
         while (x - 0.25 > std::max(s.b + 0.05, m_end - 10.0))
             m_t.push_back(x -= 0.25);
         while (x - 0.125 > s.b + 0.05)
@@ -397,24 +404,30 @@ public:
         if (m_state == Run && s.b >= m_end)
         {
             m_state = Win;
+            if (m_drop)
+                m_off = m_end + 4.0;             // TRACK_APP_LANDDROP_R726: the drop has its room; the guest has the heads for a bar
             s.ring(m_goal, 1.2);
-            s.logs.push_back("roulette:stops");
+            s.logs.push_back(m_drop ? "roulette:stops:drop" : "roulette:stops");
         }
         if (m_off >= 0.0 && s.b >= m_off && (m_state == Win || m_state == Stay))
         {
+            const bool lit = m_state == Win && m_drop;           // (the room is lit already: nothing lands)
             stop();
-            s.land = TrackHandStage::RoomLanding;
+            if (lit == false)
+                s.land = TrackHandStage::RoomLanding;
         }
     }
     void light(const TrackHandStage &s, TrackHandFrame &f) override
     {
         if (m_state == Off)
             return;
-        trackHandOut(s, f, 0.0);
+        if (m_state != Win || m_drop == false)
+            trackHandOut(s, f, 0.0);
         const double left = m_end - s.b;
         for (size_t i = 0; i < f.size(); i++)
             if (s.lamps[i].kind == TrackHandLamp::Heads)
             {
+                f[i].m = 0.0;
                 f[i].aim = TrackHandLight::Lean;         // straight down: each lights the floor under it
                 f[i].lit = true;
                 f[i].pool = ROULETTE_POOL;
@@ -511,6 +524,7 @@ public:
     State state() const { return m_state; }
     TrackHandVec guest() const { return m_goal; }
     double stops() const { return m_end; }
+    double waits() const override { return m_state == Run && m_drop ? m_end : -1.0; }                // TRACK_APP_LANDDROP_R726
 
 private:
     void ring(const TrackHandStage &s) { if (m_state == Off || m_state == Hand || m_state == Stay) m_ring = round(s); }
@@ -553,7 +567,7 @@ private:
     }
     State m_state = Off;
     int m_id = 0, m_at = 0, m_way = 1;
-    bool m_told = false;
+    bool m_told = false, m_drop = false;
     double m_end = 0.0, m_off = -1.0;
     TrackHandVec m_goal;
     std::vector<int> m_ring, m_seq;
@@ -598,7 +612,10 @@ public:
     void up(TrackHandFinger &, TrackHandStage &s) override
     {
         if (m_on && s.fingers.empty())
-            m_at = s.next1(0.2);
+        {
+            m_at = s.lands(0.2, TRACK_HAND_TO_DROP_BAR);      // TRACK_APP_LANDDROP_R726
+            m_drop = s.nears(0.2, TRACK_HAND_TO_DROP_BAR);
+        }
     }
     void tick(TrackHandStage &s) override
     {
@@ -654,6 +671,8 @@ public:
             if (s.lamps[size_t(s.beams[n].lamp)].on && string(s, n) > 0)
                 trackHandLight(f[size_t(s.beams[n].lamp)], s.beams[n].eye, barOf(s, n) % 2 ? TrackBeamOther : TrackBeamRoom);
     }
+    double waits() const override { return m_on && m_at >= 0.0 && m_drop ? m_at : -1.0; }            // TRACK_APP_LANDDROP_R726
+    bool instead(TrackHandStage &s) override { m_at = s.b; tick(s); return true; }
     /** 0 still, 1 lit (a laser can not fade: it stands, then it flutters, thinner and thinner), 2 lit under his finger */
     int string(const TrackHandStage &s, size_t n) const
     {
@@ -717,6 +736,7 @@ private:
     }
     bool m_on = false;
     double m_at = -1.0, m_chord = -1.0;
+    bool m_drop = false;                 // TRACK_APP_LANDDROP_R726
     std::vector<String> m_strings;
 };
 
@@ -939,8 +959,9 @@ public:
             m_q = trackHandClamp(m_q + u * FIRE_HEATS - (m_off >= 0.0 ? FIRE_COOLS_OFF : FIRE_COOLS) * s.db);
             if (m_q >= 0.999)
             {
-                m_go = s.next1(0.6);
-                s.logs.push_back("fire:white");
+                m_go = s.lands(0.6);              // TRACK_APP_LANDDROP_R726: it stands white-hot until the drop
+                m_drop = s.nears(0.6);
+                s.logs.push_back(m_drop ? "fire:white:drop" : "fire:white");
             }
         }
         for (size_t i = m_sparks.size(); i > 0; i--)
@@ -1026,6 +1047,8 @@ public:
         return out;
     }
     static int beamHeat(double t) { return t < FIRE_BEAM_RED ? TrackBeamRed : t < FIRE_BEAM_ORANGE ? TrackBeamOrange : TrackBeamWhite; }
+    double waits() const override { return m_on && m_go >= 0.0 && m_drop ? m_go : -1.0; }            // TRACK_APP_LANDDROP_R726
+    bool instead(TrackHandStage &s) override { bang(s, s.b); return true; }
     double heatNow() const { return m_q; }
     double goes() const { return m_go; }
     double banged() const { return m_bang; }
@@ -1101,6 +1124,7 @@ private:
     }
     bool m_on = false, m_waited = false;
     double m_q = 0.0, m_rub = 0.0, m_go = -1.0, m_off = -1.0, m_bang = -1.0;
+    bool m_drop = false;                 // TRACK_APP_LANDDROP_R726
     TrackHandVec m_p;
     std::vector<Spark> m_sparks;
 };
@@ -1188,7 +1212,7 @@ public:
             return;
         }
         m_state = StayTo1;
-        m_end = s.next1();
+        m_end = s.lands();                        // TRACK_APP_LANDDROP_R726
     }
     void tick(TrackHandStage &s) override
     {

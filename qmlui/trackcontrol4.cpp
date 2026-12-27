@@ -199,7 +199,8 @@ void TrackEngine::r714Cast(const QStringList &priority, int *effects, bool isBre
             picks << key;
     if (picks.isEmpty() && m_r714Owed.picks.isEmpty() == false)
         return;                                              // (none of them can play on this beat any more: the engine's own)
-    const int places = int(picks.count());
+    // TRACK_APP_LANDDROP_R726: the strip was drawn in the build. On the drop its lamps are the first in line, and the drop keeps all of its places
+    const int places = m_r714Drop ? qMax(int(picks.count()), *effects) : int(picks.count());
     if (isBreak)
     {
         m_breakExtra = places;
@@ -294,6 +295,7 @@ void TrackControl::pullStrip(int phase, qreal y)
         wake();
         if (anew)
             m_pullPassed.clear();
+        m_pullNow = m_pull.on && m_pull.way == TrackNextPull::Through && m_pullDrop;         // TRACK_APP_LANDDROP_R726: taken hold of on its way to the drop: the 1 then
         m_pull.press(y, pullGrid());
         m_pullHand = m_hand;
         m_pullMs = now;
@@ -316,10 +318,23 @@ void TrackControl::pullStrip(int phase, qreal y)
     if (phase == 2)
         m_pull.move(y, pullGrid());
     m_pull.lift(pullGrid(), phase == 3);
-    log(m_pull.way == TrackNextPull::Through ? QStringLiteral("next-through") : QStringLiteral("next-away"));
+    pullToDrop();
+    log(m_pull.way == TrackNextPull::Through ? m_pullDrop ? QStringLiteral("next-through:drop") : QStringLiteral("next-through") : QStringLiteral("next-away"));
     frame();
     tell(true);
     tell(false);
+}
+
+void TrackControl::pullToDrop()
+{
+    // TRACK_APP_LANDDROP_R726: through, and a drop is two bars ahead at most: it is the drop's look. (On the 1 before it would have stood
+    // for a bar: the drop has a look of its own)
+    m_pullDrop = false;
+    const qreal left = dropIn(e_now());
+    if (m_pull.on == false || m_pull.way != TrackNextPull::Through || left < NEXT_LEAST || (m_pullNow && m_pull.end < pullGrid() + left - 0.5))
+        return;
+    m_pull.end = pullGrid() + left;
+    m_pullDrop = true;
 }
 
 void TrackControl::pullFader(qreal v)
@@ -342,7 +357,11 @@ void TrackControl::pullFader(qreal v)
     if (m_pull.on == false)
         return;
     if (m_pull.way != way && m_pull.way != TrackNextPull::Hand)
-        log(m_pull.way == TrackNextPull::Through ? QStringLiteral("next-through") : QStringLiteral("next-away"));
+    {
+        m_pullNow = false;
+        pullToDrop();
+        log(m_pull.way == TrackNextPull::Through ? m_pullDrop ? QStringLiteral("next-through:drop") : QStringLiteral("next-through") : QStringLiteral("next-away"));
+    }
     frame();
     tell(false);
 }
@@ -358,18 +377,19 @@ void TrackControl::pullOff()
 {
     m_pull.clear();
     m_pullPassed.clear();
-    m_pullTook = m_pullCheck = false;
+    m_pullTook = m_pullCheck = m_pullDrop = m_pullNow = false;
 }
 
 void TrackControl::pullTakes(bool one)
 {
     // tick(), just before it reads whether NEXT is asked for. The promise is only this beat's
-    e->m_r714Owes = false;
+    e->m_r714Owes = e->m_r714Drop = false;
     if (m_pull.on == false || m_pull.way != TrackNextPull::Through)
         return;
     // on the 1 it was to be through by. (A DJ's loop inside the bar may never bring one: then a beat late, wherever that is)
     const qreal here = 4.0 * m_bar + m_inBar;
-    if (one ? 4.0 * (m_bar + 1) < m_pull.end - 0.5 : here + 1.0 < m_pull.end + 1.5)
+    const bool drop = m_pullDrop && isDrop3();               // TRACK_APP_LANDDROP_R726
+    if (drop == false && (one ? 4.0 * (m_bar + 1) < m_pull.end - 0.5 : here + 1.0 < m_pull.end + 1.5))
         return;
     if (pullOpen() == false)
     {
@@ -385,13 +405,15 @@ void TrackControl::pullTakes(bool one)
     while (m_pullSeen.count() > NEXT_SEEN)
         m_pullSeen.removeFirst();
     e->r714Take();
+    e->m_r714Drop = drop;
     m_pullTook = true;
 }
 
 void TrackControl::pullTop(bool turned)
 {
     // a new section has a look of its own: what is on its way is over. A finger that is there keeps the line, and gets what fits here
-    if (m_pull.on && turned && m_pull.down == false)
+    // (TRACK_APP_LANDDROP_R726: but the one that was on its way to this drop: pullTakes() takes it on this very beat)
+    if (m_pull.on && turned && m_pull.down == false && (m_pullDrop && m_pull.way == TrackNextPull::Through && isDrop3()) == false)
         pullOff();
 }
 
@@ -420,7 +442,8 @@ void TrackControl::pullCast()
             off << QStringLiteral("colour");
         if (e->m_partnerPick != owed.other && e->m_mixing == false)
             off << QStringLiteral("other");
-        if (cast != owed.cast)
+        // (TRACK_APP_LANDDROP_R726: a drop may have more lamps than the build it was drawn in)
+        if (cast != owed.cast && (e->m_r714Drop == false || std::any_of(owed.cast.begin(), owed.cast.end(), [&cast](const QString &k) { return cast.contains(k) == false; })))
             off << QStringLiteral("lamps");
         log(QStringLiteral("next-taken:%1+%2:%3%4").arg(e->m_colour, e->m_partnerPick, QString(cast.join(QLatin1Char('+'))).remove(QLatin1Char(' ')),
                                                         off.isEmpty() ? QString() : QStringLiteral(":not-as-shown:") + off.join(QLatin1Char('+'))));
@@ -488,6 +511,8 @@ QVariantMap TrackControl::pullAt() const
     out.insert(QStringLiteral("state"), m_pull.way == TrackNextPull::Hand ? QStringLiteral("hand")
                                       : m_pull.way == TrackNextPull::Through ? QStringLiteral("go") : QStringLiteral("back"));
     out.insert(QStringLiteral("left"), m_pull.way == TrackNextPull::Hand ? 0.0 : qMax(0.0, m_pull.end - pullGrid()));
+    if (m_pullDrop && m_pull.way == TrackNextPull::Through)
+        out.insert(QStringLiteral("drop"), qMax(1, int(std::ceil(m_pull.end - pullGrid() - 0.001))));        // TRACK_APP_LANDDROP_R726
     return out;
 }
 

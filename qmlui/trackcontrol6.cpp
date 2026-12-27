@@ -21,10 +21,18 @@
       http://www.apache.org/licenses/LICENSE-2.0.txt
 */
 
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
+#include <QTextStream>
+
 #include "trackcontrol.h"
 #include "trackengine.h"
+#include "inputoutputmap.h"
 #include "scene.h"
 #include "doc.h"
+#include "trackwire.h"                   // TRACK_APP_WIRELOG_R726
 
 #define START_CROSS     2.5              // beats: ENERGY is up from 0, and the engine's first beat has not come yet
 #define START_MOST_MS   3500             // a head's longest way home: all of its pan
@@ -195,3 +203,84 @@ void TrackControl::startStands()
 }
 
 QString TrackEngine::controlWhy() const { return m_control->why(); }
+
+/* =====================================================================
+ *  TRACK_APP_WIRELOG_R726: what went out on the wire, for the morning after (trackwire.h)
+ * ===================================================================== */
+
+struct TrackWireLog
+{
+    TrackWire wire;
+    QFile file;
+    QString track, of;
+    int fixtures = -1;
+    bool heard = false;
+    qint64 beatMs = 0;                   // the engine's last beat: no beat for a while, and the frames are nobody's
+};
+
+void TrackEngine::r726Said(qreal sent, qreal got)
+{
+    if (m_r726 != nullptr && m_logEnabled && m_testTrack == false)
+        m_r726->wire.said(sent, got, m_beatMs);
+}
+
+void TrackEngine::r726Beat(const QString &state, int beat, bool one)
+{
+    if (m_logEnabled == false || m_testTrack || m_doc == nullptr)
+        return;
+    if (m_r726 == nullptr)
+        m_r726 = new TrackWireLog;
+    TrackWireLog *w = m_r726;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (w->heard == false)
+    {
+        // queued: the frame is a copy that comes over from the universe's own thread; nothing there waits for the log
+        w->heard = true;
+        connect(m_doc->inputOutputMap(), &InputOutputMap::universeWritten, this, [this](quint32 universe, const QByteArray &data) {
+            const qint64 at = QDateTime::currentMSecsSinceEpoch();
+            if (universe == 0 && m_r726 != nullptr && at - m_r726->beatMs < 4000)
+                m_r726->wire.frame(data, qreal(at));
+        }, Qt::QueuedConnection);
+    }
+    const bool goes = now - w->beatMs < 4000;
+    w->beatMs = now;
+    if (w->fixtures != int(m_doc->fixtures().count()) || w->track != m_trackTitle)
+    {
+        w->fixtures = int(m_doc->fixtures().count());
+        w->track = m_trackTitle;
+        w->wire.build(m_doc, roomMap());
+    }
+    const QString late = w->wire.beat(qreal(now));
+    if (late.isEmpty() == false && goes)
+        logSignal(late);
+    if (one == false)
+        return;
+    const QString row = w->wire.bar(qreal(now)), of = w->of;
+    w->of = QStringLiteral("%1,%2,%3").arg(beat).arg(state).arg(qRound(100.0 * m_faderReal));       // (the bar that begins now)
+    if (goes == false || of.isEmpty())
+        return;                          // (the first bar after a pause: there was none before it)
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QDir::separator() + QStringLiteral("QLC+")
+                       + QDir::separator() + QStringLiteral("wire-") + nightKey() + QStringLiteral(".csv");
+    if (w->file.fileName() != path)
+    {
+        w->file.close();
+        w->file.setFileName(path);
+    }
+    if (w->file.isOpen() == false && w->file.open(QIODevice::Append | QIODevice::Text) == false)
+        return;
+    QTextStream out(&w->file);
+    if (w->file.size() == 0)
+        out << TrackWire::head() << '\n';
+    out << QDateTime::fromMSecsSinceEpoch(now).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss.zzz")) << ',' << of << ',' << row << ',' << QString(m_trackTitle).replace(',', ' ').remove('"').simplified() << '\n';
+    out.flush();
+    w->file.flush();
+}
+
+void TrackEngine::r726End()
+{
+    delete m_r726;
+    m_r726 = nullptr;
+}
+
+/** He held a finger on the clock: here something happened (good or bad) that he wants to find again */
+void TrackEngine::markMoment() { logSignal(QStringLiteral("sig:mark:%1").arg(m_control->running())); }

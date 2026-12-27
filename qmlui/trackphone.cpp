@@ -695,7 +695,8 @@ QString TrackPhone::state()
     const auto b = [](bool v) { return v ? QStringLiteral("1") : QStringLiteral("0"); };
     QString s = QStringLiteral("{\"r\":") + b(e->controlReady());
     s += QStringLiteral(",\"o\":") + words(e->controlOn()) + QStringLiteral(",\"po\":") + words(e->controlPlacesOn());
-    s += QStringLiteral(",\"bo\":") + b(e->blackout()) + QStringLiteral(",\"dk\":") + QString::number(e->controlDarkBeats());
+    s += QStringLiteral(",\"bo\":") + b(e->blackout()) + QStringLiteral(",\"dk\":") + QString::number(e->controlDarkBeats())
+       + (e->controlDarkDrop() ? QStringLiteral(",\"dd\":1") : QString());                         // TRACK_APP_LANDDROP_R726
     s += QStringLiteral(",\"ag\":[") + QString::number(e->controlAgainBars()) + QLatin1Char(',') + b(e->controlAgainOn()) + QStringLiteral("],\"mk\":[");
     QStringList marks;
     const QVariantList heard = e->controlAgainMarks();
@@ -725,7 +726,8 @@ QString TrackPhone::state()
     QStringList going;                       // what goes on by itself, for the chips
     const QVariantList list = e->controlGoing();
     for (const QVariant &v : list)
-        going << QLatin1Char('[') + word(v.toMap().value(QStringLiteral("what")).toString()) + QLatin1Char(',') + QString::number(v.toMap().value(QStringLiteral("state")).toInt()) + QLatin1Char(']');
+        going << QLatin1Char('[') + word(v.toMap().value(QStringLiteral("what")).toString()) + QLatin1Char(',') + QString::number(v.toMap().value(QStringLiteral("state")).toInt())
+               + (v.toMap().contains(QStringLiteral("drop")) ? QLatin1Char(',') + QString::number(v.toMap().value(QStringLiteral("drop")).toInt()) : QString()) + QLatin1Char(']');       // TRACK_APP_LANDDROP_R726
     s += going.join(QLatin1Char(',')) + QLatin1Char(']');
     const QVariantMap figure = e->controlFigure();
     if (figure.isEmpty() == false)

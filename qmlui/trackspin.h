@@ -145,6 +145,7 @@ public:
     double rate = 0.0;                   // turns a beat when it runs in time: 0.125, 0.25, 0.5
     int way = 0;                         // +1 / -1: the way it runs (0: it has never run)
     double over = 0.0;                   // Back: the beat it lands on. Still: the beat the room has its light back on (0: none)
+    double drop = 1e9;                   // TRACK_APP_LANDDROP_R726: the drop two bars ahead at most (the stage's; 1e9: none)
     double speed = 0.0;                  // now, radians a second (smoothed): what the heads' circles go by
 
     void clear() { *this = TrackRecord(); }
@@ -221,6 +222,8 @@ public:
         over = std::ceil((b + SPIN_BACK_LEAST) / 4.0) * 4.0;
         if (end - b > 1.2)
             over = std::fmin(over, end);                     // a section that begins first is what it lands on
+        if (drop < 1e8 && drop - b > 1.2)
+            over = drop;
         m_from = b;
         m_angle = angle;
         const double time = over - b, v = om * SPIN_TURN;

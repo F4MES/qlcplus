@@ -26,6 +26,7 @@ Rectangle
     readonly property int state_: host ? host.goes(word) : 0        // 0 nothing of it runs, 1 it runs, 2 it goes on the 1
     readonly property bool gold: state_ === 2 ? host.half : state_ === 1 || chosen
     readonly property color ink: gold ? host.page.cGoldInk : "#FFFFFF"
+    readonly property int drop: host ? host.dropIn(word) : 0        // TRACK_APP_LANDDROP_R726
     property int tappedAt: -4
     radius: host ? host.page.tileR : 8
     color: gold ? host.page.cGold : fin.down ? "#3A3A45" : "#2B2B33"
@@ -49,7 +50,7 @@ Rectangle
             id: name
             x: tile.wide ? pic.width + parent.gap : Math.round((parent.width - width) / 2); y: tile.wide ? Math.round((parent.height - height) / 2) : pic.height + parent.gap
             room: tile.width - 12 - (tile.wide ? pic.width + parent.gap : 0)
-            text: tile.word; px: tile.host.page.ts(18); air: 0.06; color: tile.ink
+            text: tile.drop > 0 ? qsTr("DROP") + " " + tile.drop : tile.word; px: tile.host.page.ts(18); air: 0.06; color: tile.ink
         }
     }
     Rectangle

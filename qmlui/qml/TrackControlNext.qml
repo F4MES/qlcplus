@@ -100,6 +100,15 @@ Rectangle
         }
         Rectangle { objectName: "controlNextLine"; y: parent.lineY - Math.round(parent.thick / 2); width: strip.width; height: parent.thick; color: "#FFFFFF" }
     }
+    Rectangle
+    {
+        // TRACK_APP_LANDDROP_R726: the line runs until the drop
+        objectName: "controlNextDrop"
+        visible: strip.pulled && strip.at.drop > 0
+        anchors.centerIn: parent; rotation: -90
+        width: toDrop.width + Math.round(20 * strip.host.ks); height: toDrop.height + Math.round(8 * strip.host.ks); radius: 6; color: "#D0000000"
+        TrackControlWords { id: toDrop; anchors.centerIn: parent; room: strip.height - 24; text: qsTr("DROP") + " " + (strip.at.drop || 1); px: strip.page.ts(17); air: 0.08; color: "#FFFFFF" }
+    }
     TrackControlMark { host: strip.host; of: [ strip.objectName ] }
     TrackControlFingers
     {

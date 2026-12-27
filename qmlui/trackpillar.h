@@ -227,13 +227,16 @@ public:
             letGo(s, false);
     }
 
+    double waits() const override { return m_state == Wait && m_drop ? m_go : -1.0; }                // TRACK_APP_LANDDROP_R726
+    bool instead(TrackHandStage &s) override { bang(s); return true; }
+
     int state() const { return m_state; }                // (for a test)
     double goes() const { return m_go; }
     double banged() const { return m_bang; }
 
 private:
     int m_state = Off, m_id = -1;
-    bool m_moved = false, m_kick = true, m_knob = false;
+    bool m_moved = false, m_kick = true, m_knob = false, m_drop = false;
     double m_reach = 0.0, m_want = 0.0, m_ring = 0.0;    // how far the light runs, room lengths: now, where his finger is, this beat's ring
     double m_since = 0.0, m_beat = -1.0, m_go = -1.0, m_bang = -1.0;
 
@@ -259,8 +262,9 @@ private:
             return;
         }
         m_state = Wait;
-        m_go = s.next1(PILLAR_DARK);
-        s.logs.push_back("pillar:waits");
+        m_go = s.lands(PILLAR_DARK);                      // TRACK_APP_LANDDROP_R726
+        m_drop = s.nears(PILLAR_DARK);
+        s.logs.push_back(m_drop ? "pillar:waits:drop" : "pillar:waits");
     }
     void bang(TrackHandStage &s)
     {

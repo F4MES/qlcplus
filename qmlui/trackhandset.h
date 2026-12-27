@@ -85,6 +85,8 @@ public:
             return;
         if (p->back >= 0.0 || stage.still)
             over(p, false);
+        else if (p->waits() >= 0.0 && p->instead(with(p)))       // TRACK_APP_LANDDROP_R726: it waits for the drop: tapped again it comes now
+            gather(p);
         else
             p->back = stage.next1(0.15);
     }

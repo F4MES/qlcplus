@@ -130,6 +130,7 @@ static quint32 nameScatter(const QString &name)
 #define ENGINE_STROBE_START   0.50   // R418_STROBE_HALF / R437_STROBE_START: the strobes' fader at a new night
 #define ENGINE_TASTE_OUT      0.60   // R433_SECTION_TASTE: under this he has taken it out
 #define ENGINE_TASTE_KEEP     0.90   // R435_TASTE_DECAY: what a night keeps of the lean
+#define ENGINE_CRUMBS_STARTS  5                    // TRACK_APP_WIRELOG_R726: earlier starts whose trail is kept
 #define ENGINE_CRUMBS_MAX     (2 * 1024 * 1024)   // R435_CRUMBS: rotate here
 #define ENGINE_BARS_AMOK      1.0   // runde 348: the laser bars go wild at 100 % only
 #define R629_BARS_DEPTH       0.99  // TRACK_APP_BARSPUMP_R629 (Tobias 11-21): a laser bar's pump, 100 % -> 1 %
@@ -420,6 +421,7 @@ TrackEngine::~TrackEngine()
     micShutdown();                       // R467_MIC_CHECK
     delete m_r712Heads;                  // TRACK_APP_ROOMFIGURES_R712
     m_r712Heads = nullptr;
+    r726End();                           // TRACK_APP_WIRELOG_R726
     crumbsEnd();                         // R435_CRUMBS
 }
 
@@ -437,6 +439,17 @@ void TrackEngine::crumbsOpen()
         old.seek(qMax<qint64>(0, old.size() - 64));
         const bool clean = old.readAll().contains("END clean");
         old.close();
+        if (clean)
+        {
+            // TRACK_APP_WIRELOG_R726: the trail of a night that ended well was written over by the next start. The last five are kept
+            QDir docs(dir);
+            const QString kept = "crumbs-start-" + QFileInfo(path).lastModified().toString("yyyyMMdd-HHmmss") + ".txt";
+            QFile::remove(docs.absoluteFilePath(kept));
+            QFile::rename(path, docs.absoluteFilePath(kept));
+            const QStringList all = docs.entryList(QStringList() << "crumbs-start-*.txt", QDir::Files, QDir::Name);
+            for (int i = 0; i < all.count() - ENGINE_CRUMBS_STARTS; i++)
+                QFile::remove(docs.absoluteFilePath(all.at(i)));
+        }
         if (clean == false)
         {
             m_r596Crashed = true;        // TRACK_APP_KEEP_R596
@@ -23602,6 +23615,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_logEvent = ev.join('+');
     }
     logBeat(state, beat, level, energy, sectionEnergy);
+    r726Beat(state, beat, (beat - qMin(secStart, beat)) % 4 == 0);           // TRACK_APP_WIRELOG_R726
     qualityBeat();
     m_hardStart = false;                 // runde 356: only this tick's own starts
     m_r673KickStart = false;             // TRACK_APP_KICKSTART_R673
@@ -34205,7 +34219,7 @@ QStringList TrackEngine::sendFilesOf(const QString &id) const
             out << logs.first().absoluteFilePath();
         // TRACK_APP_FIX_R590 (#52): the night's haze / fan log (atmos-<night>.csv) goes with its tracklog - it was
         // never sent, and every haze review had to ask for it
-        foreach (const QFileInfo &fi, docs.entryInfoList(QStringList() << "atmos-*.csv", QDir::Files, QDir::Time))
+        foreach (const QFileInfo &fi, docs.entryInfoList(QStringList() << "atmos-*.csv" << "wire-*.csv" /* TRACK_APP_WIRELOG_R726 */, QDir::Files, QDir::Time))
         {
             const qint64 h = fi.lastModified().secsTo(now) / 3600;
             if ((tonight && h < 16) || (tonight == false && h >= 16 && h < 40))
@@ -34234,6 +34248,7 @@ QStringList TrackEngine::sendFilesOf(const QString &id) const
     {
         foreach (const QFileInfo &fi, docs.entryInfoList(QStringList() << "crumbs-current.txt" << "crumbs-prev.txt"
                                                           << "crumbs-prev2.txt"   // R519_FIXB_SEND_PREV2
+                                                          << "crumbs-start-*.txt"  // TRACK_APP_WIRELOG_R726
                                                           << "crash-crumbs-*.txt", QDir::Files, QDir::Time))
             out << fi.absoluteFilePath();
         // R495_SEND_STARTUP (Tobias 10-24: "Qlc starter stadig ikke naar jeg taender pcen"): every

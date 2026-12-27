@@ -37,6 +37,14 @@ Rectangle
         anchors.centerIn: parent; room: dark.width
         text: String(dark.host.darkBeats); px: Math.round(0.9 * dark.host.page.ts(70)); air: -0.02; color: "#0B0B0E"
     }
+    TrackControlWords
+    {
+        // TRACK_APP_LANDDROP_R726: what it counts down to
+        objectName: "controlDarkDrop"
+        visible: dark.on && dark.host.darkDrop
+        anchors.horizontalCenter: parent.horizontalCenter; y: Math.round(8 * dark.host.ks); room: dark.width
+        text: qsTr("DROP"); px: dark.host.page.ts(17); air: 0.08; color: "#0B0B0E"
+    }
     TrackControlMark { host: dark.host; of: [ dark.objectName ]; ink: dark.on ? "#0B0B0E" : "#9DBAD6" }
     TrackControlFingers
     {

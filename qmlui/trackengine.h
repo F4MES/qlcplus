@@ -497,6 +497,7 @@ class TrackEngine : public QObject
     Q_PROPERTY(bool controlShown READ controlShown WRITE setControlShown NOTIFY controlChanged)
     Q_PROPERTY(bool controlRuns READ controlRuns NOTIFY controlChanged)
     Q_PROPERTY(int controlDarkBeats READ controlDarkBeats NOTIFY controlChanged)
+    Q_PROPERTY(bool controlDarkDrop READ controlDarkDrop NOTIFY controlChanged)      // TRACK_APP_LANDDROP_R726
     Q_PROPERTY(int controlAgainBars READ controlAgainBars NOTIFY controlChanged)
     Q_PROPERTY(bool controlAgainOn READ controlAgainOn NOTIFY controlChanged)
     Q_PROPERTY(QVariantList controlAgainMarks READ controlAgainMarks NOTIFY controlChanged)
@@ -2964,6 +2965,9 @@ private:
     QTimer m_docTimer;        // coalesces a burst of document signals into one rebuild
     bool m_logEnabled;
     QFile m_log;
+    struct TrackWireLog *m_r726 = nullptr;         // TRACK_APP_WIRELOG_R726 (trackcontrol6.cpp): what went out on the wire, a row a bar
+    void r726Beat(const QString &state, int beat, bool one);
+    void r726End();
     QByteArray m_logSettingsLast;
     int m_logSampledBeat = -1;           // TRACK_APP_FIX_R574: the 16-beat window's snapshot is taken once
     QString m_logSampledTitle;
@@ -3272,6 +3276,7 @@ public:
     void controlPhone(bool on);                      // TRACK_APP_CONTROL_PHONE3_R714: a phone has CONTROL up
     bool controlRuns() const;
     int controlDarkBeats() const;
+    bool controlDarkDrop() const;
     int controlAgainBars() const;
     bool controlAgainOn() const;
     QVariantList controlAgainMarks() const;
@@ -3401,6 +3406,7 @@ public:
         bool lamps = false;                      // the engine's to choose (false: his own set, which stays)
     };
     R714Look m_r714Strip, m_r714Owed;            // the one he sees; the one the beat that takes it has to draw ...
+    bool m_r714Drop = false;                       // TRACK_APP_LANDDROP_R726: ... and it is a drop's first beat
     bool m_r714Owes = false;                     // ... which is this beat
     QStringList m_r714Pool;                      // the groups this beat could choose among, in its order, how many of them play ...
     int m_r714Places = 0;
@@ -5041,6 +5047,8 @@ public:
     Q_INVOKABLE void aniStep(int dir);   // -1 / +1 through the list, 0 = ENGINE'S
     Q_INVOKABLE void aniAuto();
     // TRACK_APP_ROOM_R563: ROOM as his drawing, with the DMX addresses (r563_room.inc.cpp) - only read
+    Q_INVOKABLE void markMoment();                 // TRACK_APP_WIRELOG_R726: "sig:mark", a finger held on the clock
+    void r726Said(qreal sent, qreal got);          // a new beat: when the bridge sent it (0: it does not say) and when it was here, epoch ms
     Q_INVOKABLE QVariantList roomMap() const;      // x, y, k, l, c, dmx, t (a name), on (in the show)
     Q_INVOKABLE QVariantMap roomShape() const;     // aspect, shelf, pillars, dj
 private:

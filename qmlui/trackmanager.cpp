@@ -856,6 +856,9 @@ void TrackManager::handlePosition(const QJsonObject &obj)
         && (now - m_beatChangedMs < 150
             || (m_syncAhead > 0 && m_currentBeat == m_syncAhead && m_syncRealBeat != m_syncAhead)))
         return;
+    // TRACK_APP_WIRELOG_R726: when the bridge sent this beat, and when it was here
+    if (m_engine != nullptr && playing && beat != m_currentBeat)
+        m_engine->r726Said(obj.value(QStringLiteral("at")).toDouble(), qreal(now));
     // TRACK_APP_FIX_R593 (#53): the deck's time is not part of the test. No reader sends it today, so 0 == 0 made
     // every status repeat a duplicate - and that is what keeps the loop's held phantom beat (R571, R586) from being
     // overtaken by the echo of the beat before it. A reader that sends the time would have broken both silently

@@ -54,6 +54,7 @@ Item
     readonly property var typesOn: has ? engine.controlOn : []
     readonly property var held: has ? engine.controlHeld : []
     readonly property int darkBeats: has ? engine.controlDarkBeats : 0
+    readonly property bool darkDrop: has && engine.controlDarkDrop === true        // TRACK_APP_LANDDROP_R726
     readonly property int againBars: has ? engine.controlAgainBars : 0
     readonly property bool againOn: has && engine.controlAgainOn === true
     readonly property bool windOn: has && engine.controlWindOn === true
@@ -79,6 +80,8 @@ Item
     // everything of his that goes on by itself, and whether it waits for the beat it is given back on (0 no, 1 it runs, 2 it goes)
     readonly property var going: two && engine.controlGoing !== undefined ? engine.controlGoing : []
     function goes(what) { for (var i = 0; i < going.length; i++) if (going[i].what === what) return going[i].state; return 0 }
+    // TRACK_APP_LANDDROP_R726: the beats to the drop it waits for (0: it waits for none)
+    function dropIn(what) { for (var i = 0; i < going.length; i++) if (going[i].what === what) return going[i].drop || 0; return 0 }
     readonly property bool leaves: { for (var i = 0; i < going.length; i++) if (going[i].state === 2) return true; return false }
     readonly property int line: two && engine.controlFigure.points !== undefined ? engine.controlFigure.state : 0
     // TRACK_APP_HANDS_R714: page 3

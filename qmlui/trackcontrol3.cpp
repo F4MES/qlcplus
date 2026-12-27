@@ -260,6 +260,7 @@ void TrackControl::clock3(qint64 now)
     s.top = m_topNow >= 0.5;                     // TRACK_APP_ONTOP_R717
     s.still = stalled(now);
     s.end = m_toNext > 0 && m_next.isEmpty() == false ? 4.0 * m_bar + m_inBar + m_toNext : 1e9;
+    s.drop = isDropNext() ? s.end : 1e9;         // TRACK_APP_LANDDROP_R726
     h->set.clock(grid(now), qreal(now) / 1000.0);
     const bool moving = h->set.lives();
     for (int i = 0; i < m_lamps.count() && size_t(i) < s.lamps.size(); i++)
@@ -696,6 +697,8 @@ void TrackControl::going3(QVariantList *out) const
         QVariantMap m;
         m.insert(QStringLiteral("what"), QLatin1String(name));
         m.insert(QStringLiteral("state"), state);
+        if (p->waits() >= 0.0 && state == 1)                 // TRACK_APP_LANDDROP_R726: so many beats to the drop it waits for
+            m.insert(QStringLiteral("drop"), qMax(1, int(std::ceil(p->waits() - m_hands->set.stage.b - 0.001))));
         *out << m;
     };
     add("TWO FINGERS");
@@ -763,7 +766,7 @@ QString TrackControl::told3() const
     QVariantList all;
     going3(&all);
     for (const QVariant &v : std::as_const(all))
-        now += v.toMap().value(QStringLiteral("what")).toString() + v.toMap().value(QStringLiteral("state")).toString();
+        now += v.toMap().value(QStringLiteral("what")).toString() + v.toMap().value(QStringLiteral("state")).toString() + v.toMap().value(QStringLiteral("drop")).toString();
     return now + handKeys(true).join(QLatin1Char('+'));
 }
 

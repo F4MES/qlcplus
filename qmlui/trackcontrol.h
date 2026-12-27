@@ -118,6 +118,7 @@ public:
     QStringList types(bool tonight) const;
     QStringList held() const;
     int darkBeats() const;
+    bool darkDrop() const;                   // TRACK_APP_LANDDROP_R726
     int againBars() const;
     bool againOn() const { return m_loopL > 0; }
     QVariantList againMarks() const;
@@ -614,7 +615,9 @@ private:
     qreal m_shutAt = -1.0;               // the bars' mirrors are too low since (played beats): a hit waits
     QHash<QString, Mirrors> m_mirrors;
 
-    struct { bool on = false; bool held = false; bool drop = false; qreal at = 0.0; } m_dark;       // drop: tapped in the last half beat before one (the count)
+    bool isDropNext() const;                 // TRACK_APP_LANDDROP_R726: the next section is a drop (and this is not one)
+    qreal dropIn(qint64 now) const;          // ... beats to it when it is two bars ahead at most, else -1
+    struct { bool on = false; bool held = false; bool drop = false; qreal at = 0.0; qreal to = -1.0; } m_dark;       // drop: tapped in the last half beat before one (the count)
     struct { bool on = false; bool out = false; qreal at = 0.0; bool soft = false; bool his = false; } m_land;       // soft: only the heads (R713)
     struct { bool on = false; bool held = false; bool drop = false; bool build = false; qreal at = 0.0, beats = 16.0, let = -1.0; } m_wind;
     struct { bool on = false; bool down = false; bool lit = true; qreal x = 0.5, y = 0.5, up = 0.0, wrote = -1.0; qint64 heardMs = 0; bool knob = false; bool two = false; int hand = 0; qreal late = 0.0; } m_touch;       // two: page 2's (point())
@@ -669,6 +672,8 @@ private:
 
     /* TRACK_APP_NEXT_R714 */
     TrackNextPull m_pull;
+    bool m_pullDrop = false, m_pullNow = false;              // TRACK_APP_LANDDROP_R726: on its way to the drop; taken hold of again on it
+    void pullToDrop();
     int m_pullHand = 0, m_pullSection = -1, m_pullPlaces = 0;
     qint64 m_pullMs = 0;                 // the finger last said it is there
     bool m_pullHas = false, m_pullTook = false, m_pullCheck = false;     // there is a look on the strip; it is this beat's; is it as shown?

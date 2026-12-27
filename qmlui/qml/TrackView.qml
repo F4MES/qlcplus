@@ -1315,8 +1315,8 @@ Rectangle
                 {
                     id: bigClockHM
                     objectName: "bigClockHM"
-                    text: trackViewRoot.clockHM
-                    color: "#FFFFFF"
+                    text: clockMarked.running ? qsTr("MARK") : trackViewRoot.clockHM
+                    color: clockMarked.running ? trackViewRoot.cGold : "#FFFFFF"
                     font.bold: true
                     font.pixelSize: trackViewRoot.ts(70)
                     font.letterSpacing: trackViewRoot.ks < 0.9 ? 0 : -0.02 * trackViewRoot.ts(70)
@@ -1330,6 +1330,15 @@ Rectangle
                     font.bold: true
                     font.pixelSize: trackViewRoot.ts(30)
                 }
+            }
+            // TRACK_APP_WIRELOG_R726 (Tobias 12-27): a finger held on the clock sets a mark in the night's log
+            Timer { id: clockMarked; interval: 1200 }
+            MouseArea
+            {
+                objectName: "clockMark"
+                x: bigClock.x; y: 0; width: bigClock.width; height: parent.height
+                pressAndHoldInterval: 700
+                onPressAndHold: { if (!trackEngine || trackEngine.markMoment === undefined) return; trackEngine.markMoment(); clockMarked.restart() }
             }
 
             Rectangle
