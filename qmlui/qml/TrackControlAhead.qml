@@ -11,8 +11,8 @@
 
 // TRACK_APP_CONTROL2_R713 (Tobias 12-25 19:45: "goer waveformen lille naar man aabner control", r27/LAYOUT.md section 4): the waveform's card while CONTROL
 // stands up over the middle of it. It is not made lower and nothing in it is drawn anew - this lies over it and parts it in three:
-// the row of names with the line of now over the whole width, the near wave over RIG, and over LIVE how far it is to the next section,
-// with the two after it. The page's own keys (PLAN, WAVE, MIX, SAVED, the thumbs) stay where they are and work.
+// the row of names with the line of now over the whole width, the near wave over RIG, and over LIVE how far it is to the next section
+// and the room's colours (TRACK_APP_COLOURS_R727). The page's own keys (PLAN, WAVE, MIX, SAVED, the thumbs) stay where they are and work.
 import QtQuick
 
 Item
@@ -24,6 +24,10 @@ Item
     property real rigW: 0
     property real liveW: 0
     property real railH: 0                      // the row of keys at the bottom stays free
+    property var engine: null                   // TRACK_APP_COLOURS_R727: the palette
+    property var host: null                     // ... TrackControlCard: the beat, and the room a colour is let go over
+    property Component autoTile: null           // ... LOOK's own two kinds of tile
+    property Component colourTile: null
     readonly property real gap: page.gapB
     readonly property real top_: deck.liveY + gap                       // where the three cards under the names begin
     readonly property real round_: Math.round(14 * page.ks)
@@ -41,71 +45,167 @@ Item
     }
     Rectangle { y: ahead.top_ - ahead.gap; width: parent.width; height: ahead.gap; color: ahead.ground }
     Rectangle { x: ahead.rigW; y: ahead.top_ - ahead.gap; width: parent.width - ahead.rigW - ahead.liveW; height: parent.height - y; color: ahead.ground }
+    // (the bar's words: twice, in light under what is full and in its ink on it)
+    component Says: Row
+    {
+        property color ink: "#FFFFFF"
+        x: Math.round(0.32 * bar.height); height: bar.height
+        spacing: Math.round(0.22 * bar.height)
+        TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: bar.width * 0.6; text: bar.kind ? bar.kind.name : qsTr("END"); px: Math.round(0.37 * bar.height); air: 0.03; color: parent.ink }
+        TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: bar.width * 0.25; text: String(bar.d.nextBars); px: Math.round(0.56 * bar.height); air: -0.01; color: parent.ink }
+    }
     // ---- over LIVE
+    // TRACK_APP_COLOURS_R727 (Tobias 12-27: "fjerne det, og tilfoeje rummets farver der, ligesom det er paa forsiden ... Derudover skal der bare vaere en
+    // lille counter"): the three countdowns are gone. On top one bar that runs full to the next section, under it LOOK's own COLOUR tiles, four in a row
     Rectangle
     {
         id: count
         objectName: "controlAhead"
         x: parent.width - ahead.liveW; y: ahead.top_; width: ahead.liveW; height: parent.height - ahead.railH - y
         color: "#111115"
+        enabled: ahead.on && ahead.page.setupOpen !== true && ahead.page.helpOpen !== true
         readonly property real u: ahead.deck.u
         readonly property int m: Math.round(11 * u)
-        readonly property real between: Math.max(6, ahead.page.g)
-        readonly property real room: height - m
-        readonly property int bigH: Math.round((room - between) * 0.58)
-        // what comes: the next one, and the two after it. bars from here, as the page counts them
-        readonly property var next:
-        {
-            var d = ahead.deck, l = []
-            if (d.beatCount < 1) return l
-            var far_ = function(beat) { return Math.max(1, Math.ceil((beat - d.cur) / 4)) }
-            for (var i = d.nextI; i >= 0 && i < d.flags.length && l.length < 3; i++) l.push({ kind: d.kindOf(d.flags[i].type), bars: far_(d.flags[i].beat) })
-            if (l.length < 3) l.push({ kind: null, bars: far_(d.beatCount + 1) })
-            return l
-        }
+        readonly property int between: Math.max(5, Math.round(ahead.page.g * 0.9))
+        readonly property int barH: Math.max(34, Math.round((height - m) * 0.2))
+
+        // ================ the next section and the bars to it, as the page counts them. Empty where it changed last, full where it changes next
         Rectangle
         {
-            id: big
+            id: bar
             objectName: "controlAheadNext"
-            readonly property var s: count.next[0] || null
-            readonly property color ink: s && s.kind ? ahead.deck.cInk : "#E3E5E8"
-            visible: s !== null
-            x: count.m; y: count.m; width: count.width - 2 * count.m; height: count.bigH
-            radius: ahead.page.tileR
-            color: s && s.kind ? s.kind.c : ahead.deck.cTile
-            readonly property real px: Math.max(15, Math.min(26 * count.u, height * 0.34))
-            readonly property real side: (width - bigNum.width) / 2 - 1.1 * px
-            Row
+            readonly property var d: ahead.deck
+            readonly property bool has: d.beatCount > 0
+            readonly property var kind: d.nextI >= 0 ? d.kindOf(d.nextType) : null           // null: nothing more comes, it is the track's end
+            readonly property int to: d.nextI >= 0 ? d.nextBeat : d.beatCount + 1
+            // (a flag of the same kind is no change: the deck says the same of the next one)
+            readonly property int from:
             {
-                anchors.centerIn: parent
-                spacing: Math.round(0.72 * big.px)
-                TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: big.width * 0.4; text: big.s ? (big.s.kind ? big.s.kind.name : qsTr("END")) : ""; px: Math.round(big.px); air: 0.03; color: big.ink }
-                TrackControlWords { id: bigNum; objectName: "controlAheadBars"; anchors.verticalCenter: parent.verticalCenter; room: big.width * 0.4; text: big.s ? String(big.s.bars) : ""; px: Math.round(Math.min(big.height * 0.62, 88 * count.u)); air: -0.02; color: big.ink }
-                TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: big.width * 0.25; text: big.s && big.s.bars === 1 ? qsTr("BAR") : qsTr("BARS"); px: Math.round(big.px); air: 0.03; color: big.ink }
+                var i = d.hereI, l = d.flags
+                while (i > 0 && l[i - 1].type === l[i].type) i--
+                return i >= 0 && l[i] !== undefined ? l[i].beat : 1
+            }
+            readonly property color full: kind ? kind.c : "#A9A9B3"
+            x: count.m; y: count.m; width: count.width - 2 * count.m; height: count.barH
+            radius: ahead.page.tileR
+            color: !has ? d.cWell : kind ? kind.tone : "#3A3A43"
+            function part(beat) { return Math.max(0, Math.min(1, (beat - from) / Math.max(1, to - from))) }
+            // on every beat it is where that beat is, and runs evenly to the next one
+            property real at: 0
+            readonly property string stands: d.cur + "|" + from + "|" + to + "|" + d.playing + "|" + ahead.on
+            onStandsChanged: Qt.callLater(go)
+            Component.onCompleted: go()
+            function go()
+            {
+                run.stop()
+                at = part(d.cur)
+                if (!ahead.on || !d.playing || !d.animate || !has) return
+                run.from = at; run.to = part(d.cur + 1); run.duration = ahead.host ? ahead.host.beatMs : 480
+                run.start()
+            }
+            NumberAnimation { id: run; target: bar; property: "at" }
+
+            Says { visible: bar.has; ink: bar.kind ? bar.kind.t : "#C9C9D1" }
+            // what is full, and the same words on it in its ink
+            Item
+            {
+                objectName: "controlAheadFull"
+                visible: bar.has
+                width: Math.round(bar.at * bar.width); height: bar.height
+                clip: true
+                Rectangle
+                {
+                    width: bar.width; height: bar.height; radius: bar.radius; color: bar.full
+                    Says { ink: ahead.deck.cInk }
+                }
             }
         }
-        Repeater
+
+        // ================ AUTO and the room's colours: LOOK's own tiles (TrackView gives them), so they are what they are there. A tap is a tap there;
+        // carried out of its tile a colour hangs under the finger, and let go over the room it runs out from there (controlPour), whatever page is up
+        Item
         {
-            model: 2
-            Rectangle
+            id: tiles
+            objectName: "controlColours"
+            x: count.m; y: bar.y + bar.height + count.between
+            width: bar.width; height: count.height - y
+            readonly property var colours: ahead.engine && ahead.engine.palette ? ahead.engine.palette : []
+            // four in a row and as many rows as that takes (eight colours or more on a small screen: not under 34 px, or their names are cut); AUTO is so
+            // much wider that every row is full
+            readonly property int cells: colours.length + 1
+            readonly property int rows: Math.max(1, Math.min(Math.ceil(cells / 4), Math.floor((height + count.between) / (34 + count.between))))
+            readonly property int columns: Math.ceil(cells / rows)
+            readonly property int autoCells: 1 + rows * columns - cells
+            readonly property real cw: (width + ahead.page.cg) / columns
+            readonly property real ch: (height + count.between) / rows
+            function place(i, n)
             {
-                id: then
-                objectName: "controlAheadThen"
-                readonly property var s: count.next[index + 1] || null
-                readonly property color ink: s && s.kind ? s.kind.t : "#A9A9B3"
-                visible: s !== null
-                readonly property bool alone: count.next.length < 3
-                width: alone ? count.width - 2 * count.m : Math.round((count.width - 2 * count.m - count.between) / 2); height: count.room - count.between - count.bigH
-                x: index === 0 ? count.m : count.width - count.m - width; y: count.m + count.bigH + count.between
-                radius: ahead.page.tileR
-                color: s && s.kind ? s.kind.tone : ahead.deck.cTile
-                readonly property real px: Math.max(13, Math.min(22 * count.u, height * 0.42))
-                Row
+                var c = i % columns, r = Math.floor(i / columns), a = Math.round(c * cw), b = Math.round(r * ch)
+                return Qt.rect(a, b, Math.round((c + n) * cw - ahead.page.cg) - a, Math.round((r + 1) * ch - count.between) - b)
+            }
+            Loader
+            {
+                readonly property rect at: tiles.place(0, tiles.autoCells)
+                x: at.x; y: at.y; width: at.width; height: at.height
+                sourceComponent: ahead.autoTile
+            }
+            Repeater
+            {
+                model: tiles.colours
+                Loader
                 {
-                    anchors.centerIn: parent
-                    spacing: Math.round(0.55 * then.px)
-                    TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: then.width * 0.6; text: then.s ? (then.s.kind ? then.s.kind.name : qsTr("END")) : ""; px: Math.round(then.px); air: 0.03; color: then.ink }
-                    TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: then.width * 0.3; text: then.s ? String(then.s.bars) : ""; px: Math.round(1.35 * then.px); air: 0; color: then.ink }
+                    id: slot
+                    readonly property string key: modelData || ""
+                    readonly property rect at: tiles.place(tiles.autoCells + index, 1)
+                    x: at.x; y: at.y; width: at.width; height: at.height
+                    sourceComponent: ahead.colourTile
+                    onLoaded: { item.key = slot.key; item.cells = Qt.binding(() => tiles.columns > 4 ? 8 : 7) }          // (as wide as with seven, or eight, in LOOK's row)
+
+                    // ---- carried
+                    property bool above: false              // it hangs over the room
+                    readonly property bool out: item !== null && item.carried && item.input.down
+                    onAboveChanged: if (ahead.host) ahead.host.inkOver += above ? 1 : -1
+                    Component.onDestruction: if (above && ahead.host) ahead.host.inkOver--
+                    function carry(x, y)
+                    {
+                        if (!item.carried && item.input.inside(x, y)) return
+                        item.carried = true
+                        var p = item.mapToItem(ahead.page, x, y)
+                        drop.cx = p.x; drop.cy = p.y
+                        above = ahead.host.inkAt(ahead.page, p.x, p.y) !== null
+                    }
+                    function leave() { above = false; if (item) item.gone = true }
+                    Connections
+                    {
+                        target: slot.item ? slot.item.input : null
+                        function onPressedAt(x, y) { slot.item.carried = false; slot.item.gone = false }
+                        function onMovedTo(x, y) { if (!slot.item.gone) slot.carry(x, y) }
+                        function onReleasedAt(x, y, inside)
+                        {
+                            if (slot.item.gone) return
+                            // (the place it hung at last: the tile has its full size again by now, and what is told in its pixels is some way off)
+                            if (!slot.item.carried) slot.carry(x, y)
+                            var there = slot.item.carried ? ahead.host.inkAt(ahead.page, drop.cx, drop.cy) : null
+                            slot.leave()
+                            if (there !== null) ahead.engine.controlPour(slot.key, there.x, there.y)
+                        }
+                        function onCanceled() { slot.leave() }
+                    }
+                    // (a list or a warning over the page, LEARN, the window in the back: what he holds is put down)
+                    Connections { target: ahead.host; function onCut() { if (!ahead.host.stops) slot.leave() } }
+                    Rectangle
+                    {
+                        id: drop
+                        objectName: "controlDrop:" + slot.key
+                        property real cx: 0
+                        property real cy: 0
+                        visible: slot.out && !slot.item.gone
+                        parent: ahead.page; z: 62                  // over the waveform's card and CONTROL's, under what opens over the page
+                        width: Math.round((slot.above ? 74 : 58) * Math.max(0.8, ahead.page.ks)); height: width; radius: width / 2
+                        x: cx - width / 2; y: cy - height / 2
+                        color: ahead.page.swatch(slot.key)
+                        border.width: slot.above ? 4 : 2; border.color: slot.above ? "#FFFFFF" : "#07070A"
+                    }
                 }
             }
         }

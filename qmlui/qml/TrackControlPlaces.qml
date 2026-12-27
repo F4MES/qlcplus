@@ -10,8 +10,9 @@
 */
 
 // TRACK_APP_CONTROL2_R713 (Tobias 12-25: "Alt godkendt", the mockup of r22 approved as drawn): CONTROL's second page, PLACES. The same card, the same
-// seven rows as page 1 (TrackControlCard.qml): the surface at the left, under it the seven colours that can be poured, LIFT, the
-// four places as pads, AGAIN, and CROWD, ROOF and FLIP.
+// seven rows as page 1 (TrackControlCard.qml): the surface at the left, LIFT, the four places as pads, AGAIN, and CROWD, ROOF and FLIP.
+// TRACK_APP_COLOURS_R727 (Tobias 12-27, idea A: "draaberne kan fjernes, og knapperne paa side 2 bliver stoerre"): the colours that were poured from here are over
+// LIVE now (TrackControlAhead.qml), for all three pages, and the ink on the floor is TrackControlRoom.qml's.
 //
 // The surface is the room (TrackControlRoom.qml). What he does on it STAYS, and how it ends decides what it is: let go in the stroke and
 // the heads run his line (DRAW); stand still for two beats and the place is kept as a dot with a number (SPOTS); a tap on a dot
@@ -30,26 +31,22 @@ Rectangle
     color: page.cCard
     radius: Math.round(14 * host.ks)
 
-    // ---------------------------------------------------------------- WHERE EVERYTHING STANDS: the room, the strip, DARK, the block and AGAIN as on every
-    // page (TrackControlCard.qml); this page's own: LEFT and RIGHT as high as the block, BACK over DJ between them, as in the room; over
-    // AGAIN the colours in two rows and CROWD, ROOF, FLIP
-    readonly property int inkRows: 2
-    readonly property rect atInks: Qt.rect(host.atOwn.x, host.atOwn.y, host.atOwn.width, 2 * host.inkH + host.cg)
-    readonly property rect atStands: Qt.rect(host.atOwn.x, atInks.y + atInks.height + host.g, host.atOwn.width, host.standH)
+    // ---------------------------------------------------------------- WHERE EVERYTHING STANDS: the room, the strip and DARK's row as on every page
+    // (TrackControlCard.qml); this page's own over DARK's row: CROWD, ROOF, FLIP, under them AGAIN, and the four places: LEFT and RIGHT as high as the
+    // block, BACK over DJ between them, as in the room
+    readonly property alias room: floor
+    readonly property real ownH: host.atBlock.y + host.atBlock.height - host.pad - 2 * host.g
+    readonly property rect atStands: Qt.rect(host.keyX, host.pad, host.keyW, Math.round(0.215 * ownH))
+    readonly property rect atAgain: Qt.rect(host.keyX, atStands.y + atStands.height + host.g, host.keyW, Math.round(0.19 * ownH))
+    readonly property rect atBlock: Qt.rect(host.keyX, atAgain.y + atAgain.height + host.g, host.keyW, host.atBlock.y + host.atBlock.height - atAgain.y - atAgain.height - host.g)
     function atPlace(which)
     {
-        var b = host.atBlock, side = Math.round(0.32 * (b.width - 2 * host.cg)), half = (b.height - host.g) / 2
+        var b = atBlock, side = Math.round(0.32 * (b.width - 2 * host.cg)), half = (b.height - host.g) / 2
         if (which === "left") return Qt.rect(b.x, b.y, side, b.height)
         if (which === "right") return Qt.rect(b.x + b.width - side, b.y, side, b.height)
         return Qt.rect(b.x + side + host.cg, which === "dj" ? b.y + half + host.g : b.y, b.width - 2 * (side + host.cg), half)
     }
     function atStand(i) { return host.beside(atStands, i, 3, host.cg) }
-    // (within atInks) the i'th of n
-    function atInk(i, n)
-    {
-        var columns = Math.max(2, Math.ceil(n / inkRows))
-        return host.beside(Qt.rect(0, Math.floor(i / columns) * (host.inkH + host.cg), atInks.width, host.inkH), i % columns, columns, host.cg)
-    }
 
     // the moving heads are there and on: without them no light can go to a finger, stand over people or be lifted
     readonly property bool heads: host.plays && host.typesOn.indexOf("heads") >= 0
@@ -59,6 +56,7 @@ Rectangle
     readonly property var spots: host.two ? engine.controlSpots : []
     readonly property var figure: host.two ? engine.controlFigure : ({})
     readonly property bool runs: figure.points !== undefined
+    readonly property var colours: engine && engine.palette ? engine.palette : []       // LEARN: POUR and each of them
     property double fullAt: 0                   // there are six already: they blink
     property int freshSpot: 0                   // the one that was kept last, white for a moment
     property double freshAt: 0
@@ -67,43 +65,20 @@ Rectangle
     property real figureAt: 0
     property double figureSaid: 0
     property real liftAt: 0
-    property var pours: []                      // the colours on their way: { x, y, reach, c, t, ms }
     function read()
     {
         figureAt = engine.controlFigurePos
         figureSaid = Date.now()
         liftAt = engine.controlLiftAt
     }
-    onLiveChanged:
-    {
-        pours = []; floor.marks.pours = []
-        if (!live) return
-        read()
-        // poured before this page was up (on the phone, on his controller): it is through on the 1
-        var l = engine.controlPours, now = Date.now()
-        for (var i = 0; i < l.length; i++)
-            if (l[i].at < 1)
-            {
-                var rest = Math.max(1, 4 - Math.max(0, page.beatInBar)) * beatMs, ms = rest / (1 - l[i].at)
-                pours.push({ x: l[i].x, y: l[i].y, reach: l[i].reach, c: inkOf(l[i].colour), t: now - ms * l[i].at, ms: ms })
-            }
-        host.wake(200)
-    }
+    onLiveChanged: if (live) { read(); host.wake(200) }
     Connections
     {
         target: two.host.two ? two.engine : null
         ignoreUnknownSignals: true
         function onControlMoved() { if (two.live) { two.read(); if (two.runs || two.liftAt > 0) two.host.wake(160) } }
         function onControlSpotsFull() { two.full() }
-        function onControlPoured(colour, x, y, reach, ms)
-        {
-            if (!two.live) return
-            two.pours.push({ x: x, y: y, reach: reach, c: two.inkOf(colour), t: Date.now(), ms: Math.max(60, ms) })
-            two.host.wake(ms + 1.2 * two.beatMs)
-        }
     }
-    // ("" = the room's own colours run back)
-    function inkOf(colour) { return page.swatch(colour !== "" ? colour : engine.controlHue !== undefined ? engine.controlHue : engine.currentColour) }
     function full() { fullAt = Date.now(); if (live) host.wake(2 * beatMs + 60) }
     Connections
     {
@@ -113,20 +88,6 @@ Rectangle
     function step(now)
     {
         surface.step(now)
-        // the ink: out to where it is through, and a beat later it is gone from the floor
-        if (pours.length > 0)
-        {
-            var left = [], out = []
-            for (var i = 0; i < pours.length; i++)
-            {
-                var p = pours[i], at = (now - p.t) / p.ms, over = (now - p.t - p.ms) / beatMs
-                if (over >= 1) continue
-                left.push(p)
-                out.push({ x: p.x, y: p.y, r: Math.max(0.05, Math.min(1, at) * p.reach), c: p.c, a: Math.min(1, 1 - over), t: p.t })
-            }
-            pours = left
-            floor.marks.pours = out
-        }
         if (runs)
         {
             // the engine says where the first head is a few times a second; on a closed line it runs on by itself between them
@@ -135,7 +96,7 @@ Rectangle
         }
     }
 
-    // ================================================================ the surface: draw, keep a place, pour
+    // ================================================================ the surface: draw, keep a place
     Rectangle
     {
         id: surface
@@ -326,7 +287,7 @@ Rectangle
             anchors.fill: parent
             host: two.host
             seen: two.visible && two.host.live && !two.page.midiLearnOn
-            finger: surfFin.down || inks.over > 0
+            finger: surfFin.down || two.host.inkOver > 0
             hand: surface.drawing || two.runs || two.host.spotOn > 0 || two.host.spotGoes > 0
             pool: two.host.spot.page === 2 && two.host.spot.pool > 0 ? two.host.spot.pool : 0
             marks.figure: two.runs ? two.figure.points : []
@@ -391,7 +352,7 @@ Rectangle
                 TrackControlWords { anchors.centerIn: parent; room: parent.width; text: dot.gone ? "\u00D7" : String(dot.s.n); px: Math.round(1.05 * surface.dotR); air: 0; color: dot.ink }
             }
         }
-        TrackControlMark { host: two.host; of: [ "control:spot-1", "control:spot-2", "control:spot-3", "control:spot-4", "control:spot-5", "control:spot-6", "control:draw-end" ] }
+        TrackControlMark { host: two.host; of: [ "control:spot-1", "control:spot-2", "control:spot-3", "control:spot-4", "control:spot-5", "control:spot-6", "control:draw-end" ].concat(two.colours.map(c => "control:pour-" + c)) }
 
         // MIDI LEARN: the surface's own targets, by name
         Rectangle
@@ -401,22 +362,26 @@ Rectangle
             color: surface.color; radius: surface.radius
             Repeater
             {
-                model: 7
+                id: learns
+                model: 7 + two.colours.length
                 Rectangle
                 {
+                    id: learn
                     readonly property real gap: two.host.g
+                    readonly property int rows: Math.ceil(learns.count / 3)
+                    readonly property string colour: index > 6 ? two.colours[index - 7] || "" : ""
                     readonly property bool end: index === 6
-                    objectName: end ? "control:draw-end" : "control:spot-" + (index + 1)
-                    width: end ? surface.width - 2 * gap : Math.floor((surface.width - 3 * gap) / 2); height: Math.floor((surface.height - 5 * gap) / 4)
-                    x: gap + (index % 2) * (width + gap); y: gap + Math.floor(index / 2) * (height + gap)
+                    objectName: end ? "control:draw-end" : colour !== "" ? "control:pour-" + colour : "control:spot-" + (index + 1)
+                    width: Math.floor((surface.width - 4 * gap) / 3); height: Math.floor((surface.height - (rows + 1) * gap) / rows)
+                    x: gap + (index % 3) * (width + gap); y: gap + Math.floor(index / 3) * (height + gap)
                     radius: two.page.tileR
                     color: two.page.cBtn
                     // under the tag in its corner
                     Column
                     {
                         anchors.horizontalCenter: parent.horizontalCenter; y: Math.round((parent.height - height) * 0.68)
-                        TrackControlWords { visible: parent.parent.end; anchors.horizontalCenter: parent.horizontalCenter; room: surface.width - 30; text: qsTr("DRAW"); px: two.page.ts(12); air: 0.04; color: two.page.cSoft }
-                        TrackControlWords { anchors.horizontalCenter: parent.horizontalCenter; room: surface.width / 2 - 20; text: parent.parent.end ? qsTr("END") : qsTr("SPOT %1").arg(index + 1); px: two.page.ts(14); air: 0.02; color: two.page.cInk }
+                        TrackControlWords { anchors.horizontalCenter: parent.horizontalCenter; room: learn.width - 10; text: learn.end ? qsTr("DRAW") : learn.colour !== "" ? qsTr("POUR") : qsTr("SPOT"); px: two.page.ts(12); air: 0.04; color: two.page.cSoft }
+                        TrackControlWords { anchors.horizontalCenter: parent.horizontalCenter; room: learn.width - 10; text: learn.end ? qsTr("END") : learn.colour !== "" ? learn.colour.toUpperCase() : String(index + 1); px: two.page.ts(14); air: 0.02; color: learn.colour !== "" ? two.page.light(Qt.color(two.page.swatch(learn.colour))) : two.page.cInk }
                     }
                 }
             }
@@ -435,128 +400,7 @@ Rectangle
         keys: [ "AGAIN", "CROWD", "ROOF", "LIFT", "FLIP" ]
         x: surface.x; y: surface.y; width: surface.width; height: surface.height
         visible: !two.page.midiLearnOn
-        faint: surface.drawing || inks.over > 0
-    }
-
-    // ================================================================ POUR: a colour is picked up and let go over the room; a tap pours it from the DJ
-    Item
-    {
-        id: inks
-        x: two.atInks.x; y: two.atInks.y; width: two.atInks.width; height: two.atInks.height
-        readonly property var colours: two.engine && two.engine.palette ? two.engine.palette : []
-        property int over: 0                    // colours that hang over the surface
-        Repeater
-        {
-            model: inks.colours.length
-            Rectangle
-            {
-                id: ink
-                readonly property string key: inks.colours[index] || ""
-                readonly property color tone: two.page.swatch(key)
-                readonly property bool his: two.host.has && two.engine.colourOverrides.indexOf(key) >= 0
-                readonly property bool plays: two.host.has && two.engine.colourOverrides.length === 0 && two.engine.currentColour === key
-                readonly property color base: his ? tone : plays ? two.page.toned(tone) : two.page.cBtn
-                objectName: "control:pour-" + key
-                readonly property rect at: two.atInk(index, inks.colours.length + 1)
-                x: at.x; y: at.y; width: at.width; height: at.height
-                radius: two.page.tileR
-                color: inkFin.down ? Qt.lighter(base, 1.2) : base
-                opacity: two.host.plays ? 1 : 0.32
-                property int tapAt: -4
-                property bool carried: false                    // it has left its tile
-                property point from: Qt.point(0, 0)
-                property bool above: false                      // ... and hangs over the surface
-                onAboveChanged: inks.over += above ? 1 : -1
-                Component.onDestruction: if (above) inks.over--
-                function carry(x, y)
-                {
-                    if (!carried && Math.abs(x - from.x) + Math.abs(y - from.y) > Math.max(12, 16 * two.host.ks)) carried = true
-                    var p = mapToItem(surface, x, y)
-                    above = carried && p.x >= 0 && p.y >= 0 && p.x <= surface.width && p.y <= surface.height
-                    drop.x = x - drop.width / 2; drop.y = y - drop.height / 2
-                }
-                TrackControlDrawing
-                {
-                    anchors.centerIn: parent
-                    width: Math.max(28, Math.round(38 * two.host.ks))
-                    kind: "ink"; ink: ink.his ? two.page.inkOn(ink.tone) : ink.tone
-                    opacity: ink.carried ? 0.25 : 1
-                }
-                TrackControlMark { host: two.host; of: [ ink.objectName ]; ink: ink.his ? two.page.inkOn(ink.tone) : "#9DBAD6" }
-                // the colour under his finger
-                Rectangle
-                {
-                    id: drop
-                    objectName: "controlDrop:" + ink.key
-                    visible: inkFin.down && ink.carried
-                    parent: two; z: 10
-                    width: Math.round((ink.above ? 74 : 58) * Math.max(0.8, two.host.ks)); height: width; radius: width / 2
-                    color: ink.tone
-                    border.width: ink.above ? 4 : 2; border.color: ink.above ? "#FFFFFF" : "#07070A"
-                    transform: Translate { x: inks.x + ink.x; y: inks.y + ink.y }
-                }
-                TrackControlFingers
-                {
-                    id: inkFin
-                    host: two.host
-                    on: two.host.plays && !two.page.midiLearnOn
-                    onPressed: (x, y) => { if (ids.length > 1) return; ink.from = Qt.point(x, y); ink.carried = false; ink.carry(x, y) }
-                    onMoved: (x, y) => ink.carry(x, y)
-                    onReleased: (x, y, inside) =>
-                    {
-                        ink.carry(px, py)
-                        var there = ink.above, was = ink.carried, p = ink.mapToItem(surface, px, py)
-                        ink.above = false; ink.carried = false
-                        if (there) two.engine.controlPour(ink.key, floor.inX(p.x), floor.inY(p.y))
-                        else if (!was && !two.page.bounced(ink.tapAt))
-                        {
-                            // a colour that is his already gives the room its own ones back, running out from the DJ
-                            var back = ink.his
-                            ink.tapAt = two.page.tapTaken()
-                            if (back) two.engine.controlPourBack(); else two.engine.controlPour(ink.key, 0.5, 0.02)
-                        }
-                    }
-                    onGone: { ink.above = false; ink.carried = false }
-                }
-            }
-        }
-        // the engine has the colours, or he has them and the same tile gives them back (as COLOUR's AUTO on LOOK)
-        Rectangle
-        {
-            id: auto
-            objectName: "autoColour"
-            readonly property bool his: two.page.colourHand
-            readonly property color base: his ? two.page.cGold : two.page.cAuto
-            readonly property color ink: his ? two.page.cGoldInk : two.page.cAutoInk
-            property int tapAt: -4
-            readonly property int cells: Math.max(two.inkRows * 2, Math.ceil((inks.colours.length + 1) / two.inkRows) * two.inkRows)
-            readonly property rect at: two.atInk(cells - 1, cells)                      // the last one, whatever the number of colours
-            x: at.x; y: at.y; width: at.width; height: at.height
-            radius: two.page.tileR
-            color: autoFin.down ? Qt.lighter(base, 1.3) : base
-            Row
-            {
-                visible: !auto.his
-                anchors.centerIn: parent; spacing: Math.round(6 * two.host.ks)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Math.max(6, Math.round(8 * two.host.ks)); height: width; radius: width / 2; color: two.page.cGreen }
-                TrackControlWords { anchors.verticalCenter: parent.verticalCenter; room: auto.width - Math.round(22 * two.host.ks) - 4; text: qsTr("AUTO"); px: two.page.ts(13); air: 0.03; font.weight: Font.Bold; color: auto.ink }
-            }
-            Column
-            {
-                visible: auto.his
-                anchors.centerIn: parent
-                TrackControlDrawing { visible: !two.page.midiLearnOn; anchors.horizontalCenter: parent.horizontalCenter; width: Math.max(14, Math.round(18 * two.host.ks)); kind: "again"; pen: 2.6; ink: auto.ink }
-                TrackControlWords { anchors.horizontalCenter: parent.horizontalCenter; room: auto.width - 6; text: qsTr("AUTO"); px: two.page.ts(13); air: 0.03; font.weight: Font.Bold; color: auto.ink }
-            }
-            TrackControlMark { host: two.host; of: [ auto.objectName ]; ink: auto.his ? auto.ink : "#9DBAD6" }
-            TrackControlFingers
-            {
-                id: autoFin
-                host: two.host
-                on: two.host.ready && !two.page.midiLearnOn
-                onReleased: (x, y, inside) => { if (!inside || two.page.bounced(auto.tapAt)) return; auto.tapAt = two.page.tapTaken(); two.engine.colourOverride = "" }
-            }
-        }
+        faint: surface.drawing || two.host.inkOver > 0
     }
 
     // ================================================================ LIFT: the height of the finger is the height of the beams
@@ -653,7 +497,7 @@ Rectangle
     {
         host: two.host
         seen: two.visible && two.host.shown
-        x: two.host.atAgain.x; y: two.host.atAgain.y; width: two.host.atAgain.width; height: two.host.atAgain.height
+        x: two.atAgain.x; y: two.atAgain.y; width: two.atAgain.width; height: two.atAgain.height
     }
     Repeater
     {

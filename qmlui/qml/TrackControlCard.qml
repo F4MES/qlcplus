@@ -86,7 +86,7 @@ Item
     readonly property int line: two && engine.controlFigure.points !== undefined ? engine.controlFigure.state : 0
     // TRACK_APP_HANDS_R714: page 3
     readonly property bool three: two && engine.controlKeys !== undefined && engine.controlKeys.length > 0
-    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP", "PILLAR" ]
+    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP", "PILLAR", "SNAKE" ]
     // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717: two that need no music. An engine without them: no key
     readonly property bool hasNight: has && engine.controlMidnightReady !== undefined
     readonly property bool nightReady: hasNight && engine.controlMidnightReady === true
@@ -227,9 +227,9 @@ Item
     readonly property real topX: hasWhite ? atWhite.x + atWhite.width + cg : atWhite.x
     readonly property rect atTop: Qt.rect(topX, atDarkRow.y, Math.max(0, atDarkRow.x + atDarkRow.width - topX), atDarkRow.height)
     readonly property real freeH: atBlock.y - g - pad               // over the block
-    readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // page 2's colours and its CROWD, ROOF, FLIP ...
+    readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // two rows (page 2's colours stood in them until R727) and one ...
     readonly property real standH: Math.round(0.30 * (freeH - 2 * g - cg))
-    readonly property real againH: freeH - 2 * g - cg - 2 * inkH - standH                              // ... and AGAIN has the rest, on both pages
+    readonly property real againH: freeH - 2 * g - cg - 2 * inkH - standH                              // ... and AGAIN has the rest
     readonly property rect atAgain: Qt.rect(keyX, atBlock.y - g - againH, keyW, againH)
     readonly property rect atOwn: Qt.rect(keyX, pad, keyW, atAgain.y - g - pad)
     // the i'th of n beside each other in r, whole pixels
@@ -299,6 +299,17 @@ Item
         function onControlWave(x, y, x2, y2, ms, loop) { if (control.live) surface.wave(x, y, x2, y2, ms) }
     }
     signal hit(string type, int ms)
+
+    // TRACK_APP_COLOURS_R727 (Tobias 12-27, idea A): a colour carried out of its tile over LIVE (TrackControlAhead.qml): where in the room the finger is, on the page
+    // that is up (null: not over it), and how many hang over it now - the lamps step back for them as for a finger
+    property int inkOver: 0
+    readonly property Item inkRoom: threeUp ? (hands.item ? hands.item.room : null) : twoUp ? (places.item ? places.item.room : null) : floor
+    function inkAt(item, x, y)
+    {
+        if (!live || inkRoom === null) return null
+        var p = item.mapToItem(inkRoom, x, y)
+        return p.x < 0 || p.y < 0 || p.x > inkRoom.width || p.y > inkRoom.height ? null : Qt.point(inkRoom.inX(p.x), inkRoom.inY(p.y))
+    }
 
     // LOOK's tiles show what he has chosen for the coming section. What is not in the room yet blinks: on the beat the new, half
     // a beat later what still plays - every tile whose two are not the same. was: how they stood when he began to wait
@@ -523,7 +534,7 @@ Item
                 anchors.fill: parent
                 host: control
                 seen: card.visible && control.live && !control.page.midiLearnOn
-                finger: surfFin.down
+                finger: surfFin.down || control.inkOver > 0
                 hand: dot.visible
                 pool: control.spot.pool > 0 ? control.spot.pool : 0
                 chips: chips.count > 0

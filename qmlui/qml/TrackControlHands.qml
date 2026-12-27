@@ -27,6 +27,7 @@ Rectangle
     readonly property var page: host.page
     readonly property var engine: host.engine
     readonly property bool live: visible && host.live
+    readonly property alias room: floor         // TRACK_APP_COLOURS_R727
     color: page.cCard
     radius: Math.round(14 * host.ks)
 
@@ -43,8 +44,19 @@ Rectangle
     // TRACK_APP_PILLAR_R717: SPIN | PILLAR over HARP | LASER, two by two in the space of the three rows
     readonly property bool pairs: keys.indexOf("PILLAR") >= 0
     readonly property var over: pairs ? [ "SPIN", "PILLAR", "HARP", "LASER" ].filter(k => keys.indexOf(k) >= 0) : keys.filter(k => k === "SPIN" || k === "HARP" || k === "LASER")
+    // TRACK_APP_SNAKE_R727: nine of them, over all of the space: three by three; where that is too narrow for their words, SNAKE over the eight as they stood
+    readonly property bool thirds: host.keyW >= 3 * 84
+    readonly property var nine: thirds ? [ "SPIN", "HARP", "LASER", "ROULETTE", "PILLAR", "SNAKE", "FIRE", "BOUNCE", "SWING" ]
+                                       : [ "SNAKE", "", "SPIN", "PILLAR", "HARP", "LASER", "ROULETTE", "FIRE", "BOUNCE", "SWING" ]
+    readonly property bool grid: keys.length === 9 && nine.every(k => k === "" || keys.indexOf(k) >= 0)
     function atKey(word)
     {
+        if (grid)
+        {
+            var at = nine.indexOf(word), n = thirds ? 3 : 2, lines = thirds ? 3 : 5, all = host.freeH + host.g + host.atBlock.height, th = (all - (lines - 1) * host.g) / lines
+            var ty = host.pad + Math.floor(at / n) * (th + host.g)
+            return host.beside(Qt.rect(host.keyX, Math.round(ty), host.keyW, Math.round(ty + th) - Math.round(ty)), at % n, nine[at + 1] === "" ? 1 : n, host.cg)
+        }
         var i = four.indexOf(word)
         if (i >= 0) return host.atPad(i, four.length)
         i = over.indexOf(word)
@@ -224,7 +236,7 @@ Rectangle
             anchors.fill: parent
             host: three.host
             seen: three.visible && three.host.live && !three.page.midiLearnOn
-            finger: surface.playing > 0
+            finger: surface.playing > 0 || three.host.inkOver > 0
             hand: surface.playing > 0 || floor.marks.hand > 0
             pool: three.host.spot.pool > 0 ? three.host.spot.pool : 0
             chips: chips.count > 0
@@ -319,7 +331,7 @@ Rectangle
             host: three.host
             readonly property rect at: three.atKey(word)
             x: at.x; y: at.y; width: at.width; height: at.height
-            wide: !three.pairs && three.over.indexOf(word) >= 0
+            wide: three.grid ? three.nine[1] === "" && word === "SNAKE" : !three.pairs && three.over.indexOf(word) >= 0
             can: three.plays(word)
             chosen: three.chosen === word
             others: three.golds > 1

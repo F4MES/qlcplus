@@ -73,10 +73,58 @@ Item
     readonly property string rigged: third ? host.typesOn.join() : ""
     onRiggedChanged: Qt.callLater(rig)
     Component.onCompleted: rig()
+    // TRACK_APP_COLOURS_R727: a colour on its way over the floor, on all three pages (it was page 2's own): { x, y, reach, c, t, ms }
+    readonly property bool inked: seen && host !== null && host.two
+    property var pours: []
+    // ("" = the room's own colours run back)
+    function inkOf(colour) { var e = host.engine; return host.page.swatch(colour !== "" ? colour : e.controlHue !== undefined ? e.controlHue : e.currentColour) }
+    function inkRead()
+    {
+        pours = []; marks.pours = []
+        if (!inked) return
+        // poured before this page was up (on another one, on the phone, on his controller): it is through on the 1
+        var l = host.engine.controlPours, now = Date.now()
+        for (var i = 0; i < l.length; i++)
+            if (l[i].at < 1)
+            {
+                var rest = Math.max(1, 4 - Math.max(0, host.page.beatInBar)) * host.beatMs, ms = rest / (1 - l[i].at)
+                pours.push({ x: l[i].x, y: l[i].y, reach: l[i].reach, c: inkOf(l[i].colour), t: now - ms * l[i].at, ms: ms })
+            }
+        if (pours.length > 0) host.wake(200)
+    }
+    onInkedChanged: Qt.callLater(inkRead)
+    function inkStep(now)
+    {
+        if (pours.length === 0) return
+        // out to where it is through, and a beat later it is gone from the floor
+        var left = [], out = []
+        for (var i = 0; i < pours.length; i++)
+        {
+            var p = pours[i], at = (now - p.t) / p.ms, over = (now - p.t - p.ms) / host.beatMs
+            if (over >= 1) continue
+            left.push(p)
+            out.push({ x: p.x, y: p.y, r: Math.max(0.05, Math.min(1, at) * p.reach), c: p.c, a: Math.min(1, 1 - over), t: p.t })
+            host.wake(100)
+        }
+        pours = left
+        marks.pours = out
+    }
+    Connections
+    {
+        target: place.inked ? place.host.engine : null
+        ignoreUnknownSignals: true
+        function onControlPoured(colour, x, y, reach, ms)
+        {
+            place.pours.push({ x: x, y: y, reach: reach, c: place.inkOf(colour), t: Date.now(), ms: Math.max(60, ms) })
+            place.host.wake(ms + 1.2 * place.host.beatMs)
+        }
+        // (AUTO took it back on its way: the engine has none any more)
+        function onControlMoved() { if (place.pours.length > 0 && place.host.engine.controlPours.length === 0) { place.pours = []; marks.pours = [] } }
+    }
     Connections
     {
         target: place.host
-        function onStep(now) { place.take(now) }
+        function onStep(now) { place.take(now); place.inkStep(now) }
         function onGoingChanged() { if (place.third) place.host.wake(160) }
     }
     Connections

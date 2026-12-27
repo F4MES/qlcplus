@@ -603,6 +603,7 @@ Rectangle
             if (kind === "calm") {
                 c.beginPath(); c.moveTo(5,19); c.bezierCurveTo(1,9,15,10,19,3); c.bezierCurveTo(22,16,13,21,5,19); c.stroke(); line(4,21,15,11)
             } else if (kind === "hold") { c.fillRect(6,4,4,16); c.fillRect(14,4,4,16) }
+            else if (kind === "freeze") { line(12,3,12,21); line(4.2,7.5,19.8,16.5); line(4.2,16.5,19.8,7.5) }      // TRACK_APP_FREEZE_R727
             else if (kind === "savedLooks") {
                 c.beginPath(); c.moveTo(6,3); c.lineTo(18,3); c.lineTo(18,22)
                 c.lineTo(12,17); c.lineTo(6,22); c.closePath(); c.stroke()
@@ -948,6 +949,56 @@ Rectangle
         Rectangle { visible: ch.dimmed && !ch.on; anchors.fill: parent; radius: parent.radius; color: trackViewRoot.cWell; opacity: 0.62 }
         MidiMark { ink: ch.on ? ch.ink : "#9DBAD6" }
         TouchInput { id: chInput; enabled: ch.touchInputEnabled; onReleasedAt: (x, y, inside) => { if (inside) ch.tapped() } }
+    }
+
+    // TRACK_APP_COLOURS_R727 (Tobias 12-27: "rummets farver ... ligesom det er paa forsiden ... som virker paa samme maade"): COLOUR's AUTO and a colour's
+    // tile. LOOK has them, and CONTROL over LIVE (TrackControlAhead.qml): one and the same, so what is changed here is changed on both
+    component ColourAuto: AutoTile
+    {
+        objectName: "autoColour"
+        active: !trackViewRoot.colourHand
+        onTapped: trackEngine.colourOverride = ""
+    }
+    component ColourTile: ChoiceTile
+    {
+        id: chip
+        property string key: ""
+        property int cells: 7                               // so many share LOOK's row
+        property bool carried: false                        // the finger has carried the colour out of its tile: no tap any more
+        property bool gone: false                           // ... or was taken away from it
+        objectName: "colour:" + key
+        // the engine's colour now - while none is his
+        property bool leading: !!trackEngine && trackEngine.currentColour === key && controlCard.leads(trackEngine.colourOverrides.length === 0)      // TRACK_APP_CONTROL_R711
+        text: key.toUpperCase()
+        tone: trackViewRoot.swatch(key)
+        active: trackEngine ? trackEngine.colourOverrides.indexOf(key) >= 0 : false
+        // the engine's is toned; his are full, all of them (they take turns)
+        bar: true; engine: leading
+        dimmed: trackViewRoot.trackApp && trackViewRoot.darkColours.indexOf(key) >= 0        // TRACK_APP_UI_R560
+        px: trackViewRoot.ks < 0.75 ? 11 : trackViewRoot.ts(cells > 7 ? 12 : 14); air: cells > 7 ? -0.02 : 0.02
+        onTapped: if (!carried && !gone) trackEngine.toggleColourOverride(key)
+        // runde 313: a colour the engine cannot use blinks - the press
+        // arrived, it was refused
+        Rectangle
+        {
+            anchors.fill: parent
+            radius: chip.radius
+            color: "#FFFFFF"
+            opacity: 0.0
+            SequentialAnimation on opacity
+            {
+                id: rejectBlink
+                running: false
+                loops: 3
+                NumberAnimation { to: 0.8; duration: 90 }
+                NumberAnimation { to: 0.0; duration: 140 }
+            }
+        }
+        Connections
+        {
+            target: trackEngine
+            function onColourRejected(colour) { if (colour === chip.key) rejectBlink.restart() }
+        }
     }
 
     // A LAMP'S NAME: a button, in or out of the next section. At its left end the next section's mark. Nobody picked: toned
@@ -1953,6 +2004,9 @@ Rectangle
                 z: 3                        // over the wave, beside the rail
                 page: trackViewRoot; deck: waveDeck; on: controlCard.shown
                 rigW: trackViewRoot.rigW; liveW: trackViewRoot.liveW; railH: trackViewRoot.railH
+                engine: trackEngine; host: controlCard                  // TRACK_APP_COLOURS_R727
+                autoTile: Component { ColourAuto { } }
+                colourTile: Component { ColourTile { } }
             }
 
             // R452_EMPTY (Tobias 10-14, mockup C/D/E: "Waiting for track data ... paenere
@@ -3317,56 +3371,17 @@ Rectangle
                 // rows 4-5, one block (TRACK_APP_TIDY_R707): COLOUR, and under it FADE / CHASE and SPEED. Its AUTO is two rows high:
                 // his from the first tile, or FADE / CHASE, on. It gives back both
                 RowLabel { x: lookCard.inX; y: deck.rowY(4); width: lookCard.labW; height: deck.rowsH(2); text: "COLOUR" }
-                AutoTile
-                {
-                    objectName: "autoColour"
-                    x: lookCard.autoX; y: deck.rowY(4); width: lookCard.autoW; height: deck.rowsH(2)
-                    active: !trackViewRoot.colourHand
-                    onTapped: trackEngine.colourOverride = ""
-                }
+                ColourAuto { x: lookCard.autoX; y: deck.rowY(4); width: lookCard.autoW; height: deck.rowsH(2) }        // TRACK_APP_COLOURS_R727
                 Repeater
                 {
                     id: palRep
                     model: trackEngine ? trackEngine.palette : []
-                    ChoiceTile
+                    ColourTile
                     {
-                        id: chip
-                        objectName: "colour:" + (modelData || "")
-                        property int cells: Math.max(1, palRep.count)
-                        // the engine's colour now - while none is his
-                        property bool leading: !!trackEngine && trackEngine.currentColour === modelData && controlCard.leads(trackEngine.colourOverrides.length === 0)      // TRACK_APP_CONTROL_R711
+                        key: modelData || ""
+                        cells: Math.max(1, palRep.count)
                         x: lookCard.cellX(index, cells)
                         y: deck.rowY(4); width: lookCard.cell(cells); height: trackViewRoot.rowH
-                        text: (modelData || "").toUpperCase()
-                        tone: trackViewRoot.swatch(modelData || "")
-                        active: trackEngine ? trackEngine.colourOverrides.indexOf(modelData) >= 0 : false
-                        // the engine's is toned; his are full, all of them (they take turns)
-                        bar: true; engine: leading
-                        dimmed: trackViewRoot.trackApp && trackViewRoot.darkColours.indexOf(modelData) >= 0        // TRACK_APP_UI_R560
-                        px: trackViewRoot.ks < 0.75 ? 11 : trackViewRoot.ts(cells > 7 ? 12 : 14); air: cells > 7 ? -0.02 : 0.02
-                        onTapped: trackEngine.toggleColourOverride(modelData)
-                        // runde 313: a colour the engine cannot use blinks - the press
-                        // arrived, it was refused
-                        Rectangle
-                        {
-                            anchors.fill: parent
-                            radius: chip.radius
-                            color: "#FFFFFF"
-                            opacity: 0.0
-                            SequentialAnimation on opacity
-                            {
-                                id: rejectBlink
-                                running: false
-                                loops: 3
-                                NumberAnimation { to: 0.8; duration: 90 }
-                                NumberAnimation { to: 0.0; duration: 140 }
-                            }
-                        }
-                        Connections
-                        {
-                            target: trackEngine
-                            function onColourRejected(colour) { if (colour === modelData) rejectBlink.restart() }
-                        }
                     }
                 }
 
@@ -3532,11 +3547,14 @@ Rectangle
                 opacity: trackViewRoot.setupOpen ? 0 : 1
                 readonly property real inX: trackViewRoot.cardPad
                 readonly property real inW: width - 2 * inX
-                // rows 0-1: UNDO, NEXT LOOK, HOLD, CALM; row 2 STUTTER and row 3 DROP HIT, each the whole width; BLACKOUT (the whole
+                // rows 0-1: UNDO, NEXT LOOK, HOLD, FREEZE, CALM; row 2 STUTTER and row 3 DROP HIT, each the whole width; BLACKOUT (the whole
                 // width) and the two FLASHes share the last three rows, one and a half each
                 readonly property real lowH: (deck.rowsH(3) - trackViewRoot.g) / 2
                 readonly property real lowY: deck.rowY(4)
                 readonly property real halfW: (inW - trackViewRoot.g) / 2
+                // TRACK_APP_FREEZE_R727: HOLD, FREEZE and CALM share a row; their icons where there is room beside the longest word
+                readonly property real thirdW: (inW - 2 * trackViewRoot.g) / 3
+                readonly property bool thirdIcons: thirdW >= 90
                 readonly property real nameW: inW - 3 * (trackViewRoot.segW + 2)      // STUTTER and DROP HIT, before their three choices ...
                 function choiceX(i) { return inX + nameW + 2 + i * (trackViewRoot.segW + 2) }      // ... 2 px apart
 
@@ -3561,19 +3579,42 @@ Rectangle
                 ChoiceTile
                 {
                     objectName: "hold"
-                    x: liveCard.inX; y: deck.rowY(1); width: liveCard.halfW; height: trackViewRoot.rowH   // TRACK_APP_LIVEB_R625
-                    icon: "hold"
+                    x: liveCard.inX; y: deck.rowY(1); width: liveCard.thirdW; height: trackViewRoot.rowH   // TRACK_APP_LIVEB_R625
+                    icon: liveCard.thirdIcons ? "hold" : ""
                     text: qsTr("HOLD")
                     tone: trackViewRoot.cGold
                     active: trackEngine ? trackEngine.hold : false
                     onTapped: trackEngine.hold = !trackEngine.hold
                 }
+                // TRACK_APP_FREEZE_R727 (Tobias 12-27, idea E): his finger on it, and all light and every movement stand still - also
+                // when the DJ stops the music for a moment; off it, and the light is back on the next beat. Never latched
+                ChoiceTile
+                {
+                    id: freezeTile
+                    objectName: "freeze"
+                    x: liveCard.inX + liveCard.thirdW + trackViewRoot.g; y: deck.rowY(1); width: liveCard.thirdW; height: trackViewRoot.rowH
+                    icon: liveCard.thirdIcons ? "freeze" : ""
+                    text: qsTr("FREEZE")
+                    tone: "#BFE3F2"; ink: "#06182B"
+                    active: trackEngine ? trackEngine.freezing === true : false
+                    enabled: trackEngine ? trackEngine.freezeReady === true : false
+                    property bool armed: false          // this finger is the one holding it
+                    function hand(down) { if (armed !== down && trackEngine) { armed = down; trackEngine.freezeHand(0, down) } }
+                    Connections
+                    {
+                        target: freezeTile.input
+                        function onPressedAt(x, y) { freezeTile.hand(true) }
+                        function onReleasedAt(x, y, inside) { freezeTile.hand(false) }
+                        function onCanceled() { freezeTile.hand(false) }
+                    }
+                    Component.onDestruction: freezeTile.hand(false)      // as FLASH (r199)
+                }
                 ChoiceTile
                 {
                     objectName: "calm"
-                    x: liveCard.inX + liveCard.halfW + trackViewRoot.g; y: deck.rowY(1)   // TRACK_APP_LIVEB_R625: beside HOLD
-                    width: liveCard.halfW; height: trackViewRoot.rowH
-                    icon: "calm"
+                    x: liveCard.inX + 2 * (liveCard.thirdW + trackViewRoot.g); y: deck.rowY(1)   // TRACK_APP_LIVEB_R625: beside HOLD
+                    width: liveCard.thirdW; height: trackViewRoot.rowH
+                    icon: liveCard.thirdIcons ? "calm" : ""
                     text: (trackEngine && trackEngine.calmBarsLeft > 0) ? qsTr("CALM") + " " + trackEngine.calmBarsLeft : qsTr("CALM")
                     tone: trackViewRoot.cBlue; ink: "#06182B"
                     active: trackEngine ? trackEngine.calmBarsLeft > 0 : false
@@ -4871,7 +4912,7 @@ Rectangle
                      : trackViewRoot.posPage === "laser" ? qsTr("the animation laser on, and the look it plays  \u00B7  tap LASER for HEADS and BARS")
                      : qsTr("hold the moving heads still  \u00B7  tap HEADS for BARS and LASER") },
                 { k: "gold",    r: 4, n: 2, x: lookCard.autoX, w: lookCard.autoW, h: "", t: qsTr("gold: you have it - tap to give it back") },
-                { k: "colour",  r: 4, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("COLOUR"), t: qsTr("tap a few to make your own mix") },
+                { k: "colour",  r: 4, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("COLOUR"), t: controlCard.two ? qsTr("tap a few to make your own mix  \u00B7  in CONTROL: drag one into the room") : qsTr("tap a few to make your own mix") },
                 { k: "speed",   r: 5, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("FADE / CHASE  \u00B7  SPEED"), t: qsTr("how the colours change, and how fast everything moves  \u00B7  2\u00D7: the chases twice as fast too") },
                 { k: "haze",    r: 6, n: 1, x: lookCard.cX, w: lookCard.cW, h: qsTr("HAZE  \u00B7  FAN"), t: qsTr("the haze machine and its fan") }
             ]
@@ -4908,12 +4949,13 @@ Rectangle
         // >>> R707 HELP LIVE -------------------------------------------------------------------------------------------
         Repeater
         {
-            // c: 0 left half, 1 right half, 2 the whole width; y: the card's own rows, 4 and 5 the two low ones
+            // c: 0 left half, 1 right half, 2 the whole width, 3 4 5 the thirds; y: the card's own rows, 4 and 5 the two low ones
             model: [
                 { k: "undo",   c: 0, y: 0, n: qsTr("UNDO"),         t: qsTr("last look back") },
                 { k: "next",   c: 1, y: 0, n: qsTr("NEXT LOOK"),    t: qsTr("a new look") },
-                { k: "hold",   c: 0, y: 1, n: qsTr("HOLD"),         t: qsTr("freeze it") },
-                { k: "calm",   c: 1, y: 1, n: qsTr("CALM"),         t: qsTr("for 16 bars") },
+                { k: "hold",   c: 3, y: 1, n: qsTr("HOLD"),         t: qsTr("keep the look"), s: qsTr("keep it") },
+                { k: "freeze", c: 4, y: 1, n: qsTr("FREEZE"),       t: qsTr("hold: all stands still"), s: qsTr("all still") },
+                { k: "calm",   c: 5, y: 1, n: qsTr("CALM"),         t: qsTr("for 16 bars"), s: qsTr("16 bars") },
                 { k: "stut",   c: 2, y: 2, n: qsTr("STUTTER"),      t: qsTr("hold: the light chops") },
                 { k: "hit",    c: 2, y: 3, n: qsTr("DROP HIT"),     t: qsTr("tap: a hit on the next drop") },
                 { k: "bo",     c: 2, y: 4, n: qsTr("BLACKOUT"),     t: qsTr("hold: dark  \u00B7  slide off: stays dark") },
@@ -4924,12 +4966,12 @@ Rectangle
             {
                 objectName: "helpDj:live:" + modelData.k
                 card: liveCard; row: modelData.y
-                at: liveCard.inX + (modelData.c === 1 ? liveCard.halfW + trackViewRoot.g : 0)
-                wide: modelData.c === 2 || (modelData.k === "fw" && !trackViewRoot.trackApp) ? liveCard.inW : liveCard.halfW
+                at: liveCard.inX + (modelData.c === 1 ? liveCard.halfW + trackViewRoot.g : modelData.c > 3 ? (modelData.c - 3) * (liveCard.thirdW + trackViewRoot.g) : 0)
+                wide: modelData.c > 2 ? liveCard.thirdW : modelData.c === 2 || (modelData.k === "fw" && !trackViewRoot.trackApp) ? liveCard.inW : liveCard.halfW
                 ay: modelData.y < 4 ? deck.rowY(modelData.y) : liveCard.lowY + (modelData.y === 5 ? liveCard.lowH + trackViewRoot.g : 0)
                 ah: modelData.y < 4 ? trackViewRoot.rowH : liveCard.lowH
                 visible: modelData.k !== "fc" || trackViewRoot.trackApp
-                head: modelData.n; body: modelData.t
+                head: modelData.n; body: modelData.s && !liveCard.thirdIcons ? modelData.s : modelData.t       // (one line beside each other on a small screen)
             }
         }
         // <<< R707 HELP LIVE -------------------------------------------------------------------------------------------
@@ -5264,7 +5306,7 @@ Rectangle
         Rectangle
         {
             visible: midiLayer.learning && trackViewRoot.midiRects.length > 0 && controlCard.shown
-            x: controlCard.x + controlCard.width; y: midiLayer.bannerH; width: parent.width - x; height: Math.max(0, midiLayer.deckY - y)
+            x: controlCard.x + controlCard.width; y: midiLayer.bannerH; width: parent.width - x; height: Math.max(0, controlCard.y - y - trackViewRoot.gapB / 2)      // (TRACK_APP_COLOURS_R727: the colours under it can be learned)
             color: "#000000"; opacity: 0.45
         }
         Rectangle
