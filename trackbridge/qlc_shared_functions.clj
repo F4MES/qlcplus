@@ -4135,7 +4135,8 @@
   ;; deck's effective tempo, so QLC+ times its milliseconds on the pitch the
   ;; DJ is playing - Link is used first when QLC+ has it (qlc-deck-tempo)
   (when (and beat (or (not playing?) (pos? (int beat))))
-    (let [bpm (qlc-deck-tempo)
+    (let [at (System/currentTimeMillis)   ; TRACK_APP_WIRELOG_R726: when it left, on the PC's clock - for the log only
+          bpm (qlc-deck-tempo)
           closure (qlc-closure-state)   ; LAST_TRACK_FRESH_MIXER: one consistent snapshot
           air (:air closure)
           faders (:faders closure)
@@ -4145,7 +4146,7 @@
       ;; LAST_TRACK_CONFIRMED_STOP: device loss cannot fabricate a stop, and a
       ;; playing/on-air deck 5/6 protects the room just like another deck 1-4.
       (when (or playing? (and (qlc-deck-stopped?) (not (:otherHeard closure))))
-        (qlc-send! (cond-> {:evt "pos" :beat (max 0 (int beat)) :playing (boolean playing?)}
+        (qlc-send! (cond-> {:evt "pos" :beat (max 0 (int beat)) :playing (boolean playing?) :at at}
                    bpm (assoc :bpm bpm)
                    place (assoc :ms place)
                    (some? air) (assoc :air air)
