@@ -320,11 +320,11 @@ private:
     static double panOff(double a, double b) { return std::fabs(a - b) / 65536.0 * TRACK_AIM_PAN; }
     static double tiltOff(double a, double b) { return std::fabs(a - b) / 65536.0 * TRACK_AIM_TILT; }
     /** seconds from one aim to another */
-    static double takes(double pan, double tilt, double pan2, double tilt2) { return std::max(panOff(pan, pan2) / SNAKE_PAN, tiltOff(tilt, tilt2) / SNAKE_TILT); }
-    static double takes(const Body &q, const Spot &p)
+    static double wayTakes(double pan, double tilt, double pan2, double tilt2) { return std::max(panOff(pan, pan2) / SNAKE_PAN, tiltOff(tilt, tilt2) / SNAKE_TILT); }
+    static double wayTakes(const Body &q, const Spot &p)
     {
         double pan = 0.0, tilt = 0.0;
-        return aim(q.dmx, p, q.pan, q.tilt, &pan, &tilt) ? takes(q.pan, q.tilt, pan, tilt) : 9.0;
+        return aim(q.dmx, p, q.pan, q.tilt, &pan, &tilt) ? wayTakes(q.pan, q.tilt, pan, tilt) : 9.0;
     }
     /** 0 on its way, 1 where it is sent: by its motors */
     static double there(const TrackHandLamp &p, const Body &q)
@@ -366,7 +366,7 @@ private:
             return;
         std::vector<double> time;
         for (const Body &q : all)
-            time.push_back(takes(q, m_nose) + (sees(q.dmx, m_nose) ? 0.0 : 2.0));
+            time.push_back(wayTakes(q, m_nose) + (sees(q.dmx, m_nose) ? 0.0 : 2.0));
         const size_t lead = size_t(std::min_element(time.begin(), time.end()) - time.begin());
         std::vector<size_t> rest, best;
         for (size_t i = 0; i < all.size(); i++)
@@ -418,13 +418,13 @@ private:
         {
             const Body &q = m_body.front();
             double pan = 0.0, tilt = 0.0;
-            if (aim(q.dmx, to, q.pan, q.tilt, &pan, &tilt) && takes(q.pan, q.tilt, pan, tilt) > s.dt && panOff(q.pan, pan) < 40.0)
+            if (aim(q.dmx, to, q.pan, q.tilt, &pan, &tilt) && wayTakes(q.pan, q.tilt, pan, tilt) > s.dt && panOff(q.pan, pan) < 40.0)
             {
                 double lo = 0.0, hi = 1.0;
                 for (int i = 0; i < 7; i++)
                 {
                     const double mid = 0.5 * (lo + hi);
-                    if (aim(q.dmx, mix(m_nose, to, mid), q.pan, q.tilt, &pan, &tilt) && takes(q.pan, q.tilt, pan, tilt) <= s.dt)
+                    if (aim(q.dmx, mix(m_nose, to, mid), q.pan, q.tilt, &pan, &tilt) && wayTakes(q.pan, q.tilt, pan, tilt) <= s.dt)
                         lo = mid;
                     else
                         hi = mid;
@@ -585,7 +585,7 @@ private:
                 {
                     cost += sees(q.dmx, p) ? 0.0 : 3.0;
                     if (time < 3.0)
-                        cost += 1.5 * std::max(0.0, takes(q, p) / s.beat - std::max(0.3, to - SNAKE_COILED - s.b));
+                        cost += 1.5 * std::max(0.0, wayTakes(q, p) / s.beat - std::max(0.3, to - SNAKE_COILED - s.b));
                 }
                 if (cost < least)
                 {
@@ -652,7 +652,7 @@ private:
         if (m_state == Coil && s.dt > 0.0)
         {
             // no time to go all the way round: straight to the place, unseen
-            const double time = (m_go - SNAKE_COILED - s.b) * s.beat, need = takes(q, m_home);
+            const double time = (m_go - SNAKE_COILED - s.b) * s.beat, need = wayTakes(q, m_home);
             if (need > 0.12 && time < need + 0.10 && m_way.back().c - q.c > 0.3)
             {
                 q.on = false;
@@ -666,7 +666,7 @@ private:
         const double most = std::min(want, q.c + std::max(3.0 * s.db, 0.02));             // (it closes up at three times the pace at most)
         if (aim(q.dmx, at(most), q.pan, q.tilt, &pan, &tilt, &far1) == false)
             return;
-        if (takes(q.pan, q.tilt, pan, tilt) <= s.dt)
+        if (wayTakes(q.pan, q.tilt, pan, tilt) <= s.dt)
         {
             q.pan = pan;
             q.tilt = tilt;
@@ -674,7 +674,7 @@ private:
             q.c = most;
             return;
         }
-        if (takes(q.pan, q.tilt, pan, tilt) > 0.25 && panOff(q.pan, pan) + tiltOff(q.tilt, tilt) > 40.0)
+        if (wayTakes(q.pan, q.tilt, pan, tilt) > 0.25 && panOff(q.pan, pan) + tiltOff(q.tilt, tilt) > 40.0)
         {
             q.on = false;                                    // the end of its pan: it has to go all the way back, unseen
             return;
@@ -683,7 +683,7 @@ private:
         for (int i = 0; i < 7; i++)
         {
             const double mid = 0.5 * (lo + hi);
-            if (aim(q.dmx, at(q.c + mid * (most - q.c)), q.pan, q.tilt, &pan, &tilt) && takes(q.pan, q.tilt, pan, tilt) <= s.dt)
+            if (aim(q.dmx, at(q.c + mid * (most - q.c)), q.pan, q.tilt, &pan, &tilt) && wayTakes(q.pan, q.tilt, pan, tilt) <= s.dt)
                 lo = mid;
             else
                 hi = mid;
@@ -708,19 +708,19 @@ private:
     {
         double meets = want, pan = q.pan, tilt = q.tilt;
         const double last = m_way.back().c;
-        const bool hurry = m_state == Coil && (m_go - s.b) * s.beat < takes(q, m_home) + (SNAKE_COILED + 0.6) * s.beat;
+        const bool hurry = m_state == Coil && (m_go - s.b) * s.beat < wayTakes(q, m_home) + (SNAKE_COILED + 0.6) * s.beat;
         if (hurry)
             meets = last;
         else
             for (int i = 0; i <= 8; i++)
             {
                 meets = want + (last - want) * i / 8.0;
-                if (takes(q, at(meets)) <= (meets - want) * s.beat + 0.02)
+                if (wayTakes(q, at(meets)) <= (meets - want) * s.beat + 0.02)
                     break;
             }
         if (hurry ? aim(q.dmx, m_home, q.pan, q.tilt, &pan, &tilt, &q.far1) : aim(q.dmx, at(meets), q.pan, q.tilt, &pan, &tilt, &q.far1))
         {
-            const double left = takes(q.pan, q.tilt, pan, tilt);
+            const double left = wayTakes(q.pan, q.tilt, pan, tilt);
             turns(q, pan, tilt, 1.15 * s.dt);                // (still under CONTROL's own)
             q.c = meets;
             if (left < 0.03 && (meets <= want + 0.06 || (hurry && away(at(last), m_home) < 0.4)))
