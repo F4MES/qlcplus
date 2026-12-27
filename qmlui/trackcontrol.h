@@ -634,6 +634,8 @@ private:
 
     QVector<Played> m_heard, m_cand, m_loop;
     int m_candL = 0, m_loopL = 0;        // beats
+    qreal m_loopSince = -100.0;          // TRACK_APP_NEWPLAY_R725: played() when he tapped AGAIN
+    bool fresh(qreal since) const;       // ... he started it within the last bar: it is the new section's
     qreal m_candAt = 0.0, m_loopFrom = 0.0;
     QSet<int> m_loopKinds;
 

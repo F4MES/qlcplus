@@ -38,6 +38,9 @@ static QObject *trackAppObject();          // TRACK_APP_PHONE_R549 (with the upd
 #include "inputpatch.h"
 #include "ioplugincache.h"           // TRACK_APP_MIDI_R571
 #include <functional>
+#include <QElapsedTimer>             // TRACK_APP_STOODSTILL_R725
+#include <QTimer>
+#include <QPointerEvent>
 #include <QPointer>
 void r599InstallDevFilter(std::function<void()> hit);   // TRACK_APP_MIDIHEAL_R599 (the end of this file)
 #include <string>
@@ -94,6 +97,49 @@ void fakeMsg(int port, int status, int d1, int d2);
 #define TRACK_INTENSITY_ATTR 0
 
 static int tmSnapBar(int beat);
+
+/** TRACK_APP_STOODSTILL_R725: on 12-26 from 23:09 to 00:00 nine beats came 1 to 2 s late and the ones after them at once: this thread, that
+ *  draws the page and steps the light, had been busy with something, and nothing said with what. A clock that looks every 200 ms: later than
+ *  0.6 s = a line in the log, with where and how long before it he last touched the page */
+class TrackStoodStill : public QObject
+{
+public:
+    TrackStoodStill(QObject *parent, const std::function<void(const QString &)> &say) : QObject(parent), m_say(say)
+    {
+        m_since.start();
+        m_touch.start();
+        m_timer.setInterval(200);
+        connect(&m_timer, &QTimer::timeout, this, [this]() {
+            const qint64 ms = m_since.restart();
+            if (ms > 600)
+                m_say(QStringLiteral("sig:stood-still:%1:touch:%2:%3:%4").arg(ms).arg(m_at.x()).arg(m_at.y()).arg(m_touched ? m_touch.elapsed() - ms : -1));
+        });
+        m_timer.start();
+        if (QCoreApplication::instance() != nullptr)
+            QCoreApplication::instance()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::TouchBegin || event->type() == QEvent::MouseButtonPress)
+        {
+            const QPointerEvent *p = static_cast<const QPointerEvent *>(event);
+            if (p->pointCount() > 0)
+                m_at = p->points().first().globalPosition().toPoint();
+            m_touch.restart();
+            m_touched = true;
+        }
+        return false;
+    }
+
+private:
+    std::function<void(const QString &)> m_say;
+    QElapsedTimer m_since, m_touch;
+    QTimer m_timer;
+    QPoint m_at;
+    bool m_touched = false;
+};
 
 TrackManager::TrackManager(QQuickView *view, Doc *doc, QObject *parent)
     : QObject(parent)
@@ -197,6 +243,7 @@ TrackManager::TrackManager(QQuickView *view, Doc *doc, QObject *parent)
     m_lastPosMs = 0;
     m_linkStale = false;
     m_engine = new TrackEngine(m_doc, this);
+    new TrackStoodStill(this, [this](const QString &line) { if (m_engine != nullptr) m_engine->stoodStill(line); });      // TRACK_APP_STOODSTILL_R725
     // TRACK_APP_KEEP_R596: after a crash ENERGY is where it stood (R380's 0 is for a clean start)
     if (m_engine->r596KeptEnergy() > 0)
         m_energyTrim = m_engine->r596KeptEnergy();

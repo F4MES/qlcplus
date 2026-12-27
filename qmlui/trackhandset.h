@@ -16,6 +16,8 @@
 
 #include "trackhands.h"
 
+#define TRACK_HAND_FRESH    4.3      // beats: TRACK_APP_NEWPLAY_R725, a bar and a hair
+
 class TrackHandSet
 {
 public:
@@ -204,7 +206,14 @@ public:
             if (p->lives() == false)
                 continue;
             const bool was = p->runs();
-            p->section(with(p.get()), on || held(p.get()));
+            // TRACK_APP_NEWPLAY_R725 (the night of 12-26: BOUNCE, HARP, CROWD and SWING tapped on the drop were over 0.3 to 1.7 s later - seven
+            // times): what he has touched within the last bar is meant for the section that begins. Not HARP (its chord rings on
+            // this very beat) and not LASER (live: it is over when the finger is)
+            const std::map<const TrackHand *, double>::const_iterator t = m_touched.find(p.get());
+            const std::string name = p->name();
+            stage.fresh = p->tool() == false && name != "HARP" && t != m_touched.end() && stage.b - t->second <= TRACK_HAND_FRESH;
+            p->section(with(p.get()), on || held(p.get()) || stage.fresh || p->finishes());
+            stage.fresh = false;
             if (was && p->runs() == false && p->tool() == false && stage.land == TrackHandStage::NoLanding)
                 stage.land = TrackHandStage::RoomLanding;
             gather(p.get());

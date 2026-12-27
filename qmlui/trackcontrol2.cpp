@@ -1091,18 +1091,18 @@ void TrackControl::top2(bool turned)
     // lamps, unseen there: it ends with its section (flipNow)
     const bool goesOn = empty();
     for (int what : { int(FingerCrowd), int(FingerRoof) })
-        if (standOf(what).on && ((standOf(what).held == false && goesOn == false) || standOf(what).off >= 0.0))
+        if (standOf(what).on && ((standOf(what).held == false && goesOn == false && fresh(standOf(what).at) == false) || standOf(what).off >= 0.0))      // (R725)
         {
             m_section2 = true;                   // (it lands when the beat is drawn)
             standEnd(what, false);
             m_logs << standName(what) + QStringLiteral("-end:section");
         }
-    if (m_line.on && (goesOn == false || m_line.off >= 0.0))
+    if (m_line.on && ((goesOn == false && fresh(m_line.at) == false) || m_line.off >= 0.0))
     {
         lineEnd();
         m_logs << QStringLiteral("draw-end:section");
     }
-    if (m_spot.on && (goesOn == false || m_spot.off >= 0.0))
+    if (m_spot.on && ((goesOn == false && fresh(m_spot.at) == false) || m_spot.off >= 0.0))
     {
         // (Tobias 12-25: "indtil man selv de-aktivere dem, eller sektionen skifter": a SPOT too. Its dot stays: one tap and it is
         // there again)

@@ -971,6 +971,7 @@ public:
     int lastTrack() const;
     bool lastTrackShown() const;
     int lastTrackLeft() const;
+    void stoodStill(const QString &line) { if (m_showOnNow) logSignal(line); }       // TRACK_APP_STOODSTILL_R725
     int lastTrackCloseMin() const;
     QString lastTrackCloseAt() const;
     /** a tap (after SURE? on the page): arm, or undo at any stage */
@@ -4627,6 +4628,7 @@ private:
     QString m_lastTitle;                   // the track that was made the last
     int m_lastOutro = -1;                  // its OUTRO flag, once played
     int m_lastBeatNow = 0;
+    int m_r725Real = -1, m_r725Back = 0;   // TRACK_APP_LASTLOOP_R725: the deck's own beat, and the beats its loops have played over again
     qreal m_lastBpm = 0.0;
     bool m_lastShown = false;              // the button's window
     bool m_lastWindowLatched = false;      // R500_DECL_LATCH: the window opened tonight (until 06:00)

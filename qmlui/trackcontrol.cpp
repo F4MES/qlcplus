@@ -948,6 +948,7 @@ void TrackControl::again()
     wake();
     m_loop = m_cand;
     m_loopL = m_candL;
+    m_loopSince = played(now);           // TRACK_APP_NEWPLAY_R725
     m_loopFrom = m_ran = grid(now);
     m_loopKinds.clear();
     m_restKinds.clear();
@@ -2254,6 +2255,12 @@ void TrackControl::waitLand()
  *  The engine's side
  * ===================================================================== */
 
+bool TrackControl::fresh(qreal since) const
+{
+    const qreal ago = played(e->m_clock.elapsed()) - since;
+    return ago >= -0.5 && ago <= 4.3;
+}
+
 void TrackControl::top(const QString &state, int beat, int secStart, const QString &nextState, int beatsToNext)
 {
     const int from = e->m_realSecStart > 0 ? e->m_realSecStart : secStart;
@@ -2283,7 +2290,7 @@ void TrackControl::top(const QString &state, int beat, int secStart, const QStri
     m_secBar = -1;                           // (set when the beat is drawn)
     // (TRACK_APP_CONTROL_R712: not under BLACKOUT: there is no look of the room's to go back to, it would end in pitch black on the
     // drop. The loop counts from the new section's first beat then)
-    if (m_loopL > 0 && empty() == false)
+    if (m_loopL > 0 && empty() == false && fresh(m_loopSince) == false)
     {
         m_loopL = m_candL = 0;
         m_loop.clear();
@@ -2293,7 +2300,7 @@ void TrackControl::top(const QString &state, int beat, int secStart, const QStri
         m_ghost.on = false;
         m_logs << QStringLiteral("again-end:section");
     }
-    if (m_ball.on && empty() == false)
+    if (m_ball.on && empty() == false && (m_ball.leaving || fresh(m_ball.at) == false))
     {
         ballOff(true);
         m_logs << QStringLiteral("ball-end:section");

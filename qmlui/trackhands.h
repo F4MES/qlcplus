@@ -159,6 +159,7 @@ struct TrackHandStage
     double dt = 0.01;                    // seconds since the last frame
     double now = 0.0;                    // seconds, whatever the deck does
     bool still = false;                  // the deck stands still: no 1 will come. Only a tool (LASER) plays on then
+    bool fresh = false;                  // TRACK_APP_NEWPLAY_R725: (in section()) he has only just started it: it is the new section's
     double end = 1e9;                    // where the section ends (1e9: nobody knows)
     bool quiet = false;                  // a break, an intro, an outro: no kick, soft landings
     bool kick = true;                    // TRACK_APP_PILLAR_R717: there is a kick on the beat that plays now
@@ -284,6 +285,8 @@ public:
     /** a new section's first beat (s.b is on it); `held`: a finger of his is on this play, then it keeps what it holds.
      *  Returns true when it made the landing itself (FIRE's bang); else the whole room comes when it ends here */
     virtual bool section(TrackHandStage &s, bool held) { (void)s; if (held == false) stop(); return false; }
+    /** TRACK_APP_NEWPLAY_R725: it runs to an end of its own and is on its way there (ROULETTE's light): a section line does not cut it */
+    virtual bool finishes() const { return false; }
     /** over, now: nothing of it is left. The frame makes the landing (landing()) when it was given back on a 1 */
     virtual void stop() = 0;
     virtual int landing() const { return TrackHandStage::RoomLanding; }

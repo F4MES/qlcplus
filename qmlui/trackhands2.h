@@ -253,8 +253,8 @@ public:
             stop();
             return false;
         }
-        if (s.black)
-            return false;                                    // BLACKOUT is on: what he plays goes on over the section
+        if (s.black || s.fresh)
+            return false;                                    // BLACKOUT is on: what he plays goes on over the section (R725: or it is new)
         // a ball in his hand he keeps; those that fly burst with the section
         std::vector<int> out;
         for (const TrackBall &b : m_balls.balls)

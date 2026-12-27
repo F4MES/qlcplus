@@ -285,6 +285,7 @@ public:
     const char *name() const override { return "ROULETTE"; }
     bool runs() const override { return m_state != Off; }
     bool goesOn() const override { return m_state == Run || m_state == Win; }
+    bool finishes() const override { return m_state == Run; }         // TRACK_APP_NEWPLAY_R725
     void stop() override { m_state = Off; m_off = -1.0; m_trail.clear(); m_told = false; }
 
     void down(TrackHandFinger &f, TrackHandStage &s) override

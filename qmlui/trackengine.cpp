@@ -38946,6 +38946,8 @@ void TrackEngine::toggleLastTrack()
     m_lastTitle = m_trackTitle;
     m_lastOutro = -1;
     m_lastBeatNow = qMax(1, m_curBeat);
+    m_r725Real = m_lastBeatNow;          // TRACK_APP_LASTLOOP_R725
+    m_r725Back = 0;
     // R479_LAST_WHITE_ARM: the white grows from here; an old "off air" is not this track's
     m_lastArmBeat = m_lastBeatNow;
     m_lastBeatAtMs = m_clock.elapsed();
@@ -38975,7 +38977,16 @@ void TrackEngine::lastTrackBeat(const QString &state, int beat, int secStart, qr
         m_lastOutro = -1;
         return;
     }
-    m_lastBeatNow = beat;
+    // TRACK_APP_LASTLOOP_R725 (the night of 12-26, 03:00:06: LAST TRACK armed 198 beats before the end, and six beats later the DJ looped one
+    // beat until he stopped: the white stood at 3 %, and he had to end the night by hand). A loop of up to 32 beats is time that passes:
+    // the white, the outro and the Casambi lamps go on as if the track had. A longer way back is the track again, as before
+    const int over = m_r725Real >= 0 ? m_r725Real + 1 - beat : 0;
+    if (over > 32)
+        m_r725Back = 0;
+    else if (over > 0)
+        m_r725Back += over;
+    m_r725Real = beat;
+    m_lastBeatNow = beat + m_r725Back;
     m_lastBeatAtMs = m_clock.elapsed();      // R479_LAST_WHITE_BEATCLOCK: the white between beats
     if (bpm > 0.0)
         m_lastBpm = bpm;
@@ -38998,7 +39009,7 @@ void TrackEngine::lastTrackBeat(const QString &state, int beat, int secStart, qr
         return;
     }
     // a DJ loop back out of the outro is the track again
-    setLastStage(beat >= lastTrackOutroBeat() ? 2 : 1);
+    setLastStage(m_lastBeatNow >= lastTrackOutroBeat() ? 2 : 1);       // (R725: ... a long loop; a short one is the outro still)
 }
 
 qreal TrackEngine::lastTrackCap() const
