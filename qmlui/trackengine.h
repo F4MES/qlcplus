@@ -3069,6 +3069,20 @@ private:
     QMap<QString, QList<int> > m_sweepHistory;  // the last figures per head group
     QHash<QString, int> m_sweepDrawn;            // R447_HEADS_ROUND: the beat each group's figure was drawn on
     void r583BarLock(const QString &group, class EFX *efx, int beats, qreal beatMs, uint ms);   // TRACK_APP_BARLOCK_R583
+    /* TRACK_APP_BARSCALM_R724: the laser bars' figure grows and moves its middle by gliding, never by a step; and what they do in this
+     * part of the section: 0 as before R724, 1 they pump on the kick and stand still, 2 they dip on every second beat, 3 they are lit and glide */
+    struct R724Glide { quint32 fid; qreal h0, h1, y0, y1; qint64 t0; qreal ms; };
+    QMap<QString, R724Glide> m_r724Glide;
+    QSet<QString> m_r724Home;            // bars whose figure is on its way home, lit
+    QTimer m_r724Timer;
+    int m_r724Man = 0, m_r724Part = -1;
+    qreal m_r724Fader = -1.0;
+    int r724H(const QString &group, const class EFX *efx) const;
+    int r724Y(const QString &group, const class EFX *efx) const;
+    void r724To(const QString &group, class EFX *efx, int height, int y, qreal ms);
+    void r724Frame();
+    int r724Draw(int part, int secStart, int secEnd, bool isDrop, qreal fader) const;
+    bool r724Calm(const QString &group) const;
     QHash<QString, int> m_r583Anchor;    // the beat the round counts from, the figure length and draw it was set for
     QHash<QString, int> m_r583Beats;
     QHash<QString, int> m_r583Drawn;

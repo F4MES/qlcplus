@@ -296,6 +296,8 @@ TrackEngine::TrackEngine(Doc *doc, QObject *parent)
     m_clock.start();
     m_pulseTimer.setInterval(20);      // the breath is a slow sine: 25 Hz showed
     connect(&m_pulseTimer, SIGNAL(timeout()), this, SLOT(slotPulseTimer()));
+    m_r724Timer.setInterval(20);         // TRACK_APP_BARSCALM_R724
+    connect(&m_r724Timer, &QTimer::timeout, this, &TrackEngine::r724Frame);
     m_chopTimer.setSingleShot(true);   // runde 356
     m_chopTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_chopTimer, SIGNAL(timeout()), this, SLOT(slotChopTimer()));
@@ -876,7 +878,7 @@ void TrackEngine::slotPulseTimer()
         // a group already stepping eighths or sixteenths of its own
         if (m_grooveSlots != 0 && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
             && key != m_compositionBase && m_groups.value(key).strobes == false
-            && m_liveMove.value(key).subSteps <= 1)
+            && m_liveMove.value(key).subSteps <= 1 && r724Calm(key) == false)          // TRACK_APP_BARSCALM_R724
         {
             const int q = int(qBound(0.0, qreal(now - m_beatStartMs) / m_beatMs, 0.999) * 4.0);
             // TRACK_APP_BARSIXTEENTHS_R649: the laser bars under 100 % - the "and" always, the sixteenths only in the
@@ -905,7 +907,7 @@ void TrackEngine::slotPulseTimer()
         // where it is the stronger
         if (m_r672And > 0 && m_beatMs > 0.0 && m_pulseDepth.value(key, 0.0) > 0.0
             && key != m_compositionBase && m_groups.value(key).strobes == false
-            && m_liveMove.value(key).subSteps <= 1 && m_r672AndSeen.value(key, 0) < 2)
+            && m_liveMove.value(key).subSteps <= 1 && m_r672AndSeen.value(key, 0) < 2 && r724Calm(key) == false)   // TRACK_APP_BARSCALM_R724
         {
             const qreal r672Within = qreal(now - m_beatStartMs) / m_beatMs;
             if (r672Within >= 0.5)
@@ -1095,7 +1097,7 @@ void TrackEngine::slotPulseTimer()
             // pulse's beats and on a kick. On any other beat m_subStepSeen still
             // held the last beat's sub-step, so sub 0 restarted the pulse at
             // full on exactly the beat that should have none (runde 171).
-            if (mv.sway == 0.0 && mv.pulse > 0.0 && m_pulseStart.value(key, -1) >= m_beatStartMs
+            if (mv.sway == 0.0 && mv.pulse > 0.0 && r724Calm(key) == false && m_pulseStart.value(key, -1) >= m_beatStartMs   // (R724: the bars)
                 && sub != m_subStepSeen.value(key, 0))
             {
                 m_subStepSeen.insert(key, sub);
@@ -6881,6 +6883,102 @@ int TrackEngine::r581BuildBottom(int beat, int secStart, int until) const
             n++;
     }
     return (seen >= 4 && n * 10 >= seen * 6) ? 1 : 0;
+}
+
+/* =====================================================================
+ * TRACK_APP_BARSCALM_R724 (Tobias at the rig, 12-27: "Der er lidt for meget 'blink' paa laser-bars. Derudover skal de ikke glitche naar de
+ * bevaeger sig, bare smooth bevaegelser"). Measured on five songs: a groove or a drop had 1.5 to 2.6 full blinks a second at every ENERGY
+ * from 45 up - every kick and the hats between - and the mirrors hopped: the figure grew and moved its middle a whole unit of tilt
+ * (0.8 degrees, a quarter of a metre 20 m out) in one frame, on nearly every beat, lit. And a figure under a pump is seen in slices.
+ * So: the figure's size and middle GLIDE from beat to beat (r724To), it glides home lit instead of going dark and jumping, and a part of
+ * a section either blinks or moves - pump on the kick with the mirrors at rest, a dip on every second beat, or lit all the time and gliding.
+ * The hats between the beats do not strike the bars any more. All of it under 100 %: the stop is as it was.
+ * ===================================================================== */
+int TrackEngine::r724H(const QString &group, const EFX *efx) const
+{
+    const auto it = m_r724Glide.constFind(group);
+    return it != m_r724Glide.constEnd() ? qRound(it->h1) : int(efx->height());
+}
+
+int TrackEngine::r724Y(const QString &group, const EFX *efx) const
+{
+    const auto it = m_r724Glide.constFind(group);
+    return it != m_r724Glide.constEnd() ? qRound(it->y1) : int(efx->yOffset());
+}
+
+void TrackEngine::r724To(const QString &group, EFX *efx, int height, int y, qreal ms)
+{
+    // from where it is now, in a straight line for both: the lowest point of the figure (y + height) is never under both ends' own
+    R724Glide r;
+    r.fid = efx->id();
+    r.h0 = efx->getAttributeValue(EFX::Height);
+    r.y0 = efx->getAttributeValue(EFX::YOffset);
+    r.h1 = height;
+    r.y1 = y;
+    r.t0 = m_clock.elapsed();
+    r.ms = qMax(40.0, ms);
+    if (qAbs(r.h1 - r.h0) < 0.001 && qAbs(r.y1 - r.y0) < 0.001)
+    {
+        m_r724Glide.remove(group);
+        return;
+    }
+    m_r724Glide.insert(group, r);
+    if (m_r724Timer.isActive() == false)
+        m_r724Timer.start();
+}
+
+void TrackEngine::r724Frame()
+{
+    const qint64 now = m_clock.elapsed();
+    for (auto it = m_r724Glide.begin(); it != m_r724Glide.end();)
+    {
+        EFX *efx = m_doc != nullptr ? qobject_cast<EFX *>(m_doc->function(it->fid)) : nullptr;
+        if (efx == nullptr || m_active.value(QStringLiteral("efx:") + it.key(), Function::invalidId()) != it->fid)
+        {
+            it = m_r724Glide.erase(it);  // it has stopped, or his show is another
+            continue;
+        }
+        const qreal u = qBound(0.0, qreal(now - it->t0) / it->ms, 1.0);
+        const qreal h = it->h0 + (it->h1 - it->h0) * u, y = it->y0 + (it->y1 - it->y0) * u;
+        if (y <= efx->getAttributeValue(EFX::YOffset))       // up first, then the size: a frame between the two is never lower
+        {
+            efx->adjustAttribute(y, EFX::YOffset);
+            efx->adjustAttribute(h, EFX::Height);
+        }
+        else
+        {
+            efx->adjustAttribute(h, EFX::Height);
+            efx->adjustAttribute(y, EFX::YOffset);
+        }
+        if (u >= 1.0)
+            it = m_r724Glide.erase(it);
+        else
+            ++it;
+    }
+    if (m_r724Glide.isEmpty())
+        m_r724Timer.stop();
+}
+
+int TrackEngine::r724Draw(int part, int secStart, int secEnd, bool isDrop, qreal fader) const
+{
+    // its own die (the rest of the show's dice stay as they are)
+    quint32 x = quint32(secStart) * 2654435761u ^ quint32(secEnd) * 40503u ^ quint32(part) * 2246822519u ^ quint32(m_motionCursor) * 3266489917u
+                ^ quint32(m_audKick.count()) * 668265263u;
+    x = (x ^ (x >> 16)) * 0x45d9f3bu;
+    x = (x ^ (x >> 16)) * 0x45d9f3bu;
+    const int die = int((x ^ (x >> 16)) % 1000u);
+    const qreal top = qBound(0.0, (fader - 0.90) / 0.09, 1.0);
+    const int glide = int(isDrop ? 330.0 - 100.0 * top : 420.0 - 170.0 * top);
+    return die < glide ? 3 : (die < glide + 340 ? 2 : 1);
+}
+
+bool TrackEngine::r724Calm(const QString &group) const
+{
+    if (m_r724Man == 0)
+        return false;
+    const auto it = m_groups.constFind(group);
+    return it != m_groups.constEnd() && it->lasers && it->patternDevice == false && m_r712Room.contains(group) == false     // (SOLO BARS: the room's light)
+        && dropFormOwns(group) == false;
 }
 
 void TrackEngine::r583BarLock(const QString &group, EFX *efx, int beats, qreal beatMs, uint ms)
@@ -19972,6 +20070,26 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
      *      line, leaf, lissajous... - sized and paced by the energy, redrawn
      *      with the moves. A relative EFX: it needs a running aim under it,
      *      and it steps aside while a sweep of the user's own runs. ---- */
+    // TRACK_APP_BARSCALM_R724: a groove or a drop under the stop, in parts of 64 beats. The helix and the scissor (R621) are lit and move
+    if (hold == false)
+    {
+        const bool calm = (isDrop || (isBreak == false && isBuild == false)) && fader < 1.0 - 0.005 && isCalm == false && still == false
+                       && m_lastStage == 0 && savedActive() == false && m_startScene == false;
+        const int part = secStart * 64 + qMax(0, beat - secStart) / 64;
+        if (calm == false)
+        {
+            m_r724Man = 0;
+            m_r724Part = -1;
+        }
+        else if (m_r621Live && tier == 2)
+            m_r724Man = 3;
+        else if (m_r724Part != part || qAbs(fader - m_r724Fader) > 0.12 || m_r724Man == 0)
+        {
+            m_r724Part = part;
+            m_r724Fader = fader;
+            m_r724Man = r724Draw(part % 64, secStart, secEnd, isDrop, fader);
+        }
+    }
     foreach (const QString &key, m_sweepFunc.keys())
     {
         const TrackGroup &g = m_groups.value(key);
@@ -20019,11 +20137,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // the drop as the bars' figure (they are never redrawn while running)
         const bool liftLeft = g.lasers && m_active.contains(slot) && m_sweepShown.value(key).upOnly
                            && (m_barsAloneNow && m_aloneFull) == false;
+        const bool r724Still = m_r724Man == 1 && r724Calm(key);     // TRACK_APP_BARSCALM_R724: this part blinks
+        const bool r724Rest = r724Still || isBreak || isBuild;
         bool wanted = (castSet.contains(key) || (r707Away(key) && g.lasers == false))   // TRACK_APP_SOLO_R707: goes on in the dark
                    && aimed && aimMoves == false
                    && userMoves == false && (g.lasers ? moveDark : darkGroups).contains(key) == false
                    && (isCalm == false || g.lasers == false) && still == false && m_blackout == false
-                   && (g.lasers == false || (m_fullAuto && (isBreak == false || liftBreak) && isBuild == false && isCalm == false))
+                   && (g.lasers == false || (m_fullAuto && (isBreak == false || liftBreak) && isBuild == false && isCalm == false && r724Still == false))
                    && liftLeft == false
                    && dropFormRiseHolds(key) == false   // R488_DX_RISE_SWEEP: no figure while the bars rise
                    // "Indtil 40 % energi skal de slet ikke bevaege sig"
@@ -20050,6 +20170,26 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             EFX *endFx = qobject_cast<EFX *>(m_doc->function(m_sweepFunc.value(key)));
             const bool offAim = endFx != nullptr
                              && endFx->height() + endFx->width() + qAbs(int(endFx->yOffset()) - 127) >= 2;
+            // TRACK_APP_BARSCALM_R724: only the section wants no figure (a break, a build, a part that blinks), and they are lit on their
+            // aim: the figure goes home in six beats, in the light, and stops there. It was cut: dark, and a jump to the aim
+            bool r724AtHome = false;
+            if (g.lasers && g.patternDevice == false && r724Rest && endFx != nullptr && m_active.contains(slot) && castSet.contains(key)
+                && endFx->isRunning() && endFx->stopped() == false && aimed && aimMoves == false && userMoves == false && still == false
+                && isCalm == false && m_blackout == false && liftLeft == false && m_barsAloneNow == false && m_fullAuto && m_faderReal >= 0.40
+                && moveDark.contains(key) == false && darkGroups.contains(key) == false && m_laserMoveDark.contains(key) == false
+                && dropFormRiseHolds(key) == false && m_figureEndDark.contains(key) == false && m_sweepShown.value(key).upOnly == false)
+            {
+                const qreal away = endFx->getAttributeValue(EFX::Height) + qAbs(endFx->getAttributeValue(EFX::YOffset) - 127.0);
+                if (away > 0.01)
+                {
+                    if (m_r724Home.contains(key) == false || m_r724Glide.contains(key) == false)
+                        r724To(key, endFx, 0, 127, qBound(1500.0, 6.0 * m_beatMs, 4000.0));
+                    m_r724Home.insert(key);
+                    continue;
+                }
+                r724AtHome = true;
+            }
+            m_r724Home.remove(key);
             if (g.lasers && m_active.contains(slot) && offAim && m_flashHeld.contains(key) == false
                 && m_figureEndDark.contains(key) == false)
             {
@@ -20066,7 +20206,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // straight back on the aim - up to 26 steps (20 degrees) lit.
             // Dark for that beat, like a position move (runde 220). The
             // levels below read darkGroups.
-            if (g.lasers && m_active.contains(slot) && castSet.contains(key))
+            if (g.lasers && m_active.contains(slot) && castSet.contains(key) && r724AtHome == false)
                 darkGroups.insert(key);
             // leaving the cast: the light goes before the mirror does (runde
             // 303, bane B's headless B23 R1). The MasterTimer can tick between
@@ -20093,6 +20233,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // beat and stopped the EFX with the bars lit: the mirrors 131 -> 126 lit. Wanted again: the next end
         // is two beats again, dark first
         m_figureEndDark.remove(key);
+        m_r724Home.remove(key);          // TRACK_APP_BARSCALM_R724
         if (r707Away(key) && m_active.contains(slot) && m_sweep.contains(key))
             continue;                    // TRACK_APP_SOLO_R707: the figure it was in goes on as it goes down
         // the build tightens its figure ONCE, on the first downbeat past the
@@ -22211,6 +22352,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             // TRACK_APP_BARSPUMP_R629: the laser bars pump the whole way, 100 % down to about 1 %
             if (g.lasers && g.patternDevice == false && depth > 0.0)
                 depth = R629_BARS_DEPTH;
+            // TRACK_APP_BARSCALM_R724: lit and gliding (a drop's first two bars pump all the same), or a dip on every second beat
+            const int r724 = r724Calm(key) ? (m_r724Man != 1 && isDrop && dropBar < 2 ? 1 : m_r724Man) : 0;
+            if (r724 == 3)
+                depth = 0.0;
+            else if (r724 == 2)
+                pulseBeat = beatInBar % 2 == 0;
             // TRACK_APP_BARSBACK_R666 (Tobias 12-12: "faa laser-bars til at foelge musikken bedre"): ... and where the
             // section has no steady kick to bring them back - a break, a build - they come back by themselves after
             // a hit (pulseFactor): in the cast they were dark through 15-62 % of a break's beats and 31-76 % of a build's
@@ -22222,6 +22369,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_r666Back.remove(key);          // TRACK_APP_BARSTAND_R703
             if (r707Alone && (g.lasers || g.strobes) && g.patternDevice == false && depth > 0.0 && isBreak == false)
                 m_r666Back.insert(key, 1.5);     // TRACK_APP_SOLO_R707: a beat and a half without a kick: the light stands
+            if (r724 == 2 && depth > 0.0)
+                m_r666Back.insert(key, 0.5);     // TRACK_APP_BARSCALM_R724: down on the hit and open again (as in a break, R666)
             // TRACK_APP_BARSBREAKKICK_R668 (Tobias 12-12: "pump ... kun naar der faktisk er kick"): ... and a break's
             // real kick is one of their hits. They stood lit through 88-100 % of a break's kicks at 62-85 % (the
             // smoothed curve below and the pulse's drawn beats kept the kick out): from 50 % (R665's line) the raw
@@ -22566,6 +22715,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 m_r506HoldStart.remove(key);
                 m_r506HoldBeat.remove(key);
             }
+            if (r724 == 2 && beatInBar % 2 != 0)
+                pulseBeat = false;               // TRACK_APP_BARSCALM_R724
             if (depth > 0.0 && pulseBeat)
             {
                 if (r674Shift)
@@ -25843,26 +25994,28 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
             // (review 294: the EFX clock never resets, so after 26 beats barGrow
             // handed the slider's new size over at once - a unit a beat instead,
             // either way; the centre follows from the same h, so it stays safe)
-            h = qBound(int(efx->height()) - 1, h, int(efx->height()) + 1);
+            // TRACK_APP_BARSCALM_R724: from what it is on its way to (r724To: a glide of a beat), not from where it is in it
+            const int hNow = r724H(group, efx);
+            h = qBound(hNow - 1, h, hNow + 1);
             d = -h + qMin(2 * h, allowed);
             int y = qBound(0, 127 + d, 255);
             // down one step a beat (a fader pushed up, a figure growing past
             // the fader's allowance); up - the safe way - at once
-            const int cur = int(efx->yOffset());
+            const int cur = r724Y(group, efx);
             if (y > cur)
                 y = qMin(y, cur + 1);
             // R401_GROW_ONE (harness top98 / the 98 % night: the centre a unit
             // down and the size a unit up on the same beat put the lowest point
             // two units down at once, lit - 2.01 with the fine channel). One or
             // the other a beat: the size first, the centre on the next
-            if (y > cur && h != int(efx->height()))
+            if (y > cur && h != hNow)
                 y = cur;
             // C20261020_GROW_ONE: raising the centre while growing the
             // height also added two units in one frame (+ a fine step).
             // Raise first, then grow; never exceed the allowed lower edge.
-            else if (y < cur && h > int(efx->height()))
-                h = int(efx->height());
-            const bool coupledShrink = y < cur && h < int(efx->height());
+            else if (y < cur && h > hNow)
+                h = hNow;
+            const bool coupledShrink = y < cur && h < hNow;
             // ... and a lift of two units or more is a reposition: dark for
             // the beat (runde 303, bane B's headless B23 R2 - the fader from
             // 100 to 50 % lifted the bars 8 units lit; REGLER: mørke ved
@@ -25886,7 +26039,7 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
             // size together three or more) waits: this beat the light goes and
             // the figure stands, the next beat it moves in the dark, the beat
             // after it is lit again
-            const int jump = qAbs(cur - y) + qAbs(int(efx->height()) - h);
+            const int jump = qAbs(cur - y) + qAbs(hNow - h);
             const bool moveDark = (lifted || jump >= 3 || coupledShrink) && m_flashHeld.contains(group) == false;
             if (moveDark && m_laserMoveDark.contains(group) == false)
             {
@@ -25900,6 +26053,12 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
             }
             if (m_laserMoveDark.remove(group))
                 r503SafeAim(group, Function::invalidId());   // R503_SAFE_AIM_LIFT: the dark beat - the mirror moves now
+            if (moveDark == false && lifted == false)
+            {
+                r724To(group, efx, h, y, beatMs);
+                return false;
+            }
+            m_r724Glide.remove(group);   // in the dark: at once
             // the centre first: lifted before the figure grows under it
             if (efx->yOffset() != y)
                 efx->setYOffset(y);
@@ -25969,6 +26128,7 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
     }
     if (m_laserMoveDark.remove(group))
         r503SafeAim(group, Function::invalidId());   // R503_SAFE_AIM_RECONF: the dark beat - the new figure moves the mirror
+    m_r724Glide.remove(group);                     // TRACK_APP_BARSCALM_R724
     efx->setAlgorithm(sw.shape < 0 ? EFX::Circle : EFX::Algorithm(sw.shape));
     efx->setYOffset(qBound(0, 127 + dy, 255));     // the centre before the size
     if (laser == false)                            // TRACK_APP_HEADSLIFT_R613: a new figure starts lifted
@@ -27322,7 +27482,7 @@ void TrackEngine::laserFaderCheck(qreal slider)
                 const int allowed = m_position.value(key, Function::invalidId()) == homePosition(key) ? downNow : 0;
                 // the size that SHOWS: a bar figure grows from nought (runde
                 // 219), and lifting to the full size's centre jumped it
-                const int h = int(efx->height());
+                const int h = r724H(key, efx);       // TRACK_APP_BARSCALM_R724
                 const int y = qBound(0, 127 - h + qMin(2 * h, allowed), 255);
                 // R401_FADER_LIFT_DARK (harness: wobble, latch_up - the ENERGY
                 // fader brought down by 5 points or more lifted the running bar
@@ -27332,7 +27492,7 @@ void TrackEngine::laserFaderCheck(qreal slider)
                 // setYOffset() is read at once). The next beat lights the bars
                 // again where tick() says they may be. A drag gives one-unit
                 // steps and moves as before.
-                const int lift = int(efx->yOffset()) - y;
+                const int lift = r724Y(key, efx) - y;
                 if (lift >= 2 && m_flashHeld.contains(key) == false)
                 {
                     stopSlot("col:" + key, true);
@@ -27351,6 +27511,7 @@ void TrackEngine::laserFaderCheck(qreal slider)
                         if (later != nullptr && m_active.value(QStringLiteral("efx:") + key, Function::invalidId()) == efxId
                             && int(later->yOffset()) > y)
                         {
+                            m_r724Glide.remove(key);
                             later->setYOffset(y);
                             r503SafeAim(key, Function::invalidId());   // R503_SAFE_AIM_FADER: the lift moved the mirror
                             m_darkUntil.insert(key, qMax(m_darkUntil.value(key, -1), m_lastBeat + 1));
@@ -27358,7 +27519,7 @@ void TrackEngine::laserFaderCheck(qreal slider)
                     });
                 }
                 else if (lift > 0)
-                    efx->setYOffset(y);
+                    r724To(key, efx, h, y, 0.5 * qMax(300.0, m_beatMs));
             }
         }
         // an aim idle() already stopped is no aim: forget it, and the first
@@ -30909,6 +31070,8 @@ void TrackEngine::stopAll()
     m_r696Beat = -1;                     // TRACK_APP_LASTBAR_R696
     m_r697Beat = -1;                     // TRACK_APP_DIP_R697
     m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666
+    m_r724Man = 0;                       // TRACK_APP_BARSCALM_R724
+    m_r724Part = -1;
     m_r651HitAt = -1;
     m_r653At = -1;
     m_pulseTimer.stop();
