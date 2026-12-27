@@ -1587,7 +1587,7 @@ void TrackControl::standsAgain()
     if (m_touch.on == false && m_ghost.on == false)
         return;
     for (int i = 0; i < m_lamps.count() && i < m_stood.count(); i++)
-        if (m_stood.at(i) > m_lamps.at(i).l)
+        if (m_stood.at(i) > m_lamps.at(i).l && atHand(m_lamps.at(i)) == false)           // (TRACK_APP_FOLLOW_R728: not one that his finger has)
         {
             m_lamps[i].l = m_stood.at(i);
             m_lamps[i].colour = m_stoodColour.at(i);

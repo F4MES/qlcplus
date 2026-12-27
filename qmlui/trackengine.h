@@ -44,6 +44,7 @@
 
 #include <QElapsedTimer>
 #include "trackstagepolicy.h"
+#include "trackbars.h"   // TRACK_APP_BARS_R728
 #include "barcoverage.h" // C20261020: actual per-bar eye counts
 #include "showphrases.h"
 #include "programlottery.h"
@@ -311,6 +312,9 @@ struct TrackMove
     qreal drawnE = -1.0;      // the energy this move was drawn at (-1 = m_movesEnergy's) - runde 264
     bool r671Up = false;      // TRACK_APP_STROBEDROP_R671: a drop's strobe walk brought up to a lamp a beat (not kept in a saved look)
     qreal sway = 0.0;        // R675: live soft halves/odd-even contrast, independent of pulse depth
+    int r728 = 0;            // TRACK_APP_BARS_R728: the laser bars' picture (trackbars.h), 0 none; r728u: beats a step
+    int r728u = 1;
+    bool r728p = false;      // ... and it pumps on the kick
 };
 
 /** A figure for a group of moving heads: a hidden EFX run RELATIVE to the
@@ -2304,7 +2308,7 @@ protected:
     // R514_GRAD_DECL (runde 514, GRAD - Tobias 10-29: "en glidende gradient over de 8 oejne, fra rummets
     // farve til accentfarven, som 'loeber' langs baren paa slaget"): r514_grad.inc.cpp
     QStringList r514GradBands(const QString &room, const QString &accent) const;   // the 8 eyes' colours
-    QString r514GradBusy(const QString &key, quint32 splitScene, quint32 mf, bool calm) const;
+    QString r514GradBusy(const QString &key, quint32 splitScene, quint32 mf, bool calm, bool ours = false) const;     // ours: r728Colour() asks
     void r514GradEnd(const QString &why);
     quint32 r514GradScene(const QString &key, const QStringList &bands, int off, const QString &room,
                           const QString &accent);                // the col: scene of one step
@@ -3097,6 +3101,64 @@ private:
     void r724Frame();
     int r724Draw(int part, int secStart, int secEnd, bool isDrop, qreal fader) const;
     bool r724Calm(const QString &group) const;
+    /* TRACK_APP_BARS_R728: the laser bars' own pictures on one clock - the bar - stepping where the kick is */
+    struct R728Bars
+    {
+        int figure = 0, last = -1, part = -1, cursor = -1, step = 0, from = 0, unit = 1;
+        bool pump = false;               // every kick is a pump, 100 % and down to 1; else it stands, or steps and lets the last bars fall
+        bool prog = false;               // one of the show's own programmes has this phrase (figure: what plays where it has none)
+        bool form = false;               // a drop form's bars
+        bool soft = false;               // a break: comes and goes softly
+        bool back = false;               // the roll goes the other way
+        qint64 rollMs = 0;               // ... and began here
+        bool aside = false;              // another lamp type leads: the calmer pace, for the whole phrase (the lead changes hands inside it)
+        bool lift = false;               // a break's roof that glides up and home again
+        qint64 atMs = -1, wasMs = -1;    // the step it is on, and the one before
+        unsigned shelf = 0;
+    };
+    QMap<QString, R728Bars> m_r728;
+    int m_r728Drawn = 0;                 // R724's draw for this part; m_r724Man is what the picture makes of it
+    void r728Plan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild,
+                  int dropBar, qreal fader, bool quiet, bool hold);
+    void r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop, bool isBreak, bool isBuild, qreal fader) const;
+    int r728Form(const QString &key, int beat, int secStart, bool isDrop, int dropBar) const;
+    void r728Move(const QString &key, TrackMove &mv, bool bare, bool isBreak, int beat, qreal fader, bool quiet);
+    bool r728Takes(const QString &key) const;
+    QVector<qreal> r728Mask(const QString &group, const TrackMove &move) const;
+    bool r728Open(const QString &key, qreal fader) const;
+    bool r728Free(const QString &key, qreal fader) const;
+    bool r728NoAnd(const QString &key) const;
+    bool r728Fits(const QString &group, const TrackFuncInfo &info, int tier, qreal bpm) const;
+    void r728Codes();
+    /* ... the colours over the lit row */
+    quint32 r728Colour(const QString &key, const QString &colour, quint32 splitScene, quint32 mf, bool calm);
+    quint32 r728Scene(const QString &key, int figure, int step, unsigned shelf, const QString &a, const QString &b);
+    void r728ColourEnd();
+    void r514EyesClear(const QString &key);
+    QString m_r728Worn;                  // the group that wears one of ours
+    QHash<QString, quint32> m_r728Scenes;
+    /* ... and the mirrors: a dip under home in a drop, a break's roof that glides */
+    struct R728Tilt
+    {
+        QString group;
+        int mode = 0;                    // 0 none, 1 a dip of the figure that runs, 2 a dip from home, 3 the roof's way up and home
+        quint32 fid = 0xFFFFFFFFu;
+        qint64 t0 = 0, cutAt = -1;
+        qreal ms = 0.0, depth = 0.0, now = 0.0, cutFrom = 0.0, h = 0.0, y = 127.0;
+    };
+    R728Tilt m_r728T;
+    qreal m_r728Credit = 0.0;            // beats under home the slider has given and nobody has used
+    int m_r728CreditBeat = -1;
+    bool m_r728RiseSeen = false;
+    static qreal r728Share(qreal energy);
+    void r728Under(const QSet<QString> &castSet, const QSet<QString> &darkGroups, int beat, int secStart, int secEnd, bool isDrop, bool isBreak,
+                   int dropBar, qreal fader, bool quiet, bool hold);
+    bool r728Frame(qint64 now);          // true: something moves
+    quint32 r728TiltFx(const QString &key);
+    void r728TiltStop();
+    static quint32 r728Dice(int part, int secEnd, int cursor, int song, quint32 salt);
+    static int r728Index(int beat, int beatInBar, int secStart);
+    int r728Unit(const QString &key, bool isDrop, bool isBuild, int dropBar, qreal rampProg, qreal fader) const;
     QHash<QString, int> m_r583Anchor;    // the beat the round counts from, the figure length and draw it was set for
     QHash<QString, int> m_r583Beats;
     QHash<QString, int> m_r583Drawn;
@@ -3403,6 +3465,10 @@ public:
     bool r711Over(quint32 fixture) const;        // TRACK_APP_ONTOP_R717: ... or only this lamp, and the room plays on
     bool r711Over() const;                       // CONTROL has the room: the engine's own flashed pictures step aside
     bool r711Holds(const QString &group) const;  // ... these lamps: no dark mask, no eye picture on top of his light
+    bool r728Shares(const QString &group) const; // TRACK_APP_LASERTOP_R728: ... with ON TOP: some of them are his, the others play on
+    void r728ButHis(Scene *scene, const QString &group);     // ... an eye picture for all the bars, without his
+    void r728EyesBack();                         // ... the bars he has just left
+    QHash<quint32, QList<SceneValue> > m_r728ButHis;         // ... what was taken out of it
     qreal r711Rest(const QString &group) const;  // ... and how far down the engine's light on them is
     void r716Dark(const QString &key);       // TRACK_APP_FIX_R716: all the engine has lit on these bars goes out, now
     void r711Mirrors(const QString &group, quint32 aim);

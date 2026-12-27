@@ -168,6 +168,7 @@ struct TrackHandStage
     bool kick = true;                    // TRACK_APP_PILLAR_R717: there is a kick on the beat that plays now
     bool black = false;                  // BLACKOUT is on: only what he plays is lit
     bool top = false;                    // TRACK_APP_ONTOP_R717: the rest of the room plays on: nothing glows round what he plays
+    bool barsPlay = false;               // TRACK_APP_LASERTOP_R728: ... and the engine has a programme on the laser bars now
     double drop = 1e9;                   // TRACK_APP_LANDDROP_R726: where the next section begins, when it is a drop (1e9: it is not, or nobody knows)
     double next1(double least = 0.25) const { return std::ceil((b + least) / 4.0) * 4.0; }
     /** TRACK_APP_LANDDROP_R726 (Tobias 12-27: PILLAR's burst came one bar before the drop): is there a drop to land on instead of the 1? */

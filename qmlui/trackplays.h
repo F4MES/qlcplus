@@ -747,6 +747,10 @@ private:
  *  his: heads, strobes and Minis play on. Finger off: out at once; the engine has its bars back on the next 1.
  *  Height, live too: as far as he has gone to the side since he put the finger down the bars tip up, and come back as he comes back.
  *  All six follow the nearest finger, so that a bar he comes to is already where his hand is
+ *  TRACK_APP_LASERTOP_R728 (Tobias 12-27: LASER "skal altid tage over det der kører, medmindre man har on-top aktiveret"): with ON TOP on
+ *  the engine's bar programme plays on, and a bar is his only while one of his beams is lit on it (TrackControl::topMine()). Its mirrors
+ *  stay the engine's then (over()): a hand that pulled them home and up would jerk a lit programme. So no height until he has let go.
+ *  Has the engine nothing on the bars when he begins, he holds them as ever
  * ===================================================================== */
 class TrackLaser : public TrackHand
 {
@@ -758,13 +762,18 @@ public:
     bool runs() const override { return m_his; }         // the bars are his: from the first touch to the 1 after the last
     bool goesOn() const override { return false; }
     int landing() const override { return TrackHandStage::NoLanding; }           // the room was never away
-    void stop() override { m_his = false; m_till = -1.0; m_hands.clear(); }
+    void stop() override { m_his = m_over = false; m_till = -1.0; m_hands.clear(); }
     void robbed(TrackHandStage &) override { stop(); }
+    /** TRACK_APP_LASERTOP_R728: his beams lie over the engine's programme, whose mirrors they are; and a finger is on it */
+    bool over() const { return m_his && m_over; }
+    bool held() const { return m_hands.empty() == false; }
 
     void down(TrackHandFinger &f, TrackHandStage &s) override
     {
         if (s.beams.empty())
             return;
+        if (m_his == false)
+            m_over = s.barsPlay;                 // (from the first touch to the 1 after the last: the mirrors change hands in the dark only)
         Hand h;
         // the first finger has the look's second colour (it stands out from the heads), the second the room's own
         for (const std::pair<const int, Hand> &o : m_hands)
@@ -843,11 +852,13 @@ public:
         return out;
     }
     /** the bars' mirrors are his: at home and up from there. Finger off, and the 1 is near: the engine's again (LASER_HOMES) */
-    bool holds(const TrackHandStage &s) const { return m_his && (m_hands.empty() == false || m_till - s.b > LASER_HOMES); }
+    bool holds(const TrackHandStage &s) const { return m_his && m_over == false && (m_hands.empty() == false || m_till - s.b > LASER_HOMES); }
     /** how far a bar is tipped up, 0 .. 1 (only up from home) */
     double rises(double v) const
     {
         double best = 9.0, out = 0.0;
+        if (m_over)
+            return 0.0;
         for (const std::pair<const int, Hand> &h : m_hands)
             if (std::fabs(h.second.v - v) < best)
             {
@@ -877,7 +888,7 @@ private:
             n--;
         return n;
     }
-    bool m_his = false;
+    bool m_his = false, m_over = false;
     double m_till = -1.0;
     std::map<int, Hand> m_hands;
 };

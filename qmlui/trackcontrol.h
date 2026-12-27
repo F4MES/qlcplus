@@ -52,6 +52,7 @@
 
 #include "scenevalue.h"
 #include "tracknext.h"                   // TRACK_APP_NEXT_R714
+#include "trackfollow.h"                 // TRACK_APP_FOLLOW_R728
 
 struct TrackLine;                        // trackline.h
 struct TrackHandLight;                   // trackhands.h
@@ -232,8 +233,10 @@ public:
     qreal poolNow() const;                               // the light at his finger on the floor, across, in room widths: the ring round it
     void mirrors(const QString &group, quint32 aim);     // the bars' mirrors are about to move (to this aim, where there is one)
     bool over() const { return m_over; }                 // CONTROL has the room: the engine's own flashed masks step aside
+    bool shares(const QString &group) const;             // TRACK_APP_LASERTOP_R728: ON TOP, and some of this group's lamps are the room's
     bool holds(const QString &group) const { return m_holds.contains(group); }     // ... this group's lamps: no dark mask on top
     qreal rest(const QString &group) const { return m_rest.value(group, 1.0); }    // ... and how far the engine's flashed look is down
+    bool barsHeld() const { return m_barsMine.isEmpty() == false; }      // TRACK_APP_BARS_R728: CONTROL has the bars' mirrors
     void barsLow(const QString &group);                  // TRACK_APP_FIX_R716: ENERGY came down past 60 %, and these bars may not stand where they do
     void turning(QSet<quint32> *heads) const;            // the heads his finger turns (and the ball's): the engine's easing keeps off them
 
@@ -356,6 +359,14 @@ private:
         qint64 homeLit = 0;              // ... and over the start scene its light is back by then (R719)
         qreal homeOff = 0.0;             // ... so many degrees
         qreal open = 0.0;                // ... with at least this much light (R713)
+        /* TRACK_APP_FOLLOW_R728 */
+        int hand = HandNot;              // his finger has it: lit there, or it follows in the dark
+        qreal off = 180.0;               // degrees its beam is beside his finger
+        qreal shine = 0.0;               // ... its light there, 0 .. 1: it comes up and goes, it never blinks
+        qreal drawn = 0.0;               // ... as this frame has it, with the beat's pump
+        bool ready = false;              // ... it has come to him: until then it is dark
+        qint64 sinceMs = 0;              // since when CONTROL has it
+        bool shy = false;                // it was dark, and goes home dark
     };
     /* TRACK_APP_CONTROL_R712: the heads' zoom, 0 sharp .. 255 wide */
     struct Zoom
@@ -385,7 +396,12 @@ private:
     bool darkLands(bool one, bool first, qreal at) const;
     int windLands(bool one, qreal at) const;             // 0 not on this beat, 1 on the 1, 2 on the drop
 
+    enum { HandNot = 0, HandLit, HandFollows };          // TRACK_APP_FOLLOW_R728: Turn::hand
     void turns(qint64 now);
+    void follows(qint64 now, bool down, QSet<int> *chosen);          // ... the heads that follow his finger in the dark
+    bool followAim(int i, Turn &t, double x, double y, int *pan16, int *tilt16) const;
+    void followShine(Turn &t, double x, double y, double dt) const;
+    bool atHand(const Lamp &p) const;    // his finger has this head
     void turnsOff(bool soft);
     void turnTell();
     bool standsAt(const Turn &t, double *pan, double *tilt) const;
@@ -557,6 +573,7 @@ private:
     bool topPad(const Lamp &p) const;
     bool hushed3() const;                                // (trackcontrol3.cpp) the breath before a bang: everything is black
     bool barsTaken3() const;                             // ... LASER or HARP has the bars, till the 1 that gives them back
+    bool laserOver3(bool *down) const;                   // ... TRACK_APP_LASERTOP_R728: LASER lies over the engine's bars (ON TOP). down: a finger is on it
     QString topColour(const Lamp &p) const;              // his own colour in a room that is lit: the look's second, or warm white
     void topTurned();                                    // other lamps are his: the engine's own flashed pictures look again
     /* WHITE (there too) */
@@ -714,6 +731,7 @@ private:
     QVector<bool> m_stoodWhite;          // TRACK_APP_WHITE_R718
     QHash<int, Aim> m_aims;              // m_turns' index -> where, when it is not at his finger
     QSet<quint32> m_atFinger;            // the heads that are
+    TrackFollowFinger m_follow;          // TRACK_APP_FOLLOW_R728: his finger's way
     QVector<Mirror> m_mirrors2;
     QSet<QString> m_barsMine;            // bars whose mirrors CONTROL holds
     QHash<QString, qint64> m_barsBack;   // ... and those that go down to his own aim in the dark, until then

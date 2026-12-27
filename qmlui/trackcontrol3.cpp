@@ -260,6 +260,7 @@ void TrackControl::clock3(qint64 now)
     s.kick = quiet() == false && e->r501KickAt(m_beat, false) != 0;      // TRACK_APP_PILLAR_R717 (-1: nobody has measured it: there is one)
     s.black = e->m_blackout;
     s.top = m_topNow >= 0.5;                     // TRACK_APP_ONTOP_R717
+    s.barsPlay = s.top && onStage(Bars) && e->m_blackout == false && starts() == false;                  // TRACK_APP_LASERTOP_R728
     s.still = stalled(now);
     s.end = m_toNext > 0 && m_next.isEmpty() == false ? 4.0 * m_bar + m_inBar + m_toNext : 1e9;
     s.drop = isDropNext() ? s.end : 1e9;         // TRACK_APP_LANDDROP_R726
@@ -952,6 +953,17 @@ void TrackControl::frame3(qint64 now)
 
 bool TrackControl::hushed3() const { return m_hands.isNull() == false && m_hands->shown && m_hands->set.hushed; }          // TRACK_APP_ONTOP_R717
 bool TrackControl::barsTaken3() const { return m_hands.isNull() == false && (m_hands->set.play("LASER")->lives() || m_hands->set.play("HARP")->lives()); }
+
+bool TrackControl::laserOver3(bool *down) const
+{
+    // TRACK_APP_LASERTOP_R728: ON TOP is on, and LASER alone has the bars. Did he begin while the engine had nothing on them, he holds the
+    // mirrors: then the bars are his, dark, from his last finger to the 1, as without ON TOP (the mirrors go back to the engine there)
+    const TrackLaser *laser = m_hands.isNull() ? nullptr : static_cast<const TrackLaser *>(m_hands->set.play("LASER"));
+    if (m_topNow <= 0.0 || laser == nullptr || laser->lives() == false || m_hands->set.play("HARP")->lives())
+        return false;
+    *down = laser->held();
+    return laser->over() || laser->held();
+}
 
 bool TrackControl::isDrop3() const { return starts() == false && m_state == QLatin1String("drop") && m_beat == m_section; }        // (TRACK_APP_CONTROLSTART_R719)
 

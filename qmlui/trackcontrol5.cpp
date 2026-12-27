@@ -738,18 +738,23 @@ void TrackControl::topMine(bool dark)
         return;
     }
     const QSet<int> &loops = m_loopL > 0 ? m_loopKinds : m_restKinds;
-    const qreal at = played(e->m_clock.elapsed());
+    const qint64 now = e->m_clock.elapsed();
+    const qreal at = played(now);
     const bool plays = m_hands.isNull() == false && plays3();
-    bool bars = false, laser = false;
+    bool bars = false, laser = false, down = false;
+    const bool laserOver = laserOver3(&down);    // TRACK_APP_LASERTOP_R728: a bar is his while a beam of his is lit on it, no longer
     for (int i = 0; i < m_lamps.count(); i++)
     {
         Lamp &p = m_lamps[i];
         const Turn *t = p.kind == Heads ? turnOf(p.fixture) : nullptr;
+        const bool seen = plays && i < m_topSeen.count() && at - m_topSeen.at(i) <= ONTOP_KEEPS && at >= m_topSeen.at(i);
+        const bool over = laserOver && p.kind == Bars;
+        bars = bars || (over && (down || seen));                     // (the engine's animation laser: never both types, and not between two strokes)
         // (p.his: set where his light was drawn - a throw's crest, his finger, a play)
-        p.his = p.his || topPad(p) || looped(loops, p) || (t != nullptr && t->on) || (p.kind == Bars && (m_roof.on || m_lift.on || m_barsMine.contains(p.group) || barsTaken3()))
+        p.his = p.his || topPad(p) || looped(loops, p) || (t != nullptr && t->on) || (p.kind == Bars && (m_roof.on || m_lift.on || (over == false && (m_barsMine.contains(p.group) || barsTaken3())) || (over && p.l > 0.0 && safe(p.group, now))))
              || (p.kind == Heads && (m_crowd.on || m_lift.on || m_line.on || (m_spot.on && m_spot.heads.contains(p.fixture))
                                      || ((m_ball.on || m_ball.homing) && m_ball.heads.contains(p.fixture))))
-             || (plays && i < m_topSeen.count() && at - m_topSeen.at(i) <= ONTOP_KEEPS && at >= m_topSeen.at(i));
+             || (seen && over == false);
         if (lampOn(p) == false || (p.kind == Heads && e->r493DiscoHolds(p.fixture) && topPad(p) == false))
             p.his = false;
         bars = bars || (p.his && p.kind == Bars);
@@ -795,6 +800,13 @@ void TrackControl::topTurned()
     e->r507SuckApply();
     e->r509PauseFrame(now);
     e->r493DiscoLevel();
+    e->r728EyesBack();                       // TRACK_APP_LASERTOP_R728
+}
+
+bool TrackControl::shares(const QString &group) const
+{
+    return m_topNow >= 1.0 && m_awake
+        && std::any_of(m_lamps.constBegin(), m_lamps.constEnd(), [this, &group](const Lamp &p) { return p.group == group && p.hisNow == false && lampOn(p); });
 }
 
 bool TrackControl::over(quint32 fixture) const

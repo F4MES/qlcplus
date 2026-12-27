@@ -1296,6 +1296,63 @@ void TrackControl::turnTell()
         e->r493YieldHeads(heads);
 }
 
+/* =====================================================================
+ *  TRACK_APP_FOLLOW_R728 (Tobias 12-27: "at alle movingheads måske burde pre-aime, altså følge min finger på afstand i mørke, indtil
+ *  fingeren kommer tæt på"). The two or three nearest light, as ever. ON TOP off: all the others go with his finger too, dark, also
+ *  one a pillar hides from it: when he comes to them they stand right, and their light comes up. ON TOP on: the show runs on, and only
+ *  the two next ones on his way (the nearest when he stands) go dark and make ready. No head at his finger is lit before it has come to
+ *  him. Finger off: those that only followed go home at once, in the dark, so that they are there on the 1
+ * ===================================================================== */
+
+bool TrackControl::atHand(const Lamp &p) const
+{
+    return p.kind == Heads && std::any_of(m_turns.constBegin(), m_turns.constEnd(), [&p](const Turn &t) { return t.fixture == p.fixture && t.on && t.hand != HandNot; });
+}
+
+void TrackControl::follows(qint64 now, bool down, QSet<int> *chosen)
+{
+#if CONTROL_AIMS
+    // `chosen` holds everybody who has an aim: those at his finger, and those that stand or play somewhere else (m_aims)
+    QList<QPair<double, int> > next;
+    double x = 0.0, y = 0.0;
+    m_follow.soon(FOLLOW_SEES, FOLLOW_SEES_WAY, &x, &y);
+    for (int i = 0; i < m_turns.count(); i++)
+    {
+        Turn &t = m_turns[i];
+        if (chosen->contains(i))
+        {
+            t.hand = m_aims.contains(i) ? HandNot : HandLit;
+            continue;
+        }
+        bool may = down && e->r493DiscoHolds(t.fixture) == false && ((m_ball.on || m_ball.homing) && m_ball.heads.contains(t.fixture)) == false;
+        for (const Lamp &lamp : std::as_const(m_lamps))
+            if (lamp.fixture == t.fixture && (lampOn(lamp) == false || full(lamp.group)))
+                may = false;
+        if (may == false)
+            continue;
+        double away = trackAimAway(t.dmx, x, y) * TRACK_AIM_WIDE + (trackAimSees(t.dmx, x, y) ? 0.0 : FOLLOW_HIDDEN);
+        if (t.on && t.hand != HandNot)
+            away -= now - t.sinceMs < FOLLOW_LEAST_MS ? 100.0 : FOLLOW_STAYS;
+        next << qMakePair(away, i);
+    }
+    std::sort(next.begin(), next.end());
+    // (ON TOP: a head that has just been taken out of the show is not given back at once: it would flicker between the two)
+    const int most = m_onTop == false ? int(next.count()) : now - m_follow.since() >= FOLLOW_WAITS_MS ? FOLLOW_NEXT : 0;
+    const int all = m_onTop == false ? int(m_turns.count()) : FOLLOW_MOST;
+    for (int k = 0; k < next.count() && chosen->count() < all && (k < most || next.at(k).first < -50.0); k++)
+    {
+        Turn &t = m_turns[next.at(k).second];
+        t.hand = HandFollows;
+        t.open = 0.0;
+        chosen->insert(next.at(k).second);
+    }
+#else
+    Q_UNUSED(now);
+    Q_UNUSED(down);
+    Q_UNUSED(chosen);
+#endif
+}
+
 #if CONTROL_AIMS
 static double beamAngle(int dmx, double pan, double tilt, double pan2, double tilt2)
 {
@@ -1311,6 +1368,47 @@ static double beamAngle(int dmx, double pan, double tilt, double pan2, double ti
     return trackAimDeg(std::acos(qBound(-1.0, c, 1.0)));
 }
 #endif
+
+bool TrackControl::followAim(int i, Turn &t, double x, double y, int *pan16, int *tilt16) const
+{
+#if CONTROL_AIMS
+    // a head at his finger aims where he is a moment from now: a little ahead makes up for the braking; one that has a long way to go
+    // meets him where he will be when it gets there
+    double lead = FOLLOW_LEAD;
+    if (t.ready == false)
+    {
+        if (aimNow(i, t, x, y, pan16, tilt16) == false)
+            return false;
+        lead = qBound(FOLLOW_LEAD, qMax(qAbs(*pan16 - t.panNow) / 65536.0 * TRACK_AIM_PAN / FOLLOW_PAN,
+                                        qAbs(*tilt16 - t.tiltNow) / 65536.0 * TRACK_AIM_TILT / FOLLOW_TILT), FOLLOW_LEAD_MOST);
+    }
+    double sx = x, sy = y;
+    m_follow.soon(m_follow.speed() > 0.0 ? lead : 0.0, FOLLOW_LEAD_WAY, &sx, &sy);
+    if (t.hand == HandFollows && t.shine <= 0.0 && trackAimAway(t.dmx, x, y) * TRACK_AIM_WIDE > FOLLOW_AWAY)
+        return trackFollowAt(t.dmx, sx, sy, t.panNow, t.tiltNow, pan16, tilt16);         // in the dark, and he is not here yet: room for the pan
+    return aimNow(i, t, sx, sy, pan16, tilt16);
+#else
+    Q_UNUSED(i); Q_UNUSED(t); Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(pan16); Q_UNUSED(tilt16);
+    return false;
+#endif
+}
+
+void TrackControl::followShine(Turn &t, double x, double y, double dt) const
+{
+#if CONTROL_AIMS
+    int pan = 0, tilt = 0;
+    if (trackAimAt(t.dmx, x, y, &pan, &tilt, int(t.panNow), int(t.tiltNow)) == false)
+        return;
+    t.off = beamAngle(t.dmx, t.panNow, t.tiltNow, pan, tilt);
+    t.ready = t.ready ? t.off < FOLLOW_OUT : t.off <= FOLLOW_ON;
+    const qreal want = t.hand == HandLit && t.ready ? trackFollowLight(t.off) : 0.0;
+    t.shine = want > t.shine ? qMin(want, t.shine + dt / FOLLOW_COMES) : qMax(want, t.shine - dt / FOLLOW_GOES);
+    if (t.ready == false)
+        t.shine = 0.0;                       // (it has to turn over: not lit)
+#else
+    Q_UNUSED(t); Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(dt);
+#endif
+}
 
 void TrackControl::turns(qint64 now)
 {
@@ -1352,6 +1450,10 @@ void TrackControl::turns(qint64 now)
                 m_turns.append(t);
         }
     const double x = finger ? m_touch.x : m_ghost.x, y = finger ? m_touch.y : m_ghost.y;
+    if (spot)
+        m_follow.at(x, y, double(now));      // TRACK_APP_FOLLOW_R728
+    else
+        m_follow.off();
     // which of them: the nearest that can see the place; those that are on their way already have a start on the others
     QList<QPair<double, int> > close;
     for (int i = 0; spot && i < m_turns.count(); i++)
@@ -1363,7 +1465,9 @@ void TrackControl::turns(qint64 now)
             if (lamp.fixture == t.fixture && (lampOn(lamp) == false || full(lamp.group)))
                 usable = false;
         if (usable)
-            close << qMakePair(trackAimAway(t.dmx, x, y) - (t.on ? 1.05 / TRACK_AIM_WIDE : 0.0), i);
+            close << qMakePair(trackAimAway(t.dmx, x, y) - (t.on && t.hand != HandFollows ? 1.05 / TRACK_AIM_WIDE : 0.0)
+                                + (t.ready == false || trackFollowEnds(t.panNow) ? FOLLOW_LATE / TRACK_AIM_WIDE : 0.0)
+                                + (m_onTop && t.on == false ? FOLLOW_NEW / TRACK_AIM_WIDE : 0.0), i);        // (R728: those that are lit, and those that stand right)
     }
     std::sort(close.begin(), close.end());
     QSet<int> chosen;
@@ -1373,6 +1477,7 @@ void TrackControl::turns(qint64 now)
     aims2(now, &chosen);                     // TRACK_APP_CONTROL2_R713: LIFT, CROWD, a SPOT, a place that is played: the other heads
     aims3(&chosen);                          // TRACK_APP_HANDS_R714: page 3's plays, whatever stands under them
     countAims(&chosen);                      // TRACK_APP_MIDNIGHT_R717: all of them
+    follows(now, finger ? m_touch.down : m_ghost.on, &chosen);       // TRACK_APP_FOLLOW_R728: the others, in the dark
     bool changed = false;
     for (int i = 0; i < m_turns.count(); i++)
     {
@@ -1388,6 +1493,10 @@ void TrackControl::turns(qint64 now)
                 t.homeMs = now;
                 t.homeTill = now + 1600;
                 t.homeLit = 0;
+                t.shy = t.hand != HandNot && t.shine <= 0.0;         // TRACK_APP_FOLLOW_R728
+                t.hand = HandNot;
+                t.shine = t.drawn = 0.0;
+                t.ready = false;
                 changed = true;
             }
             // back at the engine's aim: how far is it? (its own value stands on the DMX a frame after ours is gone)
@@ -1400,8 +1509,8 @@ void TrackControl::turns(qint64 now)
                 {
                     t.homeOff = beamAngle(t.dmx, t.panNow, t.tiltNow, pan, tilt);
                     if (t.homeOff > (starts() ? 1.0 : 12.0))
-                        way = qint64(1000.0 * qMax(qAbs(pan - t.panNow) / 65536.0 * TRACK_AIM_PAN / CONTROL_PAN_SPEED,
-                                                   qAbs(tilt - t.tiltNow) / 65536.0 * TRACK_AIM_TILT / CONTROL_TILT_SPEED));
+                        way = qint64(1000.0 * qMax(qAbs(pan - t.panNow) / 65536.0 * TRACK_AIM_PAN / (t.shy ? FOLLOW_PAN : CONTROL_PAN_SPEED),
+                                                   qAbs(tilt - t.tiltNow) / 65536.0 * TRACK_AIM_TILT / (t.shy ? FOLLOW_TILT : CONTROL_TILT_SPEED)));
                 }
                 t.homeFrom = t.homeMs;
                 t.homeTill = t.homeMs + qMin(qint64(1600), way);
@@ -1435,13 +1544,18 @@ void TrackControl::turns(qint64 now)
             t.on = true;
             t.homeMs = -1;
             t.homeTill = t.homeLit = 0;
+            t.shine = t.drawn = 0.0;         // TRACK_APP_FOLLOW_R728
+            t.ready = t.shy = false;
+            t.sinceMs = now;
             changed = true;
         }
         int pan16 = 0, tilt16 = 0;
-        if (aimNow(i, t, x, y, &pan16, &tilt16) == false)
+        if ((t.hand != HandNot ? followAim(i, t, x, y, &pan16, &tilt16) : aimNow(i, t, x, y, &pan16, &tilt16)) == false)
             continue;
-        const double panMost = CONTROL_PAN_SPEED / TRACK_AIM_PAN * 65536.0 * dt, tiltMost = CONTROL_TILT_SPEED / TRACK_AIM_TILT * 65536.0 * dt;
-        const double part = 1.0 - std::exp(-aimQuick(i) * dt);   // it brakes into the spot
+        const bool dark = t.hand != HandNot && t.shine <= 0.0;       // TRACK_APP_FOLLOW_R728: all the motors have
+        const double panMost = (dark ? FOLLOW_PAN : CONTROL_PAN_SPEED) / TRACK_AIM_PAN * 65536.0 * dt;
+        const double tiltMost = (dark ? FOLLOW_TILT : CONTROL_TILT_SPEED) / TRACK_AIM_TILT * 65536.0 * dt;
+        const double part = 1.0 - std::exp(-(t.hand != HandNot ? FOLLOW_QUICK : aimQuick(i)) * dt);     // it brakes into the spot
         t.panNow = qBound(0.0, t.panNow + qBound(-panMost, (pan16 - t.panNow) * part, panMost), 65535.0);
         t.tiltNow = qBound(0.0, t.tiltNow + qBound(-tiltMost, (tilt16 - t.tiltNow) * part, tiltMost), 65535.0);
         Scene *aim = qobject_cast<Scene *>(e->m_doc->function(t.scene));
@@ -1455,6 +1569,10 @@ void TrackControl::turns(qint64 now)
                 aim->setValue(SceneValue(t.fixture, t.tiltFine, uchar(int(t.tiltNow) & 255)), false, false);
         }
         t.there = swingLight(beamAngle(t.dmx, t.panNow, t.tiltNow, pan16, tilt16));
+        if (t.hand != HandNot)
+            followShine(t, x, y, dt);        // TRACK_APP_FOLLOW_R728
+        else
+            t.shine = t.drawn = 0.0;
     }
     if (changed)
         turnTell();
@@ -1777,7 +1895,11 @@ void TrackControl::turnsOff(bool soft)
         t.on = false;
         t.homeMs = -1;
         t.homeTill = t.homeLit = 0;
+        t.hand = HandNot;                    // TRACK_APP_FOLLOW_R728
+        t.shine = t.drawn = 0.0;
+        t.ready = t.shy = false;
     }
+    m_follow.off();
     if (soft == false)
         m_turns.clear();
     m_turnMs = -1;
@@ -2909,6 +3031,8 @@ void TrackControl::compose(qint64 now)
         p.colour = hues.value(p.group);
         p.white = false;
     }
+    for (Turn &t : m_turns)
+        t.drawn = 0.0;                       // TRACK_APP_FOLLOW_R728
     // (TRACK_APP_WHITE_R718: `pale`: this light is his, and white. The colour itself comes last: whites())
     auto raise = [](Lamp &p, qreal v, const QString &colour, bool pale = false) {
         if (v > p.l)
@@ -3041,13 +3165,16 @@ void TrackControl::compose(qint64 now)
                 continue;                    // TRACK_APP_CONTROL2_R713: page 2's finger turns heads, nothing else
             if (p.kind == Heads)
             {
-                // the ones that turn to him are full where their light meets his finger; the others glow. Without aims (another
-                // rig): by how near each hangs
+                // the ones that turn to him are full where their light meets his finger; the others follow in the dark (R728). Without aims
+                // (another rig): by how near each hangs, and the others glow
                 const qreal w = qMax(0.0, d - head * 0.8);
-                const Turn *t = turnOf(p.fixture);
+                Turn *t = turnOf(p.fixture);
+                if (t != nullptr && t->on && t->hand != HandNot)
+                    t->drawn = t->shine * pump;                      // TRACK_APP_FOLLOW_R728
                 raise(p, m_turns.isEmpty() ? std::exp(-(w * w) / (2.0 * 0.15 * 0.15)) * pump
-                                           : t != nullptr && t->on ? t->there * pump : 0.0, own, pale);
-                glows(p, qMin(CONTROL_REST_TOUCH, soft));
+                                           : t == nullptr || t->on == false ? 0.0 : t->hand != HandNot ? t->drawn : t->there * pump, own, pale);
+                if (t == nullptr || (t->on && t->hand == HandNot))
+                    glows(p, qMin(CONTROL_REST_TOUCH, soft));
             }
             else if (p.kind == Strobes)
             {
@@ -3125,12 +3252,24 @@ void TrackControl::compose(qint64 now)
         for (Lamp &p : m_lamps)
             if (p.kind == Laser)
                 p.l = 0.0;                   // TRACK_APP_MIDNIGHT_R717: the count has the bars: a pad of his over it does not light the other laser type
+    // TRACK_APP_FOLLOW_R728: whatever else lights a head that his finger turns (a pad, a throw, a drop's first beat): only where it stands right
+    for (const Turn &t : std::as_const(m_turns))
+        if (t.on && t.hand != HandNot)
+            for (Lamp &p : m_lamps)
+                if (p.fixture == t.fixture)
+                {
+                    const qreal k = t.ready ? trackFollowLight(t.off) : 0.0;
+                    p.m *= k;
+                    p.l = qMax(qMin(p.l, t.drawn), p.l * k);
+                }
     topMine(m_dark.on || m_wind.on || counted() || hushed3());           // TRACK_APP_ONTOP_R717: the lamps he does not play are the room's
     // a head on its way back to the engine's aim: the less light the longer it still has to swing
     for (const Turn &t : std::as_const(m_turns))
         if (t.on == false && (t.homeMs >= 0 || now < qMax(t.homeTill, t.homeLit)))
         {
-            const qreal v = starts() || now >= t.homeTill ? homeLight(t, now) : qMax(t.open, t.homeMs >= 0 ? 0.12 : swingLight(t.homeOff * qreal(t.homeTill - now) / qreal(qMax(qint64(1), t.homeTill - t.homeFrom))));
+            const qreal v = starts() || now >= t.homeTill ? homeLight(t, now)
+                          : t.shy ? (t.homeMs >= 0 ? 0.0 : trackFollowLight(t.homeOff * qreal(t.homeTill - now) / qreal(qMax(qint64(1), t.homeTill - t.homeFrom))))        // (R728: dark but for the last bit)
+                          : qMax(t.open, t.homeMs >= 0 ? 0.12 : swingLight(t.homeOff * qreal(t.homeTill - now) / qreal(qMax(qint64(1), t.homeTill - t.homeFrom))));
             for (Lamp &p : m_lamps)
                 if (p.fixture == t.fixture)
                 {
@@ -3511,6 +3650,52 @@ QList<QStringList> TrackEngine::controlMidiTargets()
 bool TrackEngine::r711Over() const { return m_control != nullptr && m_control->over(); }
 bool TrackEngine::r711Over(quint32 fixture) const { return m_control != nullptr && m_control->over(fixture); }      // TRACK_APP_ONTOP_R717
 bool TrackEngine::r711Holds(const QString &group) const { return m_control != nullptr && m_control->holds(group); }
+bool TrackEngine::r728Shares(const QString &group) const { return m_control != nullptr && m_control->shares(group); }
+void TrackEngine::r728ButHis(Scene *scene, const QString &group)
+{
+    // TRACK_APP_LASERTOP_R728: an eye picture of the engine's (the arpeggio, the helix) is one scene for all the bars, flashed anew at every
+    // step: over his light too, so it stepped aside on all of them, and every bar stood with all its eyes lit as soon as one was his.
+    // Now it goes on without his: their values are out of it for this step, and back in it for the next
+    if (scene == nullptr)
+        return;
+    const QList<SceneValue> gone = m_r728ButHis.take(scene->id());
+    for (const SceneValue &sv : gone)
+        if (scene->checkValue(sv) == false)                  // (not one that has been made anew meanwhile, in another colour)
+            scene->setValue(sv);
+    const QList<SceneValue> all = r711Holds(group) ? scene->values() : QList<SceneValue>();
+    QList<SceneValue> his;
+    for (const SceneValue &sv : all)
+        if (r711Over(sv.fxi))
+            his << sv;
+    if (his.isEmpty())
+        return;
+    for (const SceneValue &sv : std::as_const(his))
+        scene->unsetValue(sv.fxi, sv.channel);
+    m_r728ButHis.insert(scene->id(), his);
+}
+void TrackEngine::r728EyesBack()
+{
+    // ... and a bar he has just left has its eyes of the picture that is up again at once, not with the next step: it would stand
+    // whole behind his finger for as long
+    const quint32 shown[2] = { m_r509BarsEyeIds.value(m_r509BarsEyeShown, Function::invalidId()), m_r621EyeIds.value(m_r621EyeShown, Function::invalidId()) };
+    for (quint32 id : shown)
+    {
+        Scene *scene = m_r728ButHis.contains(id) && m_doc != nullptr ? qobject_cast<Scene *>(m_doc->function(id)) : nullptr;
+        if (scene == nullptr)
+            continue;
+        QList<SceneValue> still;
+        const QList<SceneValue> gone = m_r728ButHis.take(id);
+        for (const SceneValue &sv : gone)
+        {
+            if (r711Over(sv.fxi))
+                still << sv;
+            else if (scene->checkValue(sv) == false)
+                scene->setValue(sv, false, false);
+        }
+        if (still.isEmpty() == false)
+            m_r728ButHis.insert(id, still);
+    }
+}
 qreal TrackEngine::r711Rest(const QString &group) const { return m_control != nullptr ? m_control->rest(group) : 1.0; }
 void TrackEngine::r716Dark(const QString &key)
 {
