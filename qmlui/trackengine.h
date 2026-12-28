@@ -3910,6 +3910,37 @@ public:
     bool r712Tick(const QString &key, quint32 pf, int step, qint64 since, qreal stepMs);
     int r712Beats(const QString &key, const TrackSweep &sw, int width, int height, qreal raw, qreal beatMs);
     int r712StepBeats(quint32 fid, int drawn) const;
+    /* TRACK_APP_HEADSHOWS_R729: the heads' own programmes (trackshows.h), over what the engine draws for them */
+    struct R729Show
+    {
+        int id = 0, last = 0;            // what runs (trackshows.h' number), and the last one that did
+        int kind = -1, sec = -1;         // the section it was drawn in: 0 a break, 1 a groove, 2 a build, 3 a drop
+        int from = 0, until = 0;         // the bar line it begins on, and the phrase line the next one is drawn on
+        int cursor = -1, count = -1;     // NEXT, another track: drawn anew
+        int beat = -1, drop = -1, landed = -1;       // march: the drop it goes to, and where that landed
+        int build = -1, back = -1;       // the drop whose build has been drawn for; what a build that comes back had (R698)
+        int ball = -1;                   // the break whose disco ball has been drawn for ...
+        bool ballOn = false;             // ... and it got the rings
+        double at = 0.0, page0 = 0.0, at0 = 0.0;     // beats since it began (never back in a DJ's loop); its own beat at such a one
+        double base = 1.0, stretch = 1.0;            // beats of music to one of its own: as drawn, and with SPEED
+        bool told = false;
+        QString track;
+    };
+    R729Show m_r729;
+    qreal m_r729Way = 1.0;
+    bool m_r729Drop = false;             // the beat before was a drop's
+    quint32 m_r729Held = 0xFFFFFFFFu;    // the programme the heads would have run under it
+    bool r729On() const;                 // it is what the heads show now
+    bool r729Sharp(qreal fader) const;   // ... with the narrowest beam
+    quint32 r729Programme(const QString &group) const;       // the programme the group runs, or would run
+    void r729Plan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar,
+                  bool dropWaiting, qreal fader, bool quiet, bool hold, bool stays, bool next);
+    void r729Draw(int beat, int beatInBar, int secStart, int secEnd, int kind, int start, qreal fader);
+    void r729Start(int id, int beat, int beatInBar, int from, double base);
+    void r729End();
+    double r729Page(double at) const;
+    void r729Frame();
+    QString r729Name() const;
     int r712Whole(const QString &key, quint32 aim) const;    // TRACK_APP_WHOLEFIGURE_R712: the beats of one whole round of what they draw now
     void r493EaseRelease(quint32 fid);
     Scene *r493EaseScene(const R493EaseHead &h) const;
@@ -4461,6 +4492,7 @@ private:
         qreal fader = -1.0;              // the slider it was drawn at
         int tier = -1, effects = 0, breakExtra = 0, buildStyle = 0;
         bool barsLead = false, drawAlone = false, grooveStrobes = false, floorRound = false;
+        int show = -1;                   // TRACK_APP_HEADSHOWS_R729: the heads' programme (0 none of them; -1 not known)
     };
     static bool r698Alike(const QVector<qreal> &sig, const QSet<int> &fp, const TrackLookMemory &mem);
     int m_r698At = -1;                   // the beat a part of the song came back on (this beat only)

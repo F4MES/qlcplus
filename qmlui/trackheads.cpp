@@ -34,6 +34,8 @@ static_assert(int(EFX::Circle) == int(FigCircle) && int(EFX::Eight) == int(FigEi
 #define HEADS_CLOSING   50               // ticks, at most, that the heads stand when this layer is asked to go
 #define HEADS_PAN       142.0            // the motors' own speed (DMX units a second): the picture never runs ahead of them
 #define HEADS_TILT      150.0
+#define HEADS_HOP_MS    120.0            // TRACK_APP_HEADSHOWS_R729: a hop goes as fast as they can: the shortest one ...
+#define HEADS_LIGHT     0.5              // ... and a tick's most of a head's light, on and off: two ticks
 
 bool TrackHeads::Want::same(const Want &o) const
 {
@@ -60,6 +62,8 @@ TrackHeads::~TrackHeads()
     m_doc->masterTimer()->unregisterDMXSource(this);
     if (m_fader.isNull() == false)
         m_fader->requestDelete();
+    if (m_light.isNull() == false)
+        m_light->requestDelete();
 }
 
 bool TrackHeads::build(const QList<quint32> &fixtures)
@@ -84,6 +88,10 @@ bool TrackHeads::build(const QList<quint32> &fixtures)
         h.panFine = fxi->channelNumber(QLCChannel::Pan, QLCChannel::LSB);
         h.tilt = fxi->channelNumber(QLCChannel::Tilt, QLCChannel::MSB);
         h.tiltFine = fxi->channelNumber(QLCChannel::Tilt, QLCChannel::LSB);
+        h.dimmer = fxi->masterIntensityChannel();            // TRACK_APP_HEADSHOWS_R729 (as TrackEngine::dimmerChannel())
+        for (quint32 c = 0; h.dimmer == QLCChannel::invalid() && c < fxi->channels(); c++)
+            if (fxi->channel(c) != nullptr && fxi->channel(c)->group() == QLCChannel::Intensity && fxi->channel(c)->colour() == QLCChannel::NoColour)
+                h.dimmer = c;
         // pan, fine, tilt, fine side by side, as on the Shark: the two bytes of a value go out together
         if (h.pan == QLCChannel::invalid() || h.tilt == QLCChannel::invalid()
             || h.panFine != h.pan + 1 || h.tiltFine != h.tilt + 1)
@@ -99,11 +107,17 @@ bool TrackHeads::build(const QList<quint32> &fixtures)
         return true;
     QMutexLocker locker(&m_lock);
     letGo();
+    if (m_light.isNull() == false)
+        m_light->removeAll();            // TRACK_APP_HEADSHOWS_R729
+    m_whole = true;
+    m_showOn = false;
     m_on = false;
     m_closing = 0;
     m_known = known;
     for (int i = 0; i < TRACK_FIG_HEADS; i++)
         m_heads[i] = known ? made[i] : Head();
+    for (int id = 1; known && id < TrackShow::Count; id++)
+        shared(id);                      // TRACK_APP_HEADSHOWS_R729: who has which place: worked out while the show is loaded
     return known;
 }
 
@@ -218,6 +232,8 @@ void TrackHeads::off(bool waits)
     if (m_on || (waits && m_closing > 0))
         m_closing = HEADS_CLOSING;
     m_on = false;
+    m_showOn = m_showOpen = false;       // TRACK_APP_HEADSHOWS_R729
+    m_part = 1.0;
 }
 
 void TrackHeads::line(const TrackLine &l, double at, double rate)
@@ -248,6 +264,107 @@ void TrackHeads::lineOff()
     m_lineOn = false;
     for (int i = 0; i < TRACK_FIG_HEADS; i++)
         m_heads[i].leap = true;                              // the light glides back to the engine's picture
+}
+
+/* ---- TRACK_APP_HEADSHOWS_R729: the programmes of trackshows.h ----
+ * The same road as his line: another target for the seven, and the light glides over to it and back. What it has of its own: some places hang
+ * higher than a person, and it takes light away from single heads - a team that hops, a head that turns over, a head that is more than about half
+ * a metre beside its place. Everything else about the light is the engine's: the pump, the faders, BLACKOUT, his FLASH. */
+const TrackShow &TrackHeads::shared(int id)
+{
+    const auto it = m_shares.constFind(id);
+    if (it != m_shares.constEnd())
+        return it.value();
+    TrackShow s;
+    s.id = id;
+    trackShowShare(&s);
+    return m_shares.insert(id, s).value();
+}
+
+double TrackHeads::showAsks(int id, double beatMs)
+{
+    QMutexLocker locker(&m_lock);
+    return trackShowAsks(shared(id), beatMs / 1000.0);
+}
+
+bool TrackHeads::show(int id, double at, double rate, double way, double span, double part, bool open)
+{
+    QMutexLocker locker(&m_lock);
+    bool all = m_known && m_on;
+    for (int i = 0; all && i < TRACK_FIG_HEADS; i++)
+        all = m_heads[i].dmx != 0 && m_heads[i].dimmer != QLCChannel::invalid();
+    if (all == false)
+    {
+        m_showOn = false;
+        return false;
+    }
+    m_showAt = at;
+    m_showRate = rate;
+    m_showWay = way;
+    m_showSpan = span;
+    m_showPart = part;
+    m_showOpen = open;
+    if (m_showOn && m_show.id == id)
+        return true;
+    m_show = shared(id);
+    m_show.way = way;
+    m_showNow = at;
+    m_showOn = true;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        Head &h = m_heads[i];
+        h.leap = true;
+        h.stands = id == TrackShow::Hop;
+    }
+    return true;
+}
+
+void TrackHeads::showOff()
+{
+    QMutexLocker locker(&m_lock);
+    if (m_showOn == false)
+        return;
+    m_showOn = m_showOpen = false;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+        m_heads[i].leap = true;                              // home to the engine's own picture, as after his line
+}
+
+void TrackHeads::lights(Universe *uni, bool own)
+{
+    bool whole = true;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+        whole = whole && (own == false || m_heads[i].dmx == 0 || m_heads[i].keeps >= 0.999);
+    if (whole)
+    {
+        if (m_whole == false && m_light.isNull() == false)
+            m_light->removeAll();                            // the engine's light, untouched
+        m_whole = true;
+        for (int i = 0; own == false && i < TRACK_FIG_HEADS; i++)
+            m_heads[i].keeps = 1.0;
+        return;
+    }
+    if (m_light.isNull() || uni->faders().contains(m_light) == false)
+    {
+        m_light = uni->requestFader(Universe::Auto);
+        m_light->setBlendMode(Universe::FilterBlend);
+        m_light->setName(QStringLiteral("TRACK heads' light"));
+    }
+    m_whole = false;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        const Head &h = m_heads[i];
+        if (h.dmx == 0 || h.dimmer == QLCChannel::invalid())
+            continue;
+        const quint32 value = quint32(std::lround(255.0 * trackFigBound(0.0, h.keeps, 1.0)));
+        m_light->updateChannel(m_doc, uni, h.fixture, h.dimmer, [value](FadeChannel &fc) {
+            fc.setStart(value);
+            fc.setCurrent(value);
+            fc.setTarget(value);
+            fc.setElapsed(0);
+            fc.setReady(false);
+            fc.setFadeTime(0);
+        });
+    }
 }
 
 void TrackHeads::forget()
@@ -295,6 +412,8 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
     }
     if ((m_on == false && m_lineOn == false) || uni == nullptr || m_fader.isNull())
     {
+        if (uni != nullptr && m_whole == false)
+            lights(uni, false);                              // TRACK_APP_HEADSHOWS_R729
         // what runs under this layer knows nothing of the room (the figure, an aim programme's own steps) and stops a few
         // ticks after the engine asks it to: until then the heads stand where they are. Then nothing writes them, or he does
         if (m_closing > 0 && uni != nullptr && m_empty == false
@@ -359,6 +478,22 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             m_lineNow += m_lineRate * tick + 0.08 * miss;
     }
 
+    // TRACK_APP_HEADSHOWS_R729: ... and a programme's
+    const bool shown = m_showOn && m_lineOn == false;
+    if (m_showOn)
+    {
+        m_showAt += m_showRate * tick;
+        const double miss = m_showAt - m_showNow - m_showRate * tick;
+        if (std::fabs(miss) > 1.5)
+            m_showNow = m_showAt;
+        else
+            m_showNow += m_showRate * tick + 0.08 * miss;
+        m_show.way += HEADS_EASE * (m_showWay - m_show.way);
+    }
+    m_part += HEADS_EASE * ((shown ? m_showPart : 1.0) - m_part);
+    if (shown == false && m_part > 0.995)
+        m_part = 1.0;
+
     // small changes of the plan
     auto ease = [](double &now, double goal) { now += HEADS_EASE * (goal - now); };
     ease(m_size, m_goalSize);
@@ -387,7 +522,16 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             continue;
         if (m_lineOn)
             h.leap = m_lineNew;                              // (what the engine draws meanwhile moves nothing)
-        const TrackFigPlace raw = target(i, live);
+        const TrackShowPlace place = shown ? trackShowAt(m_show, i, m_showNow) : TrackShowPlace{ 0.0, 0.0, 0.0, 1.0 };       // TRACK_APP_HEADSHOWS_R729
+        const bool hops = shown && m_show.id == TrackShow::Hop;
+        if (hops && m_showOpen)
+            h.stands = true;                                 // his FLASH: they stay where they are, lit, and go on from there after it
+        if (hops && h.stands && place.light < 0.5 && m_showOpen == false)
+        {
+            h.stands = false;                                // its team is dark for the first time: now it goes
+            h.leap = true;
+        }
+        const TrackFigPlace raw = shown ? TrackFigPlace{ place.x / TRACK_AIM_WIDE, place.y / TRACK_AIM_WIDE } : target(i, live);
         if (m_first)
         {
             // from where the head looks now (his scene, the start picture)
@@ -397,7 +541,8 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             h.leap = true;
         }
         const double off = std::hypot(raw.x - h.raw.x - h.rawWay.x, raw.y - h.raw.y - h.rawWay.y);
-        const bool leap = h.leap || off > (h.fresh ? HEADS_FRESH : HEADS_LEAP);
+        bool over = false;                                   // TRACK_APP_HEADSHOWS_R729
+        bool leap = h.leap || off > (h.fresh ? HEADS_FRESH : HEADS_LEAP);
         int pan = int(h.rawPan), tilt = int(h.rawTilt);
         if (h.leap)
         {
@@ -405,12 +550,21 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             const bool line = m_want.prog != ProgNone && m_plan.rx <= 0.0 && m_plan.ry <= 0.0;     // along one line through the lamp: its far end
             const TrackFigPlace mid = line ? trackFigProgAt(m_plan, i, m_want.prog == ProgBloom ? 0.0 : (m_want.prog == ProgBreathe ? 0.5 : 1.0), m_size)
                                            : TrackFigPlace{ m_plan.h[i].cx, m_plan.h[i].cy };
-            if (m_lineOn)
+            if (shown)
+                trackShowSide(m_show, i, h.dmx, m_showNow, m_showNow + m_showSpan, h.pan16, h.tilt16, &pan, &tilt);
+            else if (m_lineOn)
                 trackLineSide(m_line, i, h.dmx, m_lineNow, h.pan16, h.tilt16, &pan, &tilt);
             else
                 trackFigSide(h.dmx, mid, h.pan16, h.tilt16, &pan, &tilt);
         }
-        trackFigTo(h.dmx, raw, &pan, &tilt, pan, tilt);
+        if (shown)
+        {
+            trackShowTo(h.dmx, place, &pan, &tilt, pan, tilt);
+            if (leap == false && std::fabs(pan - h.rawPan) > 40.0 * 256.0)
+                leap = over = true;                          // round its lamp and at the end of its pan: it turns over, in the dark
+        }
+        else
+            trackFigTo(h.dmx, raw, &pan, &tilt, pan, tilt);
         h.rawPan = pan;
         h.rawTilt = tilt;
         h.fresh = leap;
@@ -427,6 +581,9 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             const double speed = (40.0 + 70.0 * m_want.fader) * 256.0 / 1000.0;      // TRACK_APP_HEADSPACE_R723 (was 20 + 90)
             h.gapFor = trackFigBound(HEADS_LEAST_MS, 1.5 * std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) / speed, HEADS_MOST_MS);
             h.gapMs = 0.0;
+            h.turns = shown && (over || h.turns || std::fabs(h.gapPan) > 100.0 / TRACK_AIM_PAN * 65536.0);
+            if (hops || h.turns)         // TRACK_APP_HEADSHOWS_R729: in the dark, as fast as they can
+                h.gapFor = std::fmax(HEADS_HOP_MS, 1.5 * 1000.0 / 256.0 * std::fmax(std::fabs(h.gapPan) / HEADS_PAN, std::fabs(h.gapTilt) / HEADS_TILT));
         }
         double toPan = h.rawPan, toTilt = h.rawTilt;
         if (h.gapMs < h.gapFor)
@@ -437,11 +594,31 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             toPan += h.gapPan * left + h.gapPanWay * run;
             toTilt += h.gapTilt * left + h.gapTiltWay * run;
         }
+        if (shown)                       // TRACK_APP_HEADSHOWS_R729: never at an end stop
+            toPan = trackFigBound(TRACK_AIM_STOP / TRACK_AIM_PAN * 65536.0, toPan, (1.0 - TRACK_AIM_STOP / TRACK_AIM_PAN) * 65536.0);
+        if (h.gapMs >= h.gapFor)
+            h.turns = false;
+        h.dims = h.turns ? std::fmax(0.0, h.dims - tick / 200.0) : 1.0;
+        if (hops && h.stands)            // (TRACK_APP_HEADSHOWS_R729: it comes to rest where it is)
+        {
+            toPan = h.pan16 + 0.75 * h.panWay;
+            toTilt = h.tilt16 + 0.75 * h.tiltWay;
+        }
         const double mostPan = HEADS_PAN * 256.0 * tick / 1000.0, mostTilt = HEADS_TILT * 256.0 * tick / 1000.0;
         h.panWay = trackFigBound(-mostPan, trackFigBound(0.0, toPan, 65535.0) - h.pan16, mostPan);
         h.tiltWay = trackFigBound(-mostTilt, trackFigBound(0.0, toTilt, 65535.0) - h.tilt16, mostTilt);
         h.pan16 += h.panWay;
         h.tilt16 += h.tiltWay;
+        // TRACK_APP_HEADSHOWS_R729: how much of its light it may show. On its way over from another picture all of it, as ever - unless it hops, or
+        // has to turn over
+        double keeps = 1.0;
+        if (shown && m_showOpen == false && (hops && h.stands) == false)
+        {
+            const double there = trackShowKeeps(trackShowBeside(h.dmx, place, h.pan16, h.tilt16));
+            const bool comes = h.gapMs < h.gapFor;
+            keeps = place.light * (comes && hops == false ? (h.turns ? std::fmax(there, h.dims) : 1.0) : there);
+        }
+        h.keeps += trackFigBound(-HEADS_LIGHT, keeps * (m_showOpen ? 1.0 : m_part) - h.keeps, HEADS_LIGHT);
         const struct { quint32 msb, lsb; quint32 value; } out[2] = { { h.pan, h.panFine, quint32(h.pan16) }, { h.tilt, h.tiltFine, quint32(h.tilt16) } };
         for (int c = 0; c < 2; c++)
         {
@@ -458,4 +635,5 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
         }
     }
     m_first = m_lineNew = false;
+    lights(uni, true);                                       // TRACK_APP_HEADSHOWS_R729
 }

@@ -21,12 +21,14 @@
 #define TRACKHEADS_H
 
 #include <QList>
+#include <QMap>
 #include <QMutex>
 #include <QSharedPointer>
 
 #include "dmxsource.h"
 #include "trackfigures.h"
 #include "trackline.h"                   // TRACK_APP_CONTROL2_R713: the line his finger drew
+#include "trackshows.h"                  // TRACK_APP_HEADSHOWS_R729: the programmes he chose
 
 class Doc;
 class EFX;
@@ -72,6 +74,15 @@ public:
     void line(const TrackLine &l, double at, double rate);
     void linePhase(double at, double rate);
     void lineOff();
+    /** TRACK_APP_HEADSHOWS_R729: one of the programmes runs over whatever the engine draws, until showOff(). `at` = its own beat now, `rate` =
+     *  beats of its own a millisecond, `span` = how many of them it is to play (for the way round), `part` =
+     *  how much of the engine's light all seven have, `open` = his FLASH is on the heads: no
+     *  light is taken from them, and nobody hops. Called on every frame; CONTROL's line goes before it. False: the room has not all seven */
+    bool show(int id, double at, double rate, double way, double span, double part, bool open);
+    void showOff();
+    int shows() const { return m_showOn ? m_show.id : int(TrackShow::None); }
+    /** What it asks of the motors (1 = all they can) when one of its beats takes so long */
+    double showAsks(int id, double beatMs);
     /** A function is about to be deleted: never look at it again */
     void forget();
 
@@ -101,11 +112,19 @@ private:
         double pan16 = 0.0, tilt16 = 0.0, panWay = 0.0, tiltWay = 0.0;   // the head a tick ago, and its way
         double gapPan = 0.0, gapTilt = 0.0, gapPanWay = 0.0, gapTiltWay = 0.0;   // from the target to the head when it leapt
         double gapMs = 0.0, gapFor = 0.0;
+        // TRACK_APP_HEADSHOWS_R729
+        quint32 dimmer = 0;              // its channel (invalid: none)
+        bool stands = false;             // the hop: it stays where it was, lit, until its team first goes dark
+        bool turns = false;              // it has to turn over on its way ...
+        double dims = 1.0;               // ... and its light goes out for that, in a fifth of a second
+        double keeps = 1.0;              // how much of its light it has
     };
 
     bool planOf(const Want &w, TrackFigPlan *plan) const;
     void letGo();
     TrackFigPlace target(int i, bool live);
+    const TrackShow &shared(int id);     // TRACK_APP_HEADSHOWS_R729: with who has which place
+    void lights(Universe *uni, bool own);
 
     Doc *m_doc;
     bool m_known = false;
@@ -123,6 +142,13 @@ private:
     TrackLine m_line;                    // R713
     bool m_lineOn = false, m_lineNew = false;
     double m_lineAt = 0.0, m_lineNow = 0.0, m_lineRate = 0.0;
+    TrackShow m_show;                    // TRACK_APP_HEADSHOWS_R729
+    QMap<int, TrackShow> m_shares;
+    bool m_showOn = false, m_showOpen = false;
+    double m_showAt = 0.0, m_showNow = 0.0, m_showRate = 0.0, m_showWay = 1.0, m_showSpan = 32.0;
+    double m_showPart = 1.0, m_part = 1.0;
+    QSharedPointer<GenericFader> m_light;    // ... takes light away from single heads (a filter over the playbacks), nothing else
+    bool m_whole = true;                 // nothing of ours in that one
     QSharedPointer<GenericFader> m_fader;
     bool m_empty = true;                 // nothing of ours in it
 };
