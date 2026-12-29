@@ -2562,9 +2562,9 @@ void TrackControl::stop(const QString &why)
 {
     const bool was = runs() || busy();
     // TRACK_APP_MIDNIGHT_R717: the deck stands still, another track, no track at all: the rest of it is over, the ten seconds are not
-    const bool goesOn = countStays(why);
+    const bool plays = gameStays(why), goesOn = countStays(why) || plays;        // (TRACK_APP_GAMES_R733: nor is a game)
     const bool goesHome = goesOn == false && homeFirst(why);     // TRACK_APP_CONTROLSTART_R719
-    if (goesOn == false)
+    if (countStays(why) == false)
         m_count.state = CountOff;
     if (why == QLatin1String("idle"))
         m_trackedMs = -1000000;              // TRACK_APP_CONTROLSTART_R719: the deck stands: the word at once
@@ -2617,7 +2617,7 @@ void TrackControl::stop(const QString &why)
     stop2(why);                              // TRACK_APP_CONTROL2_R713
     pullOff();                               // TRACK_APP_NEXT_R714
     m_pullHas = false;
-    stop3();                                 // TRACK_APP_HANDS_R714
+    stop3(plays == false);                   // TRACK_APP_HANDS_R714 (GAMES_R733)
     if (goesOn == false && goesHome == false)                    // TRACK_APP_MIDNIGHT_R717
         letGo();
     m_landing = false;
@@ -2629,7 +2629,7 @@ void TrackControl::stop(const QString &why)
     m_litFresh.clear();                      // (what a colour is made of may change before the next time)
     if (was)
     {
-        log((goesOn ? QStringLiteral("midnight-goes-on:") : QStringLiteral("end:")) + why);
+        log((plays ? QStringLiteral("game-goes-on:") : goesOn ? QStringLiteral("midnight-goes-on:") : QStringLiteral("end:")) + why);
         tell(true);
     }
     tell(false);
@@ -2879,7 +2879,7 @@ void TrackControl::frame()
         return;
     if (ready())
         m_goesHome = false;
-    else if (countStays(QStringLiteral("show")) == false && homing() == false)          // (TRACK_APP_MIDNIGHT_R717: it needs no track. R719: nor do the heads' ways home)
+    else if (countStays(QStringLiteral("show")) == false && gameStays(QStringLiteral("show")) == false && homing() == false)          // (TRACK_APP_MIDNIGHT_R717: it needs no track. R719: nor do the heads' ways home)
     {
         stop(QStringLiteral("show"));
         return;

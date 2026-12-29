@@ -58,6 +58,7 @@
     <file alias="MicCheck.qml">qml/MicCheck.qml</file>
     <file alias="blt_logo.png">qml/blt_logo.png</file>
     <file alias="track_remote.html">qml/track_remote.html</file>
+    <file alias="track_game.html">qml/track_game.html</file>
     <file alias="ColourLab.qml">qml/ColourLab.qml</file>
     <file alias="StrobeLab.qml">qml/StrobeLab.qml</file>
     <file alias="LaserLab.qml">qml/LaserLab.qml</file>
@@ -80,6 +81,7 @@
     <file alias="TrackControlMark.qml">qml/TrackControlMark.qml</file>
     <file alias="TrackControlMidnight.qml">qml/TrackControlMidnight.qml</file>
     <file alias="TrackControlTop.qml">qml/TrackControlTop.qml</file>
+    <file alias="TrackControlGames.qml">qml/TrackControlGames.qml</file>
     <file alias="TrackControlWhite.qml">qml/TrackControlWhite.qml</file>
     <file alias="TrackControlPad.qml">qml/TrackControlPad.qml</file>
     <file alias="TrackControlPlaces.qml">qml/TrackControlPlaces.qml</file>

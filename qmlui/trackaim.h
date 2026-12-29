@@ -101,7 +101,7 @@ inline TrackAimRoom trackAimBuild()
         {   1, -0.01, 9.22, 3.24, -85.1, -0.3 } };
     TrackAimRoom room = { {}, TRACK_AIM_LINE - 2.15 / TRACK_AIM_WIDE, 1.40 / TRACK_AIM_LONG, 3.03,
         { { 0.296, 0.404, 0.280, 0.353 }, { 0.291, 0.513, 0.799, 0.875 },
-          { 0.757, 0.878, 0.280, 0.364 }, { 0.696, 0.887, 0.793, 0.872 } },
+          { 0.757, 0.878, 0.280, 0.382 }, { 0.696, 0.887, 0.793, 0.872 } },      // TRACK_APP_SHELF_R733: the third 0.25 m deeper: his START meets it
         TRACK_AIM_WIDE, TRACK_AIM_ASPECT, TRACK_AIM_PERSON, TRACK_AIM_TILT,
         table[0][2] / TRACK_AIM_WIDE, table[6][2] / TRACK_AIM_WIDE, false };
     for (int i = 0; i < 7; i++)
@@ -231,6 +231,12 @@ inline void trackAimLook(const TrackAimHead &h, double pan16, double tilt16, dou
     *off = std::fabs(o);
 }
 
+/* TRACK_APP_SHELF_R733: the wine shelf is trackseen.h's (included at the end of this file) */
+inline bool trackSeenOff(double *x, double *y);
+inline bool trackSeenShelfStops(int dmx, double x, double y);
+inline double trackAimOffBall(int dmx, int pan16, int tilt16);
+inline double trackSeenHangs(double hx, double hy, double high, double ux, double uy, double sinks);
+
 /** The way from (x0, y0) along (ux, uy) until a box's side: < 0 when it misses it (or starts inside) */
 inline double trackAimHitsBox(const double box[4], double x0, double y0, double ux, double uy)
 {
@@ -279,6 +285,11 @@ inline bool trackAimLands(int dmx, int pan16, int tilt16, double *x, double *y, 
         const double hit = trackAimHitsBox(trackAimRoom().pillars[i], hx, hy, ux, uy);
         if (hit >= 0.0 && hit < edge) { edge = hit; on = i; }
     }
+    if ((on != 0 || way < edge) && trackAimOffBall(dmx, pan16, tilt16) > 4.0)      // TRACK_APP_SHELF_R733: the wine shelf where it hangs (his own aims at the pillar under it and at the ball are right)
+    {
+        const double hit = trackSeenHangs(hx, hy, h->high, ux, uy, std::cos(trackAimRad(o)) / std::fmax(1e-6, std::sin(trackAimRad(o))));
+        if (hit >= 0.0 && hit < edge) { edge = hit; on = 4; }
+    }
     if (edge < 0.0) edge = 0.0;
     if (way > edge) { way = edge; stopped = true; }
     double toX = hx + ux * way, toY = hy + uy * way;
@@ -297,7 +308,8 @@ inline bool trackAimLands(int dmx, int pan16, int tilt16, double *x, double *y, 
 
 /* Three of them come twice: ...Room() for a place in the room (a figure's), without it for a place on the map (his finger's) */
 
-/** Can this head's light reach the place, or does a pillar stand between? (a place ON a pillar is reached) */
+/** Can this head's light reach the place, or does a pillar or the wine shelf stand between? (a place ON a pillar is reached; one under the shelf counts as
+ *  its nearer side) */
 inline bool trackAimSeesRoom(int dmx, double x, double y)
 {
     const TrackAimHead *h = trackAimHead(dmx);
@@ -313,7 +325,7 @@ inline bool trackAimSeesRoom(int dmx, double x, double y)
         if (hit >= 0.0 && hit < 1.0)
             return false;
     }
-    return true;
+    return trackSeenShelfStops(dmx, x, y) == false;          // TRACK_APP_SHELF_R733
 }
 
 inline bool trackAimSees(int dmx, double x, double y)
@@ -399,6 +411,7 @@ inline bool trackAimAtRoom(int dmx, double x, double y, int *pan16, int *tilt16,
 inline bool trackAimAt(int dmx, double x, double y, int *pan16, int *tilt16, int panNow16, int tiltNow16)
 {
     trackAimIn(&x, &y);
+    trackSeenOff(&x, &y);                                    // TRACK_APP_SHELF_R733: his finger on the shelf: its nearer side
     return trackAimAtRoom(dmx, x, y, pan16, tilt16, panNow16, tiltNow16);
 }
 
@@ -551,5 +564,7 @@ inline void trackAimResetAll()
     for (int i = 0; i < 7; i++)
         trackAimSetPoints(trackAimRoom().heads[i].dmx, nullptr, 0);
 }
+
+#include "trackseen.h"
 
 #endif // TRACKAIM_H

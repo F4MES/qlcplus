@@ -440,6 +440,8 @@ private:
                 if (heads[i].free && isHand(heads[i].dmx) == false && m_duty[i].empty())
                     close.push_back(std::make_pair(trackAimAway(heads[i].dmx, b.at.x, b.at.y) + (trackAimSees(heads[i].dmx, b.at.x, b.at.y) ? 0.0 : 10.0), i));
             std::sort(close.begin(), close.end());
+            while (close.size() > 1 && close.back().first >= 10.0 && close.front().first < 10.0)
+                close.pop_back();                            // TRACK_APP_SHELF_R733: nobody shines at it through the wine shelf or a pillar
             for (size_t k = 0; k < close.size() && int(k) < (flying > 0 ? BALL_HEADS_MORE : BALL_HEADS_ONE); k++)
                 m_hand.push_back(std::make_pair(b.id, heads[close[k].second].dmx));
         }
