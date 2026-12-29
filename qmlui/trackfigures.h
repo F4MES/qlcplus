@@ -36,6 +36,8 @@
 #define TRACK_FIG_TILT    125.0      // ... and of the tilt
 #define TRACK_FIG_MID_X   0.500      // the middle of the floor
 #define TRACK_FIG_MID_Y   0.375      // (of the depth)
+#define TRACK_FIG_FLOOR_X 7.1        // TRACK_APP_SHELF_R733: in the real room the middle of where people are, metres: five to six of the seven see it (0.500 is
+#define TRACK_FIG_FLOOR_Y 5.25       // at the wine shelf's side); the sketch keeps the old one, for its beats
 
 /** The shapes, by EFX::Algorithm's own numbers (checked in trackheads.cpp) */
 enum TrackFigShape { FigCircle = 0, FigEight, FigLine, FigLine2, FigDiamond, FigSquare, FigSquareChoppy, FigSquareTrue, FigLeaf, FigLissajous };
@@ -55,6 +57,7 @@ struct TrackFigHead
     double phase;                // a programme's: how far ahead it is, in rounds
     double floor;                // how much deeper the floor is than the plane: about 2, less under a lamp that hangs high
     bool left;                   // the left side of the room: runs the mirror picture
+    double mx, my;               // TRACK_APP_SHELF_R733: the middle of the floor for this head: 96 has its own at the front
 };
 
 struct TrackFigPlan
@@ -159,6 +162,58 @@ inline void trackFigBox(int shape, int rotation, double rx, double ry, double *b
     *bx = c * rx + s * ry; *by = s * rx + c * ry;
 }
 
+/** TRACK_APP_SHELF_R733: the middle of the floor as this head sees it (room widths) */
+inline void trackFigMiddle(const TrackAimRoom &room, TrackFigHead *h)
+{
+    double x = TRACK_FIG_FLOOR_X, y = TRACK_FIG_FLOOR_Y;
+    if (room.sketch == false)
+        trackSeenNearest(h->dmx, &x, &y);
+    h->mx = room.sketch ? TRACK_FIG_MID_X : x / room.wide;
+    h->my = room.sketch ? TRACK_FIG_MID_Y * room.aspect : y / room.wide;
+}
+
+/** ... and the middle of its figure: where that is under the shelf or in a pillar, or the head sees less than a third of the whole round, the
+ *  nearest place it does see, where people are; or, where the figure is so big that it would go round its lamp there (the motors could not follow it,
+ *  and all seven would draw it smaller), the same distance from the lamp another way. Everything else stays: a beam may sweep over a pillar */
+inline void trackFigSeen(const TrackAimRoom &room, TrackFigHead *h, double bx, double by)
+{
+    if (room.sketch)
+        return;
+    const double wide = room.wide, edge = TRACK_FIG_IN(room, 1.575) + by, wall = TRACK_FIG_IN(room, 0.315);
+    const double ex = bx * (1.0 + TRACK_FIG_CLEAR) + wall, ey = by * (1.0 + TRACK_FIG_CLEAR) + wall;
+    const auto sees = [&](double x, double y) {              // of nine places of it; none where its middle may not be
+        bool under = trackSeenIn(trackSeenShelf(), x, y / room.aspect);
+        for (int i = 0; i < 4; i++)
+            under = under || trackSeenIn(room.pillars[i], x, y / room.aspect);
+        int n = 0;
+        for (int k = 0; k < 9 && under == false; k++)
+            n += trackSeen(h->dmx, (x + (k < 8 ? bx * std::cos(k * 0.785398) : 0.0)) * wide, (y + (k < 8 ? by * std::sin(k * 0.785398) : 0.0)) * wide) ? 1 : 0;
+        return n;
+    };
+    const auto clear = [&](double x, double y) { return std::hypot((x - h->fx) / ex, (y - h->fy) / ey) >= 0.93; };
+    const int now = sees(h->cx, h->cy);
+    if (now >= 3)
+        return;
+    double u = h->cx * wide, v = h->cy * wide;
+    if (trackSeenNearest(h->dmx, &u, &v) == false && clear(u / wide, std::fmax(v / wide, edge)))
+    {
+        h->cx = u / wide;
+        h->cy = std::fmax(v / wide, edge);                   // (never over the booth)
+        return;
+    }
+    const double dist = std::hypot(h->cx - h->fx, h->cy - h->fy), dir = std::atan2(h->cy - h->fy, h->cx - h->fx);
+    const double way = trackAimWrap(trackAimDeg(std::atan2(h->my - h->fy, h->mx - h->fx) - dir)) >= 0.0 ? 1.0 : -1.0;
+    for (int k = 1; k <= 24; k++)                            // 15 degrees at a time, the way towards the middle of the floor first
+    {
+        const double a = dir + way * ((k % 2) ? (k + 1) / 2 : -(k / 2)) * 0.261799, x = h->fx + dist * std::cos(a), y = h->fy + dist * std::sin(a);
+        if (x - bx < wall || x + bx > 1.0 - wall || y < edge || y + by > room.aspect - wall || clear(x, y) == false || sees(x, y) < 5)
+            continue;
+        h->cx = x;
+        h->cy = y;
+        return;
+    }
+}
+
 /** How deep the walls count: 1 = a person's height, `floor` (trackAimFloor()) = the floor. Up to 60 % ENERGY the light stays on the people and
  *  the floor, from there more and more of it may climb the walls */
 inline double trackFigDeep(double floor, double fader) { return floor + ((floor < 1.3 ? floor : 1.3) - floor) * trackFigBound(0.0, (fader - 0.60) / 0.35, 1.0); }
@@ -166,14 +221,15 @@ inline double trackFigDeep(double floor, double fader) { return floor + ((floor 
 /** The middle of a head's figure: from under the lamp in the direction and distance of its position, further out when the
  *  figure needs it to stay clear of the spot under the lamp, inside the walls and never over the booth. Where that cannot
  *  be, the direction turns towards the middle of the floor until it can. */
-inline TrackFigPlace trackFigCentre(const TrackAimRoom &room, double fx, double fy, double dirDeg, double dist, double bx, double by, double deep)
+inline TrackFigPlace trackFigCentre(const TrackAimRoom &room, double fx, double fy, double dirDeg, double dist, double bx, double by, double deep,
+                                    double mx, double my)
 {
     const double wall = TRACK_FIG_IN(room, 0.315), edge = TRACK_FIG_IN(room, 1.575), nearest = TRACK_FIG_IN(room, 0.315);      // TRACK_FIG_WALL, _BOOTH, _LEAST
     // the walls as they are at `deep` heights under the lamp, brought up to a person's height
     const double lx = (fx > wall ? fx + (wall - fx) / deep : wall) + bx, hx = fx + (1.0 - wall - fx) / deep - bx;
     const double ly = edge + by, hy = fy + (room.aspect - wall - fy) / deep - by;
     const double ex = bx * (1.0 + TRACK_FIG_CLEAR) + nearest, ey = by * (1.0 + TRACK_FIG_CLEAR) + nearest;
-    const double toMid = trackAimDeg(std::atan2(TRACK_FIG_MID_Y * room.aspect - fy, TRACK_FIG_MID_X - fx));
+    const double toMid = trackAimDeg(std::atan2(my - fy, mx - fx));
     const double way = trackAimWrap(toMid - dirDeg) >= 0.0 ? 1.0 : -1.0;
     TrackFigPlace best = { fx, fy };
     double least = -1.0;
@@ -195,12 +251,12 @@ inline TrackFigPlace trackFigCentre(const TrackAimRoom &room, double fx, double 
 
 /** The engine's twenty positions in the room: the way head `i` (from the left) leans, and how far at 60 % ENERGY.
  *  False: not one of ours */
-inline bool trackFigPosition(const TrackAimRoom &room, const char *name, int i, double fx, double fy, double push, double *dirDeg, double *dist)
+inline bool trackFigPosition(const TrackAimRoom &room, const char *name, int i, double fx, double fy, double push, double *dirDeg, double *dist, double mx, double my)
 {
     auto is = [name](const char *n) { int k = 0; while (n[k] != 0 && n[k] == name[k]) k++; return n[k] == 0 && name[k] == 0; };
     const double r = i - 3.0, m = TRACK_FIG_IN(room, 1.0);
-    const double toMid = trackAimDeg(std::atan2(TRACK_FIG_MID_Y * room.aspect - fy, TRACK_FIG_MID_X - fx));
-    const double mid = std::hypot(TRACK_FIG_MID_Y * room.aspect - fy, TRACK_FIG_MID_X - fx);
+    const double toMid = trackAimDeg(std::atan2(my - fy, mx - fx));
+    const double mid = std::hypot(my - fy, mx - fx);
     double d = toMid, l = 0.0;
     if (is("Center"))           { d = toMid; l = 0.0; }                                       // straight down
     else if (is("Floor"))       { d = toMid; l = 0.6 * m; }                                   // a little in over the floor
@@ -252,15 +308,17 @@ inline bool trackFigPlanAim(TrackFigPlan *p, const char *position, int shape, do
         if (a == nullptr) { h.dmx = 0; continue; }
         h.fx = a->x + a->dx; h.fy = (a->y + a->dy) * room.aspect; h.floor = a->high / (a->high - room.person);
         h.left = h.fx < 0.5;
+        trackFigMiddle(room, &h);
         h.phase = 0.0;
         double dir = 0.0, dist = 0.0;
-        if (trackFigPosition(room, position, i, h.fx, h.fy, p->push, &dir, &dist) == false)
+        if (trackFigPosition(room, position, i, h.fx, h.fy, p->push, &dir, &dist, h.mx, h.my) == false)
             return false;
         if (bx <= 0.0 && by <= 0.0 && dist <= 0.0) { h.cx = h.fx; h.cy = h.fy; continue; }     // straight down is straight down
         dist += out * unit;
-        TrackFigPlace c = trackFigCentre(room, h.fx, h.fy, dir, dist > 0.0 ? dist : 0.0, bx, by, trackFigDeep(h.floor, fader));
+        TrackFigPlace c = trackFigCentre(room, h.fx, h.fy, dir, dist > 0.0 ? dist : 0.0, bx, by, trackFigDeep(h.floor, fader), h.mx, h.my);
         h.cx = c.x + (bx > 0.0 || by > 0.0 ? dx * unit : 0.0);
         h.cy = c.y + (bx > 0.0 || by > 0.0 ? dy * unit : 0.0);
+        trackFigSeen(room, &h, bx, by);
     }
     return true;
 }
@@ -301,6 +359,7 @@ inline bool trackFigPlanProg(TrackFigPlan *p, int prog, double fader)
         if (a == nullptr) { h.dmx = 0; continue; }
         h.fx = a->x + a->dx; h.fy = (a->y + a->dy) * room.aspect; h.floor = a->high / (a->high - room.person);
         h.left = h.fx < 0.5;
+        trackFigMiddle(room, &h);
         h.phase = 0.0;
         double d = dir;
         if (prog == ProgWave || prog == ProgRing) h.phase = i / 7.0;
@@ -310,9 +369,20 @@ inline bool trackFigPlanProg(TrackFigPlan *p, int prog, double fader)
             h.phase = -(h.fy - room.first) / (room.last - room.first) * (prog == ProgRipple ? 0.75 : 0.50);     // by the way from the DJ
             d = h.left ? 0.0 : 180.0; lean = 0.9;                                                // beside the lamp, on its inner side
         }
-        if (p->rx <= 0.0 && p->ry <= 0.0) { h.cx = h.fx; h.cy = h.fy; continue; }
-        const TrackFigPlace c = trackFigCentre(room, h.fx, h.fy, d, lean * p->push * m, p->rx, p->ry, trackFigDeep(h.floor, fader));
+        if (p->rx <= 0.0 && p->ry <= 0.0)
+        {
+            h.cx = h.fx; h.cy = h.fy;
+            if (prog == ProgRise && room.sketch == false)    // TRACK_APP_SHELF_R733: it goes past the pillar before it, not up it
+            {
+                double x = h.fx * room.wide, y = trackFigBound(0.0, h.fy + 3.4 * p->push * m, room.aspect - TRACK_FIG_IN(room, 0.315)) * room.wide;
+                trackSeenNearest(h.dmx, &x, &y);
+                h.cx = x / room.wide;
+            }
+            continue;
+        }
+        const TrackFigPlace c = trackFigCentre(room, h.fx, h.fy, d, lean * p->push * m, p->rx, p->ry, trackFigDeep(h.floor, fader), h.mx, h.my);
         h.cx = c.x; h.cy = c.y;
+        trackFigSeen(room, &h, p->rx, p->ry);
     }
     return true;
 }
@@ -323,8 +393,8 @@ inline TrackFigPlace trackFigProgAt(const TrackFigPlan &p, int i, double phase, 
     const TrackAimRoom &room = *p.in;
     const TrackFigHead &h = p.h[i];
     const double m = TRACK_FIG_IN(room, 1.0), two = 6.283185307179586, wall = TRACK_FIG_IN(room, 0.315), edge = TRACK_FIG_IN(room, 1.575);
-    const double toMid = std::atan2(TRACK_FIG_MID_Y * room.aspect - h.fy, TRACK_FIG_MID_X - h.fx);
-    const double mid = std::hypot(TRACK_FIG_MID_Y * room.aspect - h.fy, TRACK_FIG_MID_X - h.fx);
+    const double toMid = std::atan2(h.my - h.fy, h.mx - h.fx);
+    const double mid = std::hypot(h.my - h.fy, h.mx - h.fx);
     const double g = p.rx > 0.0 ? 1.0 : p.push;
     const double a = (phase + h.phase) * two;
     double x = h.cx, y = h.cy;
@@ -363,6 +433,7 @@ inline TrackFigPlace trackFigProgAt(const TrackFigPlan &p, int i, double phase, 
     {
         const double u = trackFigBound(0.0, phase, 1.0);
         y = trackFigBound(0.0, h.fy + size * (0.2 + 3.2 * u) * g * m, room.aspect - wall);
+        x = h.fx + (h.cx - h.fx) * trackFigBound(0.0, (0.2 + 3.2 * u) / 3.4, 1.0);       // (TRACK_APP_SHELF_R733; h.cx = h.fx but for one that has a pillar before it)
         break;
     }
     default: break;
