@@ -48,6 +48,7 @@
 #include "trackbridge.h"
 #include "trackreader.h"
 #include "trackshow.h"
+#include "trackliveapp.h"                // TRACK_APP_LIVE_R732
 
 #include <functional>
 
@@ -68,6 +69,9 @@ class TrackApp : public QObject
     Q_PROPERTY(QObject *reader READ reader CONSTANT)
     /** R558_SHOW: the show TRACK opens and the rig's PSMAIN.qxw - SETUP, ADVANCED */
     Q_PROPERTY(QObject *show READ show CONSTANT)
+    /** TRACK_APP_LIVE_R732: LIVE TUNING, and the build TRACK had before this one ("" - it is not here any more) */
+    Q_PROPERTY(QObject *live READ live CONSTANT)
+    Q_PROPERTY(QString previousBuild READ previousBuild NOTIFY updateChanged)
     /** R558_SHOW: what UPDATE TRACK brings ("build 5e5581d is ready", "... + the rig's new show") */
     Q_PROPERTY(QString updateWhat READ updateWhat NOTIFY updateChanged)
     /** R560_DECKS (Tobias 11-05: the light stood still while a deck played): which deck the lights follow */
@@ -136,6 +140,10 @@ public:
     Q_INVOKABLE void startUpdate(bool showOn);
     /** R558_SHOW: SETUP's OPEN NOW (another show chosen) - TRACK starts again (SHOW OFF only) */
     Q_INVOKABLE void restartTrack(bool showOn);
+    /** TRACK_APP_LIVE_R732: SETUP's PREVIOUS BUILD - TRACK starts again on the build before this one (SHOW OFF only) */
+    Q_INVOKABLE void goBack(bool showOn);
+    QObject *live() const;
+    QString previousBuild() const;
 
 signals:
     void cdjCountChanged();
@@ -178,6 +186,7 @@ private:
     TrackBridge m_bridge;
     TrackReader *m_reader;      // R557_READER
     TrackShow *m_show;          // R558_SHOW
+    TrackLiveApp *m_live = nullptr;      // TRACK_APP_LIVE_R732
     // R560_DECKS: the warning's candidate, how long it has held, and what is shown
     QTimer m_deckTimer;
     QString m_deckCand;

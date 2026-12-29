@@ -1311,7 +1311,8 @@ void TrackEngine::r730Watch()
     }
     const QString why = h->tile ? QStringLiteral("tile") : h->saved ? QStringLiteral("saved") : m_lastStage != 0 ? QStringLiteral("last-track")
                       : m_startScene ? QStringLiteral("start-scene") : m_showOnNow == false || m_fullAuto == false ? QStringLiteral("show")
-                      : m_labActive || m_slabActive || m_clabActive || m_testTimer.isActive() ? QStringLiteral("lab") : QString();
+                      : m_labActive || m_slabActive || m_clabActive || m_testTimer.isActive() ? QStringLiteral("lab")
+                      : LIVE("gold.on") < 0.5 ? QStringLiteral("live") : QString();      // (TRACK_APP_LIVE_R732)
     // the lamps, as the show has them
     QString rig;
     for (const QString &key : std::as_const(m_groupOrder))

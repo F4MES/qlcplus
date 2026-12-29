@@ -1,0 +1,198 @@
+// tracklive.h: TRACK_APP_LIVE_R732 (Tobias 12-29: corrections that "gerne MEGET hurtigt skal kunne laves", and "LIVE TUNING maa gerne altid vaere til ...
+// naar jeg staar derinde i weekenden og gerne vil lave rettelser"). Numbers of the light that can be changed from outside while the show runs: no new build,
+// no new start. SETTINGS > SYSTEM > LIVE TUNING (trackliveapp.h fetches them). This table is all there is: a name, the lowest and the highest it may be, and what it is when nobody has touched it. Never a text, a file,
+// an address or a function's id.
+//
+// A new one: a row here, and LIVE("its.name") where the number is used. It is what the code always had until somebody sets it, so the light is the same to
+// the byte. LIVE_OR("its.name", x): x until then, where the code has the number already.
+// Set from the page's thread, taken over by the engine on the 1 of a bar (TrackEngine::r730Live), read from every thread. No Qt, no state but the numbers.
+// r45/rush/live.py reads the rows with their Danish lines: one row, one line.
+#ifndef TRACKLIVE_H
+#define TRACKLIVE_H
+
+#include <atomic>
+#include <cmath>
+#include <limits>
+
+struct TrackLiveRow
+{
+    const char *name;
+    double low, high, normal;
+    bool whole;                          // a whole number (0 .. 1: off / on)
+};
+
+#define TL_ONOFF(name)               { name, 0.0, 1.0, 1.0, true },
+#define TL_NUM(name, low, high, n)   { name, low, high, n, false },
+#define TL_STEP(name, low, high, n)  { name, low, high, n, true },
+// a movement of the laser bars: on, from and to which ENERGY (0 .. 1), how often beside the others
+#define TL_WAY(name, from, to, often) \
+    { "bars." name ".on", 0.0, 1.0, 1.0, true }, { "bars." name ".from", 0.30, 1.0, from, false }, \
+    { "bars." name ".to", 0.30, 1.0, to, false }, { "bars." name ".often", 0.0, 8.0, often, false },
+// one that has a place of its own (a break, a big drop); least: his rule for how low on the slider it may come
+#define TL_PART(name, least, from, to) \
+    { "bars." name ".on", 0.0, 1.0, 1.0, true }, { "bars." name ".from", least, 1.0, from, false }, { "bars." name ".to", least, 1.0, to, false },
+
+inline constexpr TrackLiveRow trackLiveRows[] = {
+    // ---- the laser bars' mirrors (trackbarways.h)
+    TL_NUM("bars.speed", 0.30, 2.00, 1.0)        // barerne bevaeger sig for hurtigt / for langsomt (1 = som nu, 0.5 = halv fart; ved 100 % aldrig hurtigere end hans film)
+    TL_NUM("bars.moves", 0.00, 1.50, 1.0)        // barerne bevaeger sig for tit / staar for meget stille (0 = altid hjemme)
+    TL_ONOFF("bars.under")                       // barerne lyser folk i hovedet i de store drops: 0 = aldrig under hjem
+    TL_NUM("bars.sink", 0.00, 3.00, 1.0)         // taget der falder gennem buildet: for tit / for sjaeldent (0 = fra)
+    TL_WAY("drift", 0.30, 1.00, 4.0)             // barerne svaever hver til sin nye tilfaeldige hoejde
+    TL_WAY("all", 0.30, 0.80, 1.0)               // hele raekken op og ned som en
+    TL_WAY("slow", 0.35, 0.90, 2.0)              // den hoeje boelge, bar efter bar
+    TL_WAY("back", 0.43, 1.00, 1.5)              // boelgen baglaens, ind mod DJ'en
+    TL_WAY("centre", 0.48, 1.00, 1.5)            // boelgen ud fra midten
+    TL_WAY("low", 0.55, 1.00, 3.0)               // Virtual Console: offset low
+    TL_WAY("more", 0.60, 1.00, 2.5)              // Virtual Console: offset more
+    TL_WAY("zig", 0.65, 1.00, 1.5)               // Virtual Console: zigzag
+    TL_WAY("turn", 0.70, 1.00, 1.5)              // boelgen der vender
+    TL_WAY("screw", 0.75, 1.00, 2.5)             // skruen
+    TL_PART("glide", 0.30, 0.38, 1.00)           // raekken glider i breaks
+    TL_PART("roof", 0.30, 0.40, 1.00)            // lasertaget der staar hoejt i breaks
+    TL_PART("small", 0.70, 0.70, 1.00)           // den lille boelge, lidt under hjem (store drops)
+    TL_PART("rise", 0.75, 0.75, 1.00)            // rejsen op (dropform)
+    TL_ONOFF("bars.wave.on")                     // den store boelge, ned i folk (kun store drops ved 100 %)
+    TL_ONOFF("bars.dip.on")                      // dykket ned i folk (kun store drops ved 100 %)
+    TL_ONOFF("bars.sink.on")                     // taget der falder gennem buildet: 0 = fra
+    TL_NUM("bars.sink.from", 0.30, 1.00, 0.45)   // taget der falder gennem buildet: fra hvilken ENERGY
+    // ---- the laser bars' light (trackbarkick.h)
+    TL_NUM("bars.stand", 0.00, 4.00, 1.0)        // barerne staar bare stille i farven: for meget / for lidt
+    TL_NUM("bars.run", 0.00, 4.00, 1.0)          // farverne loeber paa barerne mens alt er taendt: for meget / for lidt
+    TL_NUM("bars.pump", 0.00, 4.00, 1.0)         // barerne pumper: for meget / for lidt
+    TL_NUM("bars.chase", 0.00, 4.00, 1.0)        // barernes chases (ikke kick-chase): for meget / for lidt
+    TL_NUM("bars.kick", 0.00, 4.00, 1.0)         // kick-chasen paa barerne: for tit / for sjaeldent
+    TL_NUM("bars.two", 0.00, 1.50, 1.0)          // kick-chase i to farver: for tit / for sjaeldent (0 = een farve)
+    TL_NUM("bars.soft", 0.00, 3.00, 1.0)         // kick-chase hen over det svage lys paa 1 %: for tit / for sjaeldent (0 = fra)
+    // ---- the moving heads
+    TL_NUM("heads.speed", 0.40, 1.25, 1.0)       // hovederne bevaeger sig for hurtigt / for langsomt
+    TL_NUM("heads.size", 0.40, 1.20, 1.0)        // hovedernes figurer er for store / for smaa
+    TL_STEP("heads.zoom", -4.0, 4.0, 0.0)        // straalerne er for brede (-) / for smalle (+), i trin
+    TL_NUM("heads.shows", 0.00, 1.80, 1.0)       // de nye programmer til hovederne: for tit / for sjaeldent (0 = fra)
+    TL_NUM("show.one", 0.00, 4.00, 1.0)          // program: et punkt der gaar rundt i rummet
+    TL_NUM("show.horizon", 0.00, 4.00, 1.0)      // program: taget over folks hoveder
+    TL_NUM("show.ring", 0.00, 4.00, 1.0)         // program: ringen
+    TL_NUM("show.snake", 0.00, 4.00, 1.0)        // program: slangen
+    TL_NUM("show.two", 0.00, 4.00, 1.0)          // program: to punkter
+    TL_NUM("show.line", 0.00, 4.00, 1.0)         // program: linjen
+    TL_NUM("show.flower", 0.00, 4.00, 1.0)       // program: soejlen aabner (blomsten), i drops
+    TL_NUM("show.prop", 0.00, 4.00, 1.0)         // program: propellen, i drops
+    TL_NUM("show.hop", 0.00, 4.00, 1.0)          // program: hoppet, i drops
+    TL_NUM("show.build", 0.00, 1.60, 1.0)        // builds hvor hovederne gaar mod DJ'en eller op ad soejlen: for tit / for sjaeldent (0 = fra)
+    TL_NUM("heads.pillar", 0.00, 2.00, 1.0)      // op ad soejlen i builds: for tit / for sjaeldent (0 = altid linjen mod DJ'en)
+    TL_ONOFF("heads.place")                      // midten af billederne flytter rundt i rummet: 0 = altid midt paa gulvet
+    TL_NUM("heads.wake", 0.00, 1.00, 1.0)        // slangen vaekker stroberne: for tit (0 = fra)
+    TL_NUM("heads.wave", 0.00, 2.50, 1.0)        // den bloede kick-boelge fra DJ'en: for tit / for sjaeldent (0 = fra)
+    // ---- the heads and the bars together (trackturns.h)
+    TL_NUM("turns.kicks", 0.00, 2.20, 1.0)       // hovederne loeber med kicket sammen med barerne: for tit / for sjaeldent (0 = fra)
+    TL_NUM("turns.duel", 0.00, 2.20, 1.0)        // hoveder mod barer, to slag hver: for tit / for sjaeldent (0 = fra)
+    TL_NUM("show.net", 0.00, 4.00, 1.0)          // program: nettet over folks hoveder
+    // ---- the drama
+    TL_NUM("drama.still", 0.00, 2.00, 1.0)       // sidste takt foer et stort drop hvor alt doer undtagen hovederne: for tit / for sjaeldent (0 = fra)
+    TL_NUM("drama.alone", 0.00, 2.00, 1.0)       // breaks kun med hovederne: for tit / for sjaeldent (0 = fra)
+    TL_ONOFF("drama.calm")                       // en lampetype hviler naar droppet bliver tyndere: 0 = fra
+    TL_NUM("drama.second", 0.00, 1.25, 1.0)      // andet drop er en stoerre udgave af det foerste: 0 = fra
+    TL_NUM("drama.storm", 0.00, 1.50, 1.0)       // tordenvejret i de allerstoerste drops: for tit / for sjaeldent (0 = fra)
+    TL_NUM("drama.storm.from", 0.90, 1.00, 0.90) // tordenvejret: fra hvilken ENERGY (aldrig under 90 %)
+    TL_ONOFF("colour.run")                       // den nye farve loeber gennem rummet: 0 = den skifter paa en gang
+    TL_ONOFF("gold.on")                          // guldet efter midnat: 0 = fra, farverne som normalt
+    TL_ONOFF("pong.on")                          // PONG: 0 = det kan ikke startes
+    // ---- strobe and blink
+    TL_NUM("strobe.often", 0.00, 2.00, 1.0)      // der strober for tit / for sjaeldent (selve drop-landingen er strobe.land)
+    TL_NUM("strobe.long", 0.25, 2.00, 1.0)       // stroben varer for laenge / for kort
+    TL_STEP("strobe.fast", -4.0, 3.0, 0.0)       // stroben blinker for hurtigt (-) / for langsomt (+), i trin
+    TL_ONOFF("strobe.land")                      // strobe naar droppet lander: 0 = fra
+    TL_ONOFF("strobe.build")                     // strobe op gennem buildets slutning: 0 = fra
+    TL_NUM("strobe.lamps", 0.00, 1.00, 1.0)      // strobe-lamperne strober for meget (0 = aldrig, de pumper stadig)
+    TL_NUM("strobe.heads", 0.00, 1.00, 1.0)      // moving heads strober for meget (0 = aldrig)
+    TL_NUM("strobe.minis", 0.00, 1.00, 1.0)      // Mini 4 Eyes strober for meget (0 = aldrig)
+    TL_NUM("strobe.bars", 0.00, 1.00, 1.0)       // laser-barerne strober for meget ved 100 % (0 = aldrig)
+    // ---- the pump: how much of its way down
+    TL_NUM("pump.heads", 0.00, 1.00, 1.0)        // hovederne pumper for voldsomt (0 = slet ikke)
+    TL_NUM("pump.lamps", 0.00, 1.00, 1.0)        // strobe-lamperne pumper for voldsomt
+    TL_NUM("pump.minis", 0.00, 1.00, 1.0)        // Mini 4 Eyes pumper for voldsomt
+    TL_NUM("pump.bars", 0.00, 1.00, 1.0)         // laser-barerne pumper for voldsomt
+    TL_STEP("chase.pace", -2.0, 1.0, 0.0)        // alle chases er for hurtige (-1 = halv fart, -2 = kvart) / for langsomme (1 = dobbelt)
+};
+
+struct TrackLive
+{
+    enum { Count = int(sizeof(trackLiveRows) / sizeof(trackLiveRows[0])) };
+
+    static constexpr bool same(const char *a, const char *b)
+    {
+        while (*a != 0 && *a == *b)
+            a++, b++;
+        return *a == *b;
+    }
+    // -1: no such name
+    static constexpr int find(const char *name)
+    {
+        for (int i = 0; i < Count; i++)
+            if (same(trackLiveRows[i].name, name))
+                return i;
+        return -1;
+    }
+
+    struct Numbers
+    {
+        std::atomic<double> now[Count];  // what the light plays with; not a number: nobody has set it
+        std::atomic<double> want[Count]; // ... and from the next bar
+        std::atomic<int> number{ 0 };    // the change these are of
+        std::atomic<bool> fresh{ false };        // want is not now yet
+        std::atomic<bool> any{ false };  // something of now is set
+        std::atomic<bool> show{ false }; // SHOW is ON (they are asked for more often then)
+        Numbers()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                now[i].store(std::numeric_limits<double>::quiet_NaN());
+                want[i].store(std::numeric_limits<double>::quiet_NaN());
+            }
+        }
+    };
+    static Numbers &numbers()
+    {
+        static Numbers n;
+        return n;
+    }
+
+    static bool any() { return numbers().any.load(std::memory_order_relaxed); }
+
+    // may it be that?
+    static bool fits(int i, double v)
+    {
+        return i >= 0 && i < Count && std::isfinite(v) && v >= trackLiveRows[i].low - 1e-9 && v <= trackLiveRows[i].high + 1e-9
+            && (trackLiveRows[i].whole == false || std::fabs(v - std::round(v)) < 1e-9);
+    }
+    static double value(int i, double normal)
+    {
+        const double v = i < 0 || i >= Count ? std::numeric_limits<double>::quiet_NaN() : numbers().now[i].load(std::memory_order_relaxed);
+        return std::isnan(v) ? normal : v;
+    }
+    static double value(int i) { return value(i, i < 0 || i >= Count ? 1.0 : trackLiveRows[i].normal); }
+    // before the bar line has it: for what plays without a deck
+    static double wanted(int i)
+    {
+        const double v = numbers().want[i].load(std::memory_order_relaxed);
+        return std::isnan(v) ? trackLiveRows[i].normal : v;
+    }
+
+    // something that was drawn with this chance is wanted `times` as often: the draw stands where nobody asks. die: 0 .. 99, not the draw's own
+    static bool more(bool drawn, double chance, double times, unsigned die)
+    {
+        if (times <= 1.0)
+            return drawn && (times >= 1.0 || double(die % 100u) < 100.0 * times);
+        return drawn || (chance < 1.0 && double(die % 100u) < 100.0 * chance * (times - 1.0) / (1.0 - chance));
+    }
+};
+
+// the compiler finds the row: a name that is not in the table does not build
+template <int Row> inline double trackLiveOf() { static_assert(Row >= 0, "not in trackLiveRows"); return TrackLive::value(Row); }
+template <int Row> inline double trackLiveOf(double normal) { static_assert(Row >= 0, "not in trackLiveRows"); return TrackLive::value(Row, normal); }
+template <int Row> inline double trackLiveWanted() { static_assert(Row >= 0, "not in trackLiveRows"); return TrackLive::wanted(Row); }
+#define LIVE(name)            trackLiveOf<TrackLive::find(name)>()
+#define LIVE_OR(name, normal) trackLiveOf<TrackLive::find(name)>(normal)
+#define LIVE_SOON(name)       trackLiveWanted<TrackLive::find(name)>()
+
+#endif

@@ -44,6 +44,7 @@ set(SRC_FILES
     listmodel.cpp listmodel.h
     main.cpp
     trackapp.cpp trackapp.h
+    trackliveapp.cpp trackliveapp.h tracklive.h trackliveengine.h
     trackbridge.cpp trackbridge.h
     trackreader.cpp trackreader.h
     trackshow.cpp trackshow.h
@@ -73,7 +74,7 @@ set(SRC_FILES
     tardis/simplecrypt.cpp tardis/simplecrypt.h
     tardis/tardis.cpp tardis/tardis.h
     trackmanager.cpp trackmanager.h
-    trackcontrol.cpp trackcontrol.h trackbeam.h trackcontrol2.cpp trackline.h trackcontrol4.cpp trackcontrol5.cpp trackcontrol6.cpp trackpillar.h tracksnake.h trackfreeze.h trackgold.h tracknext.h trackhands2.h trackball.h trackspin.h trackcontrol3.cpp trackhands.h trackplays.h trackhandset.h trackhandaim.h trackfollow.h trackshows.h trackkickwave.h trackparty.h trackwake.h trackcasambi.h
+    trackcontrol.cpp trackcontrol.h trackbeam.h trackdrama.h trackcontrol2.cpp trackline.h trackcontrol4.cpp trackcontrol5.cpp trackcontrol6.cpp trackpillar.h tracksnake.h trackfreeze.h trackgold.h tracknext.h trackhands2.h trackball.h trackspin.h trackcontrol3.cpp trackhands.h trackplays.h trackhandset.h trackhandaim.h trackfollow.h trackshows.h trackkickwave.h trackparty.h trackwake.h trackcasambi.h
     trackengine.cpp trackengine.h trackstagepolicy.h barcoverage.h showphrases.h programlottery.h
     treemodel.cpp treemodel.h
     treemodelitem.cpp treemodelitem.h

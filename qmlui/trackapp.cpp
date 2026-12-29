@@ -101,6 +101,7 @@ TrackApp::TrackApp(bool active, std::function<void()> beforeQuit, QObject *paren
     // R558_SHOW: the show TRACK opens (show.txt) and the rig's PSMAIN.qxw with UPDATE TRACK
     m_show = new TrackShow(m_installed && m_active ? m_root : QString(), m_logDir, this);
     connect(m_show, &TrackShow::readyChanged, this, &TrackApp::updateChanged);
+    m_live = new TrackLiveApp(m_installed && m_active ? m_root : QString(), m_logDir, curl(), m_round, this);      // TRACK_APP_LIVE_R732
     connect(&m_bridge, &TrackBridge::cdjCountChanged, this, &TrackApp::cdjCountChanged);
     // R560_DECKS: the deck the lights follow; the warning is checked every second
     connect(&m_bridge, &TrackBridge::decksChanged, this, [this]() { deckCheck(); emit decksChanged(); });
@@ -174,6 +175,18 @@ QString TrackApp::updateLatest() const { return m_staged.isEmpty() && m_show->re
 int TrackApp::updateStep() const { return m_step; }
 QObject *TrackApp::reader() const { return m_reader; }
 QObject *TrackApp::show() const { return m_show; }
+QObject *TrackApp::live() const { return m_live; }               // TRACK_APP_LIVE_R732
+
+QString TrackApp::previousBuild() const
+{
+    if (m_active == false || m_installed == false)
+        return QString();
+    const QString was = readLine(file(QStringLiteral("previous.txt")));
+    if (was == m_rev || QRegularExpression(QStringLiteral("^[A-Za-z0-9._-]{1,64}$")).match(was).hasMatch() == false
+        || (QFileInfo::exists(file(QStringLiteral("app/%1/TRACK-engine.exe").arg(was))) == false && QFileInfo::exists(file(QStringLiteral("app/%1/TRACK-engine").arg(was))) == false))
+        return QString();
+    return was;
+}
 QString TrackApp::buildRound() const { return m_round; }          // TRACK_APP_BUILDNOTE_R601
 int TrackApp::updateNoteKind() const { return m_active ? m_noteKind : 0; }
 QString TrackApp::updateNote() const { return m_active ? m_note : QString(); }
@@ -282,6 +295,7 @@ void TrackApp::start()
     m_reader->start();                   // R557_READER: the jar, before the helper starts
     m_bridge.start();
     m_show->start();                     // R558_SHOW
+    m_live->start();                     // TRACK_APP_LIVE_R732
     m_deckTimer.start();                 // R560_DECKS
     if (m_installed == false)
     {
@@ -838,6 +852,31 @@ void TrackApp::startUpdate(bool showOn)
         setStep(2);
         QTimer::singleShot(8000, this, [this]() { if (m_step == 2) setStep(0); });
     }
+}
+
+void TrackApp::goBack(bool showOn)
+{
+    // TRACK_APP_LIVE_R732: what the launcher does by itself with a build that dies at its start, by hand. The build he leaves is the one before from
+    // now on, and UPDATE has it ready again
+    const QString was = previousBuild(), current = readLine(file(QStringLiteral("current.txt")));
+    if (was.isEmpty() || m_step == 1)
+        return;
+    if (showOn)
+    {
+        setStep(3);
+        QTimer::singleShot(4000, this, [this]() { if (m_step == 3) setStep(0); });
+        return;
+    }
+    if (writeLine(file(QStringLiteral("previous.txt")), m_rev) && writeLine(file(QStringLiteral("pending.txt")), was)
+        && writeLine(file(QStringLiteral("current.txt")), was)
+        && relaunch(QStringLiteral("previous build: %1 -> %2, TRACK starts again").arg(m_rev, was)))
+        return;
+    writeLine(file(QStringLiteral("current.txt")), current.isEmpty() ? m_rev : current);
+    writeLine(file(QStringLiteral("previous.txt")), was);
+    QFile::remove(file(QStringLiteral("pending.txt")));
+    log(QStringLiteral("previous build: could not go back - stays on %1").arg(m_rev));
+    setStep(2);
+    QTimer::singleShot(8000, this, [this]() { if (m_step == 2) setStep(0); });
 }
 
 void TrackApp::restartTrack(bool showOn)

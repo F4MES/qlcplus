@@ -83,6 +83,12 @@ public:
     /** TRACK_APP_PARTY_R731: where in the room (TrackParty::Place) the picture that show() is asked for next stands */
     void showSpot(int spot);
     int shows() const { return m_showOn ? m_show.id : int(TrackShow::None); }
+    /** TRACK_APP_DRAMA_R732: a glide to the programme's place takes no longer than this, as far as the motors can (0: as calm as ENERGY has it) */
+    void showBy(double ms);
+    /** ... or his own aims at the pillar under the wine shelf ("Soejle stop", CENTER COLUMN) are the place: the heads go there in the dark, as fast as
+     *  they can. pillarAims(): his show has them for all seven (looked up anew: his show may have changed) */
+    void showPillar(bool on);
+    bool pillarAims();
     /** What it asks of the motors (1 = all they can) when one of its beats takes so long */
     double showAsks(int id, double beatMs);
     /** A function is about to be deleted: never look at it again */
@@ -150,6 +156,9 @@ private:
     bool m_showOn = false, m_showOpen = false;
     double m_showAt = 0.0, m_showNow = 0.0, m_showRate = 0.0, m_showWay = 1.0, m_showSpan = 32.0;
     double m_showPart = 1.0, m_part = 1.0;
+    double m_showBy = 0.0;               // TRACK_APP_DRAMA_R732
+    bool m_showPillar = false;
+    double m_pillar[TRACK_FIG_HEADS][2] = { };                // pan and tilt, 16 bit
     QSharedPointer<GenericFader> m_light;    // ... takes light away from single heads (a filter over the playbacks), nothing else
     bool m_whole = true;                 // nothing of ours in that one
     QSharedPointer<GenericFader> m_fader;

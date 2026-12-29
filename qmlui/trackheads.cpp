@@ -8,6 +8,7 @@
 #include "trackheads.h"
 
 #include <QMutexLocker>
+#include <algorithm>
 #include <cmath>
 
 #include "doc.h"
@@ -18,6 +19,7 @@
 #include "genericfader.h"
 #include "mastertimer.h"
 #include "qlcchannel.h"
+#include "scene.h"
 #include "universe.h"
 
 // trackfigures.h numbers the shapes as EFX does
@@ -328,6 +330,58 @@ bool TrackHeads::show(int id, double at, double rate, double way, double span, d
     return true;
 }
 
+void TrackHeads::showBy(double ms)
+{
+    QMutexLocker locker(&m_lock);
+    m_showBy = ms;
+}
+
+void TrackHeads::showPillar(bool on)
+{
+    QMutexLocker locker(&m_lock);
+    if (on == m_showPillar)
+        return;
+    m_showPillar = on;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+        m_heads[i].leap = true;
+}
+
+bool TrackHeads::pillarAims()
+{
+    const Scene *column = nullptr;
+    const QString name = QString::fromUtf8("S\xc3\xb8jle stop");
+    const QList<Function *> all = m_doc->functions();
+    for (const Function *f : all)
+    {
+        const Scene *sc = column == nullptr && f->type() == Function::SceneType ? qobject_cast<const Scene *>(f) : nullptr;
+        if (sc != nullptr && sc->name().startsWith(name, Qt::CaseInsensitive))
+            column = sc;
+    }
+    if (column == nullptr)
+        return false;
+    const QList<SceneValue> values = column->values();
+    double aims[TRACK_FIG_HEADS][2] = { };
+    QMutexLocker locker(&m_lock);
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        const Head &h = m_heads[i];
+        int at[4] = { -1, 0, -1, 0 };        // pan, its fine, tilt, its fine
+        for (const SceneValue &sv : values)
+        {
+            const quint32 channels[4] = { h.pan, h.panFine, h.tilt, h.tiltFine };
+            for (int k = 0; h.dmx != 0 && sv.fxi == h.fixture && k < 4; k++)
+                if (sv.channel == channels[k])
+                    at[k] = int(sv.value);
+        }
+        if (at[0] < 0 || at[2] < 0)
+            return false;
+        aims[i][0] = 256.0 * at[0] + at[1];
+        aims[i][1] = 256.0 * at[2] + at[3];
+    }
+    std::copy(&aims[0][0], &aims[0][0] + 2 * TRACK_FIG_HEADS, &m_pillar[0][0]);
+    return true;
+}
+
 void TrackHeads::showOff()
 {
     QMutexLocker locker(&m_lock);
@@ -549,6 +603,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             h.panWay = h.tiltWay = 0.0;
             h.leap = true;
         }
+        const bool r730His = shown && m_showPillar;          // TRACK_APP_DRAMA_R732: his own aims at the pillar, as they stand in his scene
         const double off = std::hypot(raw.x - h.raw.x - h.rawWay.x, raw.y - h.raw.y - h.rawWay.y);
         bool over = false;                                   // TRACK_APP_HEADSHOWS_R729
         bool leap = h.leap || off > (h.fresh ? HEADS_FRESH : HEADS_LEAP);
@@ -566,7 +621,12 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             else
                 trackFigSide(h.dmx, mid, h.pan16, h.tilt16, &pan, &tilt);
         }
-        if (shown)
+        if (r730His)
+        {
+            pan = int(m_pillar[i][0]);
+            tilt = int(m_pillar[i][1]);
+        }
+        else if (shown)
         {
             trackShowTo(h.dmx, place, &pan, &tilt, pan, tilt);
             if (leap == false && std::fabs(pan - h.rawPan) > 40.0 * 256.0)
@@ -589,8 +649,12 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             h.gapTiltWay = h.tiltWay;
             const double speed = (40.0 + 70.0 * m_want.fader) * 256.0 / 1000.0;      // TRACK_APP_HEADSPACE_R723 (was 20 + 90)
             h.gapFor = trackFigBound(HEADS_LEAST_MS, 1.5 * std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) / speed, HEADS_MOST_MS);
+            if (shown && m_showBy > 0.0)      // TRACK_APP_DRAMA_R732: all seven are to stand there by then
+                h.gapFor = std::fmin(h.gapFor, std::fmax(m_showBy, 1.5 * 1000.0 / 256.0 * std::fmax(std::fabs(h.gapPan) / HEADS_PAN, std::fabs(h.gapTilt) / HEADS_TILT)));
             h.gapMs = 0.0;
             h.turns = shown && (over || h.turns || std::fabs(h.gapPan) > 100.0 / TRACK_AIM_PAN * 65536.0);
+            if (r730His && std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) > 4.0 * 256.0)
+                h.turns = true;          // TRACK_APP_DRAMA_R732: to the pillar in the dark: no lit swing through the room
             if (hops || h.turns)         // TRACK_APP_HEADSHOWS_R729: in the dark, as fast as they can
                 h.gapFor = std::fmax(HEADS_HOP_MS, 1.5 * 1000.0 / 256.0 * std::fmax(std::fabs(h.gapPan) / HEADS_PAN, std::fabs(h.gapTilt) / HEADS_TILT));
         }
@@ -623,7 +687,9 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
         double keeps = 1.0;
         if (shown && m_showOpen == false && (hops && h.stands) == false)
         {
-            const double there = trackShowKeeps(trackShowBeside(h.dmx, place, h.pan16, h.tilt16));
+            const double r730Off = std::fmax(std::fabs(h.pan16 - h.rawPan) * TRACK_AIM_PAN, std::fabs(h.tilt16 - h.rawTilt) * TRACK_AIM_TILT) / 65536.0;
+            const double there = r730His ? trackFigBound(0.0, (8.0 - r730Off) / 5.0, 1.0)              // TRACK_APP_DRAMA_R732: degrees
+                                         : trackShowKeeps(trackShowBeside(h.dmx, place, h.pan16, h.tilt16));
             const bool comes = h.gapMs < h.gapFor;
             keeps = place.light * (comes && hops == false ? (h.turns ? std::fmax(there, h.dims) : 1.0) : there);
         }
