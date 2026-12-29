@@ -18,6 +18,8 @@
     march    a build: the line goes a step nearer to the DJ on every bar; on the drop it springs out into a ring
     flower   all on the pillar, out over the floor like a flower, and back
     prop     the line turns about the middle of the floor
+    climb    TRACK_APP_CLIMB_R731, a build: all seven on the pillar, a little under his CENTER COLUMN aim, and up it in steps that come closer and
+             closer; the top on the drop, where it bursts out over the floor and goes on as the flower: one course
     hop      two teams on a spot each; by turns one of them hops to a new place in the dark while the other one shines
 
   Here is only WHERE each head looks at a moment, and how much of the light the engine gives it that it may show: never more. When they
@@ -36,6 +38,7 @@
 #include <cstring>
 
 #include "trackfigures.h"
+#include "trackparty.h"                  // TRACK_APP_PARTY_R731: where in the room their middle is
 
 #define TRACK_SHOW_TURN   6.283185307179586
 #define TRACK_SHOW_X      7.1        // the middle of the free floor, metres
@@ -43,6 +46,9 @@
 #define TRACK_SHOW_KEEPS  0.35       // a beam so near its place has all its light ...
 #define TRACK_SHOW_OUT    0.80       // ... so far beside it none
 #define TRACK_SHOW_LANDS  32.0       // march: the drop is at this beat of its own
+#define TRACK_SHOW_LOW    1.7        // climb: metres up the pillar, in its middle (0.2 more on its side: over people's heads). His own aim at it: 2.3
+#define TRACK_SHOW_TOP    3.0
+#define TRACK_SHOW_OPENS  2.2        // beats of a burst out on the drop
 #define TRACK_SHOW_END    530.0      // degrees of pan: as far as a picture may go (the other way: 10)
 
 struct TrackShowPlace
@@ -53,15 +59,16 @@ struct TrackShowPlace
 
 struct TrackShow
 {
-    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Count };
+    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Count };
     int id = None;
     int who[TRACK_FIG_HEADS] = { 0, 1, 2, 3, 4, 5, 6 };      // which of the seven places each head has (trackShowShare())
+    int spot = TrackParty::Middle;   // TRACK_APP_PARTY_R731: where in the room it stands (trackShowParty())
     double way = 1.0;                // how much of its way it goes: smaller at low ENERGY, the picture as wide as ever
 };
 
 inline const char *trackShowName(int id)
 {
-    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop" };
+    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb" };
     return id > TrackShow::None && id < TrackShow::Count ? names[id] : "";
 }
 inline int trackShowOf(const char *name)
@@ -72,11 +79,59 @@ inline int trackShowOf(const char *name)
     return TrackShow::None;
 }
 
+/** One that goes to a drop: a build's */
+inline bool trackShowLands(int id) { return id == TrackShow::March || id == TrackShow::Climb; }
+
+/** TRACK_APP_PARTY_R731: the pictures that have a place by the DJ and one at the back as well: where, and how much of their size is left there. False:
+ *  it stands where it always did */
+inline bool trackShowParty(int id, int spot, TrackPartyFrame *f)
+{
+    static const struct { int id; TrackPartyFrame dj, back; } table[] = {
+        { TrackShow::Ring,   { 7.30, 6.20, 6.60, 3.60, 0.90, 0.60 }, { 7.30, 6.20, 7.00, 8.60, 1.00, 0.70 } },
+        { TrackShow::Snake,  { 7.00, 6.30, 7.20, 3.40, 0.70, 0.50 }, { 7.00, 6.30, 7.00, 8.60, 0.70, 0.65 } },
+        { TrackShow::Two,    { 7.10, 6.20, 6.80, 3.60, 0.80, 0.70 }, { 7.10, 6.20, 7.00, 8.60, 0.90, 0.75 } },
+        { TrackShow::Line,   { 7.79, 6.30, 6.80, 3.60, 1.00, 0.60 }, { 7.79, 6.30, 7.80, 8.60, 1.00, 0.65 } },
+        { TrackShow::Flower, { 6.90, 5.90, 6.40, 3.80, 0.90, 0.80 }, { 6.90, 5.90, 7.60, 7.80, 1.00, 0.75 } },
+        { TrackShow::Climb,  { 6.90, 5.90, 6.40, 3.80, 0.90, 0.80 }, { 6.90, 5.90, 7.60, 7.80, 1.00, 0.75 } },     // (the flower's: it becomes it)
+        { TrackShow::Prop,   { 7.10, 6.20, 6.80, 3.60, 1.00, 0.60 }, { 7.10, 6.20, 7.40, 8.60, 1.00, 0.70 } },
+        { TrackShow::Hop,    { 7.40, 6.50, 6.60, 3.60, 1.00, 0.65 }, { 7.40, 6.50, 7.00, 8.60, 1.00, 0.70 } } };
+    for (const auto &row : table)
+    {
+        if (row.id != id)
+            continue;
+        if (spot != TrackParty::Middle && f != nullptr)
+            *f = spot == TrackParty::Dj ? row.dj : row.back;
+        return true;
+    }
+    return false;
+}
+
+/** How far up the pillar the climb is at its beat `b`, 0 .. 1: a step on every bar, from half way on every half bar, in the last two bars on every
+ *  beat - fifteen of them, the last on the last beat before the drop */
+inline double trackShowClimbed(double b)
+{
+    b = trackFigBound(0.0, b, TRACK_SHOW_LANDS - 0.001);
+    const double each = b < 16.0 ? 4.0 : b < 24.0 ? 2.0 : 1.0, first = b < 16.0 ? 0.0 : b < 24.0 ? 16.0 : 24.0, steps = b < 16.0 ? 0.0 : b < 24.0 ? 4.0 : 8.0;
+    const double n = std::floor((b - first) / each), done = steps + n;          // (at 0 none yet: it stands at the foot for a bar)
+    return done < 0.5 ? 0.0 : (done - 1.0 + trackFigSmooth(((b - first) / each - n) / 0.45)) / 15.0;
+}
+
 /** A round, in the picture's own beats */
 inline double trackShowRound(int id) { return id == TrackShow::Flower ? 8.0 : (id == TrackShow::Hop ? 16.0 : 32.0); }
 
 inline double trackShowSoft(double u) { return trackFigSmooth(u); }
 inline double trackShowMix(double a, double b, double u) { return a + (b - a) * u; }
+
+/** The flower's petal `k`, open: metres */
+inline void trackShowPetal(const TrackShow &s, int k, double *x, double *y)
+{
+    const double q = k / 7.0 * TRACK_SHOW_TURN;
+    TrackPartyFrame f;
+    *x = 6.9 + 2.4 * std::cos(q);
+    *y = 5.9 + 3.3 * std::sin(q);
+    if (s.spot != TrackParty::Middle && trackShowParty(TrackShow::Flower, s.spot, &f))
+        trackPartyMove(f, x, y);
+}
 
 /** Which place of the hop's round a team is on (`team` 1: the first four), and whether it is on its way there in the dark */
 inline int trackShowHop(int team, double b, bool *goes)
@@ -87,13 +142,13 @@ inline int trackShowHop(int team, double b, bool *goes)
     return ((n % 8) + 8) % 8;
 }
 
-/** Where head `i` (from the left: 132 96 41 23 59 179 1) looks at the picture's beat `b` */
-inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
+/** Where head `i` (from the left: 132 96 41 23 59 179 1) looks at the picture's beat `b`, the picture in the middle of the room */
+inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
 {
     const double person = TRACK_AIM_PERSON, turn = TRACK_SHOW_TURN, X = TRACK_SHOW_X, Y = TRACK_SHOW_Y;
     const double w = s.way;
     const int k = i >= 0 && i < TRACK_FIG_HEADS ? s.who[i] : 0;
-    if (s.id != TrackShow::March)
+    if (trackShowLands(s.id) == false)
         b -= trackShowRound(s.id) * std::floor(b / trackShowRound(s.id));
     const double a = b / 32.0 * turn;
     switch (s.id)
@@ -122,7 +177,7 @@ inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
     }
     case TrackShow::Snake:
     {
-        const double at = a - k * 0.045 * turn, g = 0.4 + 0.6 * w;
+        const double at = a - k * (s.spot == TrackParty::Middle ? 0.045 : 0.055) * turn, g = 0.4 + 0.6 * w;      // (R731: a shorter way, as long a snake)
         return TrackShowPlace{ 7.0 + 1.9 * g * std::sin(2.0 * at), 6.3 - 4.1 * g * std::cos(at), person, k == 0 ? 1.0 : 0.85 };
     }
     case TrackShow::Two:
@@ -146,9 +201,18 @@ inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
     case TrackShow::Flower:
     {
         const double c = b / 8.0, u = (0.5 + 0.5 * w) * (c < 0.5 ? trackShowSoft(c / 0.5) : 1.0 - trackShowSoft((c - 0.5) / 0.46));
-        const double q = k / 7.0 * turn;
-        return TrackShowPlace{ trackShowMix(TRACK_AIM_LINE * TRACK_AIM_WIDE + TRACK_AIM_COLUMN_X, 6.9 + 2.4 * std::cos(q), u),
-                               trackShowMix(TRACK_AIM_COLUMN_Y, 5.9 + 3.3 * std::sin(q), u), trackShowMix(1.7, person, u), 1.0 };
+        double px = 0.0, py = 0.0;
+        trackShowPetal(s, k, &px, &py);
+        return TrackShowPlace{ trackShowMix(TRACK_AIM_LINE * TRACK_AIM_WIDE + TRACK_AIM_COLUMN_X, px, u),
+                               trackShowMix(TRACK_AIM_COLUMN_Y, py, u), trackShowMix(1.7, person, u), 1.0 };
+    }
+    case TrackShow::Climb:               // TRACK_APP_CLIMB_R731
+    {
+        const double u = b < TRACK_SHOW_LANDS ? 0.0 : (0.5 + 0.5 * w) * trackShowSoft((b - TRACK_SHOW_LANDS) / TRACK_SHOW_OPENS);
+        double px = 0.0, py = 0.0;
+        trackShowPetal(s, k, &px, &py);
+        return TrackShowPlace{ trackShowMix(TRACK_AIM_LINE * TRACK_AIM_WIDE + TRACK_AIM_COLUMN_X, px, u), trackShowMix(TRACK_AIM_COLUMN_Y, py, u),
+                               trackShowMix(TRACK_SHOW_LOW + (TRACK_SHOW_TOP - TRACK_SHOW_LOW) * trackShowClimbed(b), person, u), 1.0 };
     }
     case TrackShow::Prop:
     {
@@ -165,6 +229,16 @@ inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
     default:
         return TrackShowPlace{ X, Y, person, 1.0 };
     }
+}
+
+/** ... and where it is (TRACK_APP_PARTY_R731) */
+inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
+{
+    TrackShowPlace p = trackShowMiddle(s, i, b);
+    TrackPartyFrame f;
+    if (s.spot != TrackParty::Middle && s.id != TrackShow::Flower && s.id != TrackShow::Climb && trackShowParty(s.id, s.spot, &f))
+        trackPartyMove(f, &p.x, &p.y);
+    return p;
 }
 
 /** The bearing from a lamp to a place, and how far off straight down that is (over 90: the place hangs higher than the lamp), degrees */
@@ -277,6 +351,13 @@ inline void trackShowShare(TrackShow *s)
     if (s->id == TrackShow::None || s->id == TrackShow::One || s->id == TrackShow::Ball || s->id == TrackShow::Hop)
         return;                      // (all on one place; his own lamps; the hop: the four to the left and the three over the bar side, who are
                                      // there in 0.4 s from any place of theirs to the next - 179 and 1 needed 1.3 with the other team)
+    if (s->id == TrackShow::Climb)       // the flower's: it goes on as that
+    {
+        s->id = TrackShow::Flower;
+        trackShowShare(s);
+        s->id = TrackShow::Climb;
+        return;
+    }
     const double way = s->way, beats = s->id == TrackShow::March ? TRACK_SHOW_LANDS + 8.0 : (s->id == TrackShow::Flower ? 16.0 : trackShowRound(s->id));
     double cost[TRACK_FIG_HEADS][TRACK_FIG_HEADS];
     s->way = 1.0;
@@ -332,7 +413,7 @@ inline void trackShowShare(TrackShow *s)
 inline double trackShowAsks(const TrackShow &s, double seconds)
 {
     double worst = 0.0;
-    const double beats = s.id == TrackShow::March ? TRACK_SHOW_LANDS : trackShowRound(s.id);
+    const double beats = trackShowLands(s.id) ? TRACK_SHOW_LANDS : trackShowRound(s.id);
     for (int i = 0; i < TRACK_FIG_HEADS; i++)
     {
         const int dmx = trackFigRow(i);
