@@ -2571,6 +2571,7 @@ void TrackControl::stop(const QString &why)
     if (why == QLatin1String("show-off"))
     {
         m_onTop = false;                     // TRACK_APP_ONTOP_R717
+        m_bells.till = -1;                   // TRACK_APP_NEWYEAR_R730
         m_topNow = 0.0;
         m_white = m_whiteKey.down = false;   // TRACK_APP_WHITE_R718
         m_whiteGone.stop();
@@ -3452,6 +3453,7 @@ void TrackControl::show(qint64 now)
     for (QHash<QString, qreal>::const_iterator it = room.constBegin(); it != room.constEnd(); ++it)
         rest.insert(it.key(), it.value());   // TRACK_APP_ONTOP_R717
     m_rest = rest;
+    e->r730His();                            // TRACK_APP_NEWYEAR_R730
     if (m_ball.on)
     {
         whiteBall();                         // TRACK_APP_WHITE_R718
@@ -3527,6 +3529,9 @@ void TrackControl::tell(bool moved)
         + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7").arg(runs()).arg(m_shown).arg(m_next).arg(m_candAt).arg(m_wait.on)
           .arg(m_wait.one).arg(waitKeys().join(QLatin1Char('+')));
     now += pullTold() + told2() + told3();                // TRACK_APP_CONTROL2_R713, TRACK_APP_HANDS_R714
+    m_bells.told = bells();                               // TRACK_APP_NEWYEAR_R730
+    if (m_bells.told)
+        now += QStringLiteral("|bell%1").arg(m_bells.n);
     m_countTold = countReady();
     m_whyTold = why();                       // TRACK_APP_CONTROLSTART_R719
     now += QStringLiteral("|%1|%2|%3|%4|%5").arg(m_count.state).arg(m_countTold).arg(m_onTop).arg(m_white).arg(m_whyTold);        // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717, TRACK_APP_WHITE_R718

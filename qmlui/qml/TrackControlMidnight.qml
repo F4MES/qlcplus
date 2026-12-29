@@ -13,6 +13,8 @@
 // room goes off in gold. Held 0.6 s: the last four beats before the next drop count instead (TO THE DROP). Which of the two it is, the engine
 // decides (controlMidnight); this key says when his finger came and went, and shows what controlCount says: the number fills it.
 //
+// TRACK_APP_NEWYEAR_R730: on New Year's night (and the two nights before it) the town hall rings after the bang: the key says BELLS, each tap is one
+// swell of the room in gold, and the number is how many he has rung. (The engine knows: here a tap is a tap.)
 // It works with no track and a deck that stands still as well (controlMidnightReady) - so a deck that stops does not take his finger away.
 import QtQuick
 
@@ -21,8 +23,8 @@ Rectangle
     id: night
     objectName: "control:midnight"
     property var host: null                         // TrackControlCard
-    readonly property string state_: host.countIs           // "", "count", "bang", "glow", "armed", "drop"
-    readonly property bool counts: (state_ === "count" || state_ === "drop") && host.countLeft > 0
+    readonly property string state_: host.countIs           // "", "count", "bang", "glow", "armed", "drop", "bell"
+    readonly property bool counts: (state_ === "count" || state_ === "drop" || state_ === "bell") && host.countLeft > 0
     readonly property bool can: host.nightReady
     readonly property bool gold: state_ === "armed" ? host.half : state_ !== ""
     readonly property color ink: gold ? host.page.cGoldInk : host.page.cInk
@@ -42,7 +44,7 @@ Rectangle
             objectName: "controlMidnightWords"
             anchors.verticalCenter: parent.verticalCenter
             room: night.width - 12 - (pic.visible ? pic.width + parent.spacing : 0)
-            text: night.state_ === "armed" ? qsTr("TO THE DROP") : qsTr("MIDNIGHT"); px: night.host.page.ts(17); air: 0.04; font.weight: Font.Bold; color: night.ink
+            text: night.state_ === "armed" ? qsTr("TO THE DROP") : night.state_ === "bell" ? qsTr("BELLS") : qsTr("MIDNIGHT"); px: night.host.page.ts(17); air: 0.04; font.weight: Font.Bold; color: night.ink
         }
     }
     TrackControlWords

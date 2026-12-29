@@ -427,6 +427,7 @@ TrackEngine::~TrackEngine()
     m_r712Heads = nullptr;
     r726End();                           // TRACK_APP_WIRELOG_R726
     r727End(true);                       // TRACK_APP_FREEZE_R727
+    r730End();                           // TRACK_APP_NEWYEAR_R730
     crumbsEnd();                         // R435_CRUMBS
 }
 
@@ -13100,6 +13101,7 @@ void TrackEngine::setFlash(bool pressed)
         return;
     m_flash = pressed;
     if (pressed) qualitySignal(QStringLiteral("sig:flash"));
+    r730His();                           // TRACK_APP_NEWYEAR_R730: his FLASH WHITE is white in the gold too
 
     if (pressed)
     {
@@ -23813,6 +23815,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_pulseTimer.start();
     r497BloomStart();                    // R497_A1_BLOOM_START: the rings' first frame, the beat drawn
     r498RushStart();                     // R498_R_START: the room rush's first frame, the beat drawn
+    r730Beat(beatInBar, secStart, state);        // TRACK_APP_NEWYEAR_R730
     m_control->drawn(beatInBar);         // TRACK_APP_CONTROL_R711: what of his lands on this beat
     r509BarsStart();                     // R509_BARS_START (runde 509, BARS): the arpeggio's first frame, the timer
     r621EyesStart();                     // TRACK_APP_BARSFORMS_R621: the helix's eyes - the colour checked, the timer
@@ -40446,6 +40449,7 @@ void TrackEngine::lastTrackTick(bool showOn)
     m_showOnNow = showOn;
     m_control->countTell();              // TRACK_APP_MIDNIGHT_R717: with no deck nobody else says that its key can be played
     r727Watch();                         // TRACK_APP_FREEZE_R727
+    r730Watch();                         // TRACK_APP_NEWYEAR_R730
     casambiTick();                       // TRACK_APP_CASAMBI_R620: the restaurant's Casambi lights with LAST TRACK
     if (showOn == false && m_lastStage > 0)
     {
@@ -48430,8 +48434,8 @@ void TrackEngine::r493DiscoBeat(const QSet<QString> &castSet, const QString &sta
             sum += audMid(b);
         melodic = sum / 16.0 >= 0.40;
     }
-    const bool drawn = varietyDraw(m_r493DiscoWait, rng);
-    if (drawn == false && (melodic == false || rng->bounded(100) >= 30))
+    const bool drawn = r730Runs() ? r730Ball() : varietyDraw(m_r493DiscoWait, rng);      // TRACK_APP_NEWYEAR_R730: the ball belongs to the gold
+    if (drawn == false && (r730Runs() || melodic == false || rng->bounded(100) >= 30))
         return;
     if (r493DiscoBuild(group, heads) == false)
         return;
@@ -60559,9 +60563,11 @@ void TrackEngine::casambiTick()
                 const bool undo = m_casPeak < 3;
                 proc->write(undo ? "undo\n" : "quit\n");
                 logSignal(undo ? QStringLiteral("sig:casambi:send-undo") : QStringLiteral("sig:casambi:send-quit"));
+                m_casAhead.waits = undo && m_casAhead.stays && m_casAhead.leaves == false;   // TRACK_APP_BRIDGE_R730: it stays for the next one
             }
             m_casPeak = 0;
         }
+        casambiAheadTick();              // TRACK_APP_BRIDGE_R730
         return;
     }
     if (m_casArmed == false)
@@ -60581,7 +60587,16 @@ void TrackEngine::casambiTick()
         casambiPageLetGo(QStringLiteral("lasttrack"));
         return;
     }
-    if (m_casTried == false && m_testTrack == false && proc == nullptr)
+    // TRACK_APP_BRIDGE_R730: the one that has waited is LAST TRACK's now
+    if (m_casTried == false && m_testTrack == false && proc != nullptr && m_casAhead.waits && m_casAhead.leaves == false && casambiOn())
+    {
+        m_casTried = true;
+        m_casAhead.waits = false;
+        QSettings().remove(QStringLiteral("trackcasambi/lastscene"));
+        m_casRunMs = QDateTime::currentMSecsSinceEpoch();
+        logSignal(QStringLiteral("sig:casambi:ahead-taken"));
+    }
+    else if (m_casTried == false && m_testTrack == false && proc == nullptr)
     {
         m_casTried = true;
         casambiStart();
@@ -60614,7 +60629,41 @@ void TrackEngine::casambiTick()
     }
 }
 
-void TrackEngine::casambiStart()
+void TrackEngine::casambiAheadTick()
+{
+    // TRACK_APP_BRIDGE_R730 (trackcasambi.h): five times a second while LAST TRACK is not on
+    const qint64 now = m_clock.elapsed();
+    const bool time = m_showOnNow && TrackCasambiAhead::time(lastTrackSecsToClose());
+    if (m_casPageProc != nullptr)
+        m_casAhead.nextMs = qMax(m_casAhead.nextMs, now + TrackCasambiAhead::AgainMs);
+    if (m_casProc != nullptr)
+    {
+        if (m_casAhead.waits && time == false)
+            casambiAheadGo(QStringLiteral("time"));
+        return;
+    }
+    if (time == false || m_testTrack || now < m_casAhead.nextMs || m_casPageProc != nullptr || m_casPageWanted || m_casRoomWanted || m_casPendOn)
+        return;
+    m_casAhead.nextMs = now + TrackCasambiAhead::FailedMs;
+    if (casambiOn() && QFile::exists(casambiConfig()))
+        casambiStart(true);
+}
+
+void TrackEngine::casambiAheadGo(const QString &why)
+{
+    QProcess *proc = qobject_cast<QProcess *>(m_casProc);
+    if (proc == nullptr || m_casAhead.waits == false || m_casAhead.leaves)
+        return;
+    m_casAhead.leaves = true;
+    proc->write("quit\n");
+    logSignal(QStringLiteral("sig:casambi:ahead-go:") + why);
+    QTimer::singleShot(TrackCasambiAhead::GoneMs, proc, [proc]() {
+        if (proc->state() != QProcess::NotRunning)
+            proc->kill();
+    });
+}
+
+void TrackEngine::casambiStart(bool ahead)
 {
     // TRACK_APP_CASAMBIPAGE_R632: LAST TRACK LIGHTS OFF (SETUP > CASAMBI) - TRACK leaves Casambi alone
     if (casambiOn() == false)
@@ -60633,6 +60682,8 @@ void TrackEngine::casambiStart()
     const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/casambi/casambi_helper.exe");
     if (QFile::exists(exe) == false)
     {
+        if (ahead)
+            return;                      // TRACK_APP_BRIDGE_R730: LAST TRACK says it, once
         logSignal(QStringLiteral("sig:casambi:no-helper"));
         casambiRunSave(QStringLiteral("the Casambi helper is not in this build"));
         return;
@@ -60650,6 +60701,13 @@ void TrackEngine::casambiStart()
         {
             QString line = QString::fromUtf8(proc->readLine()).trimmed().left(100);
             casambiRunLine(line);        // TRACK_APP_CASAMBIPAGE_R632: LAST RUN
+            if (line.startsWith(QLatin1String("gave-up")))
+                m_casAhead.refused = true;
+            if (m_casAhead.waits && line.startsWith(QLatin1String("restored")))
+            {   // TRACK_APP_BRIDGE_R730: undone, and it stays connected: that LAST TRACK is over
+                casambiRunEnd(0);
+                m_casRun.remove(QStringLiteral("d"));
+            }
             line.replace(QLatin1Char(' '), QLatin1Char('_'));
             if (line.isEmpty() == false)
                 logSignal(QStringLiteral("sig:casambi:") + line);
@@ -60659,7 +60717,18 @@ void TrackEngine::casambiStart()
         logSignal(QStringLiteral("sig:casambi:exit:%1").arg(code));
         if (m_casProc == proc)
             m_casProc = nullptr;
-        casambiRunEnd(code);             // TRACK_APP_CASAMBIPAGE_R632: LAST RUN
+        const bool waited = m_casAhead.waits;                // TRACK_APP_BRIDGE_R730: LAST TRACK never had it
+        m_casAhead.ended(m_clock.elapsed());
+        if (waited == false)
+            casambiRunEnd(code);         // TRACK_APP_CASAMBIPAGE_R632: LAST RUN
+        else if (m_casPageProc == nullptr && (m_casPageWanted || m_casRoomWanted || m_casPendOn))
+            casambiPageStart();          // it went for the page's sake
+        else if (m_casPageProc == nullptr && m_casPageState == QLatin1String("connecting"))
+        {
+            m_casPageState = QStringLiteral("idle");
+            m_casPageText = QStringLiteral("Not connected - SCAN AGAIN connects");
+            emit casambiChanged();
+        }
         proc->deleteLater();
     });
     connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError e) {
@@ -60668,13 +60737,19 @@ void TrackEngine::casambiStart()
         logSignal(QStringLiteral("sig:casambi:failed-to-start"));
         if (m_casProc == proc)
             m_casProc = nullptr;
+        m_casAhead.ended(m_clock.elapsed());                 // TRACK_APP_BRIDGE_R730
         proc->deleteLater();
     });
-    QSettings().remove(QStringLiteral("trackcasambi/lastscene"));   // TRACK_APP_ROOMLIGHT_R637: LAST TRACK moves the room
+    if (ahead == false)
+        QSettings().remove(QStringLiteral("trackcasambi/lastscene"));   // TRACK_APP_ROOMLIGHT_R637: LAST TRACK moves the room
     m_casRun.clear();                    // TRACK_APP_CASAMBIPAGE_R632: LAST RUN starts here
     m_casRunMs = QDateTime::currentMSecsSinceEpoch();
-    proc->start(exe, QStringList() << cfg);
-    logSignal(QStringLiteral("sig:casambi:start"));
+    // TRACK_APP_BRIDGE_R730: at that time of the night one that LAST TRACK started stays as well when it is undone
+    m_casAhead.waits = ahead;
+    m_casAhead.stays = ahead || TrackCasambiAhead::time(lastTrackSecsToClose());
+    m_casAhead.leaves = m_casAhead.refused = false;
+    proc->start(exe, m_casAhead.stays ? QStringList({ cfg, QStringLiteral("--ahead") }) : QStringList({ cfg }));
+    logSignal(ahead ? QStringLiteral("sig:casambi:ahead-start") : QStringLiteral("sig:casambi:start"));
 }
 
 #include <QPointer>
@@ -60727,7 +60802,11 @@ void TrackEngine::setCasambiOn(bool on)
     QSettings().setValue(QStringLiteral(R632_ON_KEY), on);
     logSignal(on ? QStringLiteral("sig:casambi:lasttrack-on") : QStringLiteral("sig:casambi:lasttrack-off"));
     QProcess *proc = qobject_cast<QProcess *>(m_casProc);
-    if (on == false && proc != nullptr && proc->state() != QProcess::NotRunning)
+    if (on)
+        m_casAhead.nextMs = 0;           // TRACK_APP_BRIDGE_R730
+    if (on == false && m_casAhead.waits)
+        casambiAheadGo(QStringLiteral("off"));
+    else if (on == false && proc != nullptr && proc->state() != QProcess::NotRunning)
     {
         proc->write("quit\n");           // OFF in the middle of a LAST TRACK: the lamps stay where they are
         logSignal(QStringLiteral("sig:casambi:send-quit"));
@@ -60747,6 +60826,8 @@ void TrackEngine::casambiRunLine(const QString &line)
 {
     // LAST TRACK's helper, line by line: what LAST RUN will say
     const QString w = line.section(QLatin1Char(' '), 0, 0);
+    if (w == QLatin1String("connected"))
+        m_casRun.remove(QStringLiteral("e"));                // TRACK_APP_BRIDGE_R730: a try that heard nobody is not what LAST RUN is about
     if (w == QLatin1String("connected"))
         m_casRun.insert(QStringLiteral("a"), QStringLiteral("connected in %1").arg(line.section(QLatin1Char(' '), 2, 2)
                                                                                  .replace(QLatin1Char('s'), QStringLiteral(" s"))));
@@ -60909,6 +60990,14 @@ void TrackEngine::casambiPageStart()
 {
     if (m_casPageProc != nullptr)
         return;
+    if (m_casProc != nullptr && m_casAhead.waits && casambiLastBusy() == false)
+    {   // TRACK_APP_BRIDGE_R730: the helper that waits for LAST TRACK lets go; the page comes when it has (casambiStart())
+        casambiAheadGo(QStringLiteral("page"));
+        m_casPageState = QStringLiteral("connecting");
+        m_casPageText = QStringLiteral("Looking for %1 over Bluetooth ...").arg(casambiNetwork());
+        emit casambiChanged();
+        return;
+    }
     const QString cfg = casambiConfig();
     const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/casambi/casambi_helper.exe");
     if (QFile::exists(cfg) == false || QFile::exists(exe) == false || casambiLastBusy())

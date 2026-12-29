@@ -525,6 +525,13 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
         night(0, late);
     }
 #endif
+#if TRACK_PHONE_NIGHT
+    else if (what == QLatin1String("bell"))                      // TRACK_APP_NEWYEAR_R730: a tap in time with the town hall, while the engine says that the key is one
+    {
+        if (late <= StandLate && m_engine->controlCount().value(QStringLiteral("state")).toString() == QLatin1String("bell"))
+            night(0, late);
+    }
+#endif
 #if TRACK_PHONE_WHITE
     else if (what == QLatin1String("white"))                     // TRACK_APP_WHITE_R718: "white|0" (on), "white|2|<press>" (lifted), "white|3|<press>" (taken away). It is on: "whiteoff"
     {

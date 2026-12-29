@@ -7,6 +7,10 @@
   at nought it goes off in gold, out from the DJ, and sinks for eight seconds. It goes by the clock on the wall and by nothing
   else: the DJ cuts the music, another track is loaded, there is no track at all - the count goes on (countStays()). Only his
   own hand ends it: the key again, its chip, SHOW OFF, LAST TRACK, ENERGY 0.
+  TRACK_APP_NEWYEAR_R730 (Tobias 12-28): on New Year's night the town hall rings after it, twelve strokes. From the bang on the key is
+  a bell: it shows how many he has rung, and each tap is one gold swell of the whole room, up in a third of a second and down over
+  the next ones, so that they melt into each other. Nobody rings for ten seconds, he plays something else, another track begins:
+  the room is the engine's - and the first tracks of the year are gold (trackgold.h, at the end of this file).
   Held instead of tapped it waits for the next drop and counts the last four beats into it (CountArmed, CountDrop).
 
     countCompose   compose(), over everything else of his but his pads and throws: the ten, the bang, the gold that sinks
@@ -25,6 +29,7 @@
       http://www.apache.org/licenses/LICENSE-2.0.txt
 */
 
+#include <QRandomGenerator>
 #include <algorithm>
 #include <cmath>
 
@@ -34,6 +39,8 @@
 #include "fixture.h"
 #include "scene.h"
 #include "doc.h"
+#include "inputoutputmap.h"
+#include "trackgold.h"                   // TRACK_APP_NEWYEAR_R730
 #if __has_include("trackaim.h")
 #include "trackaim.h"
 #define CONTROL_AIMS5 1
@@ -64,6 +71,18 @@
 #define MIDNIGHT_GOLD_HUE   "#~ff8a1c"   // red, green, blue as they go out on the DMX (a lamp's green and blue look much stronger than a screen's): gold ...
 #define MIDNIGHT_PALE_HUE   "#~ffb450"   // ... and the paler gold of a flash. White stays off: on the strobe lamps it is far too bright
 
+/* ---- the town hall's bells (TRACK_APP_NEWYEAR_R730) ---- */
+#define BELL_MOST           12
+#define BELL_RISE           0.35         // seconds a swell comes up in ...
+#define BELL_FALL           2.2          // ... and falls with (to a third in 2.4 s): the next stroke comes in the middle of it
+#define BELL_RUNS           0.20         // seconds it takes from the DJ to the back wall
+#define BELL_PEAK           0.95
+#define BELL_FLOOR          0.10         // the heads between two strokes: never quite dark
+#define BELL_WAITS          10000        // ms without a stroke: they are over ...
+#define BELL_AFTER          6000         // ... after the twelfth: it has rung out
+#define BELL_KEY            120000       // ms from the bang on that the key is a bell ...
+#define BELL_KEY_MORE       20000        // ... and at least so long after a stroke: never the count again while the town hall rings
+
 /* ---- ON TOP ---- */
 #define WHITE_HOLD          400          // TRACK_APP_WHITE_R718: ms: held so long, WHITE is off again when he lets go
 #define WHITE_PAGE_MS       3000         // "still held" (CONTROL_HAND_MS): nobody has said so for this long, the finger is gone ...
@@ -89,7 +108,7 @@ void TrackControl::countTell()
         m_trackedMs = e->m_clock.elapsed();      // TRACK_APP_CONTROLSTART_R719
     if (e->m_docTimer.isActive())
         return;                                  // TRACK_APP_CONTROLSTART_R719: an edit that settles in a moment: the keys do not blink for it
-    if (countReady() != m_countTold || why() != m_whyTold)       // (R719: nor why the others can not)
+    if (countReady() != m_countTold || bells() != m_bells.told || why() != m_whyTold)       // (R719: nor why the others can not)
         tell(false);
 }
 
@@ -102,6 +121,11 @@ bool TrackControl::countStays(const QString &why) const
 void TrackControl::midnight(int phase)
 {
     const qint64 now = e->m_clock.elapsed();
+    if (phase == 0 && bells())
+    {
+        countBell(m_hand);                       // TRACK_APP_NEWYEAR_R730: (a bell is a tap: how long he holds it is nothing)
+        return;
+    }
     if (phase == 0)
     {
         fingers().insert(FingerMidnight, now);
@@ -139,6 +163,11 @@ void TrackControl::midnight(int phase)
 
 void TrackControl::midnightTap()
 {
+    if (bells())
+    {
+        countBell(HandButton);                   // TRACK_APP_NEWYEAR_R730
+        return;
+    }
     if (counts() && e->m_clock.elapsed() - m_count.start < MIDNIGHT_TWICE)
         return;                                  // (a button that bounces)
     if (m_count.state != CountOff)
@@ -180,6 +209,81 @@ void TrackControl::countBegin(int hand, int late, bool held)
     tell(false);
 }
 
+/* ---- TRACK_APP_NEWYEAR_R730: the town hall's bells ---- */
+
+bool TrackControl::bells() const
+{
+    // from the bang until nobody rings any more. (TO THE DROP is another thing: its key is its own)
+    return m_bells.till > e->m_clock.elapsed() && countReady()
+        && (m_count.state == CountOff || m_count.state == CountBang || m_count.state == CountGlow || m_count.state == CountBells);
+}
+
+bool TrackControl::bellOver(qint64 now) const
+{
+    return now - m_bells.at >= (m_bells.n >= BELL_MOST ? BELL_AFTER : BELL_WAITS);
+}
+
+void TrackControl::countBell(int hand)
+{
+    const qint64 now = e->m_clock.elapsed();
+    if (m_bells.at >= 0 && now - m_bells.at < MIDNIGHT_TWICE)
+        return;                                  // (a finger that trembles, two of them, a line that comes twice)
+    if (m_count.state != CountBells)
+    {
+        // the first of them: out of the bang's gold, or over the room the engine has again
+        const bool engines = m_count.state == CountOff;
+        wake();
+        if (m_awake == false)
+            return;
+        if (engines || m_count.group.count() != m_lamps.count())
+            countLamps();
+        countTakes();
+        m_bells.late = engines;
+        m_bells.since = now;
+        m_bells.was = -1;
+        m_bells.from = m_bells.wasFrom = 0.0;
+        m_bells.quiet = ready() == false || stalled(now);
+        m_bells.beats = 0;
+        m_bells.title = e->m_trackTitle;
+        m_count.state = CountBells;
+        m_count.down = false;
+        m_count.hand = hand;
+        m_count.dark = -1;
+    }
+    else
+    {
+        // up from where the last one is by now
+        const qreal here = bellAt(now, 0.0);
+        m_bells.was = m_bells.at;
+        m_bells.wasFrom = m_bells.from;
+        m_bells.from = here;
+    }
+    m_bells.at = now;
+    m_bells.glowMs = -1;
+    m_bells.n = qMin(BELL_MOST, m_bells.n + 1);          // (he has counted one too many: it rings all the same)
+    m_bells.till = m_bells.n >= BELL_MOST ? now + BELL_KEY_MORE : qMax(m_bells.till, now + BELL_KEY_MORE);
+    frame();
+    log(QStringLiteral("midnight-bell:%1").arg(m_bells.n));
+    tell(true);
+    tell(false);
+}
+
+qreal TrackControl::bellAt(qint64 now, qreal away) const
+{
+    // one stroke is a swell from the light that is there: quick up, slowly down
+    const auto swell = [](qreal from, qreal x) {
+        const qreal u = qBound(0.0, x / BELL_RISE, 1.0);
+        return x < BELL_RISE ? from + (BELL_PEAK - from) * u * u * (3.0 - 2.0 * u) : BELL_PEAK * std::exp(-(x - BELL_RISE) / BELL_FALL);
+    };
+    if (m_bells.at < 0)
+        return 0.0;
+    const qreal x = qreal(now - m_bells.at) / 1000.0 - BELL_RUNS * away;
+    if (x >= 0.0)
+        return swell(m_bells.from, x);
+    // (it has not reached this lamp yet: there the one before it still falls)
+    return m_bells.was < 0 ? 0.0 : swell(m_bells.wasFrom, qMax(0.0, x + qreal(m_bells.at - m_bells.was) / 1000.0));
+}
+
 void TrackControl::countArm()
 {
     // held: TO THE DROP. Is no drop known ahead, holding it means nothing more than the tap did, and the ten seconds go on: a
@@ -209,6 +313,8 @@ void TrackControl::countOff(const QString &why)
     if (m_count.state == CountOff)
         return;
     const bool lit = counts();
+    if (why == QLatin1String("chip"))
+        m_bells.till = -1;                       // TRACK_APP_NEWYEAR_R730: he has put it away: the key is MIDNIGHT again
     m_count.state = CountOff;
     m_count.down = false;
     m_count.left = 0;
@@ -372,6 +478,15 @@ void TrackControl::countBeat(int beatInBar)
     if (m_count.state == CountArmed || m_count.state == CountDrop)
         tell(true);
     // a deck plays: the engine has the room again on the 1 after the gold, or after the glow that waited for it
+    // (TRACK_APP_NEWYEAR_R730: so it has after the bells, and at once when another track begins under them, or the music comes back)
+    if (m_count.state == CountBells)
+    {
+        m_bells.beats++;
+        const bool other = e->m_trackTitle != m_bells.title || (m_bells.quiet && m_bells.beats > 4);
+        if (beatInBar == 0 && ready() && (other || bellOver(e->m_clock.elapsed())))
+            countOff(other ? QStringLiteral("track") : QStringLiteral("1"));
+        return;
+    }
     const bool over = m_count.state == CountGlow || (m_count.state == CountBang && e->m_clock.elapsed() - m_count.start >= qint64(1000.0 * (10.0 + MIDNIGHT_GOLD)));
     if (over && beatInBar == 0 && ready())
         countOff(QStringLiteral("1"));
@@ -402,6 +517,11 @@ void TrackControl::countFrame(qint64 now)
         m_count.state = CountBang;
         emit e->controlBurst(QStringLiteral("MIDNIGHT"), 0.5, 0.0, 700);
         log(QStringLiteral("midnight-bang"));
+        // TRACK_APP_NEWYEAR_R730
+        m_bells.n = 0;
+        m_bells.at = m_bells.was = m_bells.glowMs = -1;
+        m_bells.till = trackBellNight(QDateTime::currentDateTime()) ? now + BELL_KEY : -1;
+        e->r730Bang();
         tell(false);
     }
     if (m_count.state == CountBang && t >= 10.0 + MIDNIGHT_GOLD)
@@ -415,6 +535,21 @@ void TrackControl::countFrame(qint64 now)
             tell(false);
         }
     }
+    if (m_count.state == CountBells)
+    {
+        // TRACK_APP_NEWYEAR_R730: he plays something else; or nobody has rung for a while, and no deck has a 1 to go on
+        if (resting() || stood() || m_line.on || (m_hands.isNull() == false && runs3()))
+            countOff(QStringLiteral("played"));
+        else if (bellOver(now) && e->m_blackout)
+            countOff(QStringLiteral("black"));
+        else if (bellOver(now) && (ready() == false || stalled(now)))
+        {
+            m_count.state = CountGlow;
+            m_bells.glowMs = now;
+            log(QStringLiteral("midnight-glow"));
+            tell(false);
+        }
+    }
     if (m_count.state == CountGlow && (e->m_blackout || resting() || stood() || m_line.on || (m_hands.isNull() == false && runs3())))
         countOff(QStringLiteral("played"));      // he plays something else
 }
@@ -422,10 +557,18 @@ void TrackControl::countFrame(qint64 now)
 QVariantMap TrackControl::count() const
 {
     QVariantMap m;
+    const qint64 now = e->m_clock.elapsed();
+    if (bells())
+    {
+        // TRACK_APP_NEWYEAR_R730: how many he has rung
+        m.insert(QStringLiteral("state"), QStringLiteral("bell"));
+        m.insert(QStringLiteral("left"), m_bells.n);
+        m.insert(QStringLiteral("frac"), m_count.state == CountBells ? bellAt(now, 0.0) : 0.0);
+        return m;
+    }
     if (m_count.state == CountOff)
         return m;
-    static const char *const states[] = { "", "count", "bang", "glow", "armed", "drop" };
-    const qint64 now = e->m_clock.elapsed();
+    static const char *const states[] = { "", "count", "bang", "glow", "armed", "drop", "bell" };
     const qreal t = qMax(0.0, qreal(now - m_count.start) / 1000.0);
     int left = 0;
     qreal frac = 0.0;
@@ -459,7 +602,7 @@ QVariantMap TrackControl::count() const
 bool TrackControl::countBars() const
 {
     // the bars' mirrors at home while they are lights in the count, and until the bang's light on them is out
-    return (m_count.state == CountRuns && m_count.down == false)
+    return (m_count.state == CountRuns && m_count.down == false) || m_count.state == CountBells          // (TRACK_APP_NEWYEAR_R730)
         || (m_count.state == CountBang && e->m_clock.elapsed() - m_count.start < qint64(1000.0 * (10.0 + MIDNIGHT_BARS + 0.2)));
 }
 
@@ -630,6 +773,26 @@ void TrackControl::countCompose(qint64 now)
         }
         return;
     }
+    if (m_count.state == CountBells)
+    {
+        // TRACK_APP_NEWYEAR_R730: the whole room in one swell, out from the DJ. The first one comes out of what there is: the bang's
+        // gold that sinks, or the engine's light
+        const qreal in = qreal(now - m_bells.since) / 1000.0, leaves = m_bells.late ? 0.0 : qBound(0.0, 1.0 - in / 1.5, 1.0);
+        const qreal left = leaves * qMax(0.0, 1.0 - (t - 10.0) / MIDNIGHT_GOLD) * 0.62, floor = e->m_blackout && bellOver(now) ? 0.0 : BELL_FLOOR;
+        for (int i = 0; i < m_lamps.count(); i++)
+        {
+            Lamp &p = m_lamps[i];
+            const qreal rest = m_bells.late && p.kind != Laser && p.kind != Bars ? p.m * qBound(0.0, 1.0 - in / BELL_RISE, 1.0) : 0.0;
+            qreal v = i < n && m_count.group.at(i) >= 0 ? bellAt(now + MIDNIGHT_LEAD, m_count.away.at(i)) : 0.0;
+            if (p.kind == Heads)
+                v = qMax(v, qMax(left, floor * qBound(0.0, in / BELL_RISE, 1.0))) * (m_bells.late ? there(p) : 1.0);
+            else if (p.kind == Minis)
+                v = qMax(v, 0.6 * left);
+            countPut(p, v);
+            p.m = rest;
+        }
+        return;
+    }
     // the bang, out from the DJ; then gold that sparkles and sinks. No deck: the heads glow on
     const bool glows = m_count.state == CountGlow;
     const int strobes = countOf(Strobes), step = int((t - 10.4) / MIDNIGHT_SPARK), turn = qMax(1, 2 * strobes - 2);
@@ -646,7 +809,8 @@ void TrackControl::countCompose(qint64 now)
         qreal v = 0.0;
         bool pale = x < 0.35;
         if (p.kind == Heads)
-            v = glows ? least : qMax(std::exp(-1.6 * x), 0.62) * (1.0 - sinks) + least * sinks;
+            v = glows ? (m_bells.glowMs < 0 ? least : least * qBound(BELL_FLOOR / MIDNIGHT_GLOW, qreal(now - m_bells.glowMs) / 3000.0, 1.0))        // (R730: up from the bells')
+              : qMax(std::exp(-1.6 * x), 0.62) * (1.0 - sinks) + least * sinks;
         else if (glows == false && p.kind == Bars)
             v = x < MIDNIGHT_BARS - MIDNIGHT_BANG_RUNS ? std::exp(-2.2 * x) : 0.0;
         else if (glows == false && p.kind == Minis)
@@ -987,3 +1151,342 @@ bool TrackEngine::controlMidnightReady() const { return m_control->countReady();
 void TrackEngine::controlMidnight(int phase) { m_control->midnight(phase); }
 bool TrackEngine::controlOnTop() const { return m_control->onTop(); }
 void TrackEngine::setControlOnTop(bool on) { m_control->setOnTop(on); }
+
+/* =====================================================================
+ *  TRACK_APP_NEWYEAR_R730: the first tracks of the year are gold
+ *
+ *  Tobias 12-28: gold and warm white with the disco ball for the first tracks after midnight on New Year's night, and never
+ *  otherwise. It begins on the first 1 of a track after 00:00 - with MIDNIGHT's bang under the count, so that the room is gold
+ *  when the engine has it back; without it too, in two seconds - and is over where the music changes: with the fourth
+ *  track, or the first new one after twelve minutes, or a new section after fifteen. trackgold.h says how the light becomes gold.
+ * ===================================================================== */
+
+QHash<int, int> TrackControl::golds()
+{
+    if (lamps())
+        countGold();
+    return m_gold;
+}
+
+void TrackControl::goldHis(TrackGold *gold) const
+{
+    // (what he plays in the room's own colours is gold as the room is)
+    for (TrackGold::Lamp &g : gold->lamps)
+    {
+        const Lamp *lamp = nullptr;
+        for (const Lamp &p : m_lamps)
+            if (p.fixture == g.fixture && m_awake)
+                lamp = &p;
+        const bool ball = m_ballWhite && m_ball.on && m_ball.heads.contains(g.fixture);
+        g.his = false;
+        if (ball || (lamp != nullptr && lamp->levelOn && (lamp->white || lamp->litWhite)))
+        {
+            g.his = true;
+            g.hisInk = TrackGold::Ink::of(1.0, 1.0, 1.0);
+            g.hisCodes = QSet<int>() << g.pale;
+        }
+        else if (lamp != nullptr && lamp->levelOn && lamp->colour.startsWith(QLatin1String("#~")))
+        {
+            bool ok = false;
+            const QString hex = lamp->colour.mid(2);
+            QVector<int> bytes;
+            for (int i = 0; i + 1 < hex.length(); i += 2)
+                bytes << hex.mid(i, 2).toInt(&ok, 16);
+            g.his = true;
+            g.hisCodes = QSet<int>(bytes.constBegin(), bytes.constEnd());
+            if (g.codes.isEmpty() && bytes.count() >= 3)
+                g.hisInk = TrackGold::Ink::of(bytes.at(0), bytes.at(1), bytes.at(2));
+        }
+    }
+}
+
+bool TrackEngine::r730Runs() const { return m_r730 != nullptr && m_r730->state == TrackGoldHand::Runs && m_r730->why.isEmpty(); }
+
+bool TrackEngine::r730Ball()
+{
+    // the first break that can have it has it; after that some of them, never by a count
+    m_r730->balls++;
+    return m_r730->balls == 1 || QRandomGenerator::global()->bounded(100) < 55;
+}
+
+void TrackEngine::r730Bang()
+{
+    if (trackBangHour(QDateTime::currentDateTime()) == false)
+        return;
+    if (m_r730 == nullptr)
+        m_r730 = new TrackGoldHand;
+    m_r730->bang = true;
+}
+
+void TrackEngine::r730Beat(int beatInBar, int secStart, const QString &state)
+{
+    TrackGoldHand *h = m_r730;
+    if (m_doc == nullptr || (h != nullptr && h->state == TrackGoldHand::Over))
+        return;
+    const qint64 now = m_clock.elapsed();
+    if (h == nullptr || h->state == TrackGoldHand::Waits)
+    {
+        if (beatInBar != 0)
+            return;
+        const QDateTime wall = QDateTime::currentDateTime();
+        if ((h == nullptr || h->bang == false) && trackGoldHour(wall) == false)
+            return;
+        // (a crash long after midnight: the gold has been, or its time has)
+        const qint64 since = QTime(0, 0).secsTo(wall.time());
+        if ((h == nullptr || h->bang == false) && since > GOLD_UP_LATE && now / 1000 < since - GOLD_UP_LATE)
+            return;
+        const QList<Universe *> all = m_doc->inputOutputMap() != nullptr ? m_doc->inputOutputMap()->universes() : QList<Universe *>();
+        if (all.isEmpty() || all.at(0) == nullptr)
+            return;
+        if (h == nullptr)
+            h = m_r730 = new TrackGoldHand;
+        h->state = TrackGoldHand::Runs;
+        h->startMs = h->trackMs = now;
+        h->tracks = 1;
+        h->title = m_trackTitle;
+        h->section = secStart;
+        h->sectionState = state;
+        h->layer.reset(new TrackGold);
+        h->layer->ms = m_control->counting() ? GOLD_TILE_MS : GOLD_COMES_MS;
+        logSignal(QStringLiteral("sig:gold:on"));
+        h->onBeat = true;
+        r730Watch();
+        h->onBeat = false;
+        return;
+    }
+    const bool track = m_trackTitle != h->title, section = track || secStart != h->section || state != h->sectionState;
+    if (track && now - h->trackMs > 60000)
+    {
+        h->tracks++;                     // (a deck that was only tried is no track)
+        h->trackMs = now;
+    }
+    h->title = m_trackTitle;
+    h->section = secStart;
+    h->sectionState = state;
+    const qint64 ran = now - h->startMs;
+    if ((track && (h->tracks > GOLD_TRACKS || ran >= GOLD_MOST_MS)) || (section && ran >= GOLD_LAST_MS))
+    {
+        h->state = TrackGoldHand::Over;
+        logSignal(QStringLiteral("sig:gold:off:%1:%2").arg(track ? QStringLiteral("track") : QStringLiteral("section")).arg(ran / 1000));
+        QMutexLocker locker(&h->layer->lock);
+        h->layer->ms = GOLD_COMES_MS;
+        h->layer->goal = 0.0;
+        return;
+    }
+    h->onBeat = true;
+    r730Watch();
+    h->onBeat = false;
+}
+
+void TrackEngine::r730Watch()
+{
+    // five times a second, and on every beat while it runs
+    TrackGoldHand *h = m_r730;
+    if (h == nullptr || h->layer.isNull() || m_doc == nullptr || m_docTimer.isActive())
+        return;
+    const QList<Universe *> all = m_doc->inputOutputMap() != nullptr ? m_doc->inputOutputMap()->universes() : QList<Universe *>();
+    Universe *universe = all.isEmpty() ? nullptr : all.at(0);
+    if (universe == nullptr)
+        return;
+    if (h->state == TrackGoldHand::Over)
+    {
+        QMutexLocker locker(&h->layer->lock);
+        const bool gone = h->layer->part <= 0.0 && h->layer->goal <= 0.0;
+        locker.unlock();
+        if (gone)
+        {
+            if (h->fader.isNull() == false)
+                h->fader->requestDelete();
+            h->fader.clear();
+            h->layer.clear();
+        }
+        return;
+    }
+    // his tile (a colour the engine remembers from last time is not his hand tonight) and everything that has the light instead of the show
+    // (both are drawn on a beat, and until then the engine's own colour is under the gold: it goes when theirs comes)
+    if (h->onBeat)
+    {
+        h->tile = (m_override.isEmpty() == false || m_overrideSet.isEmpty() == false) && m_colMemRecalled == false;
+        h->saved = savedActive();
+    }
+    const QString why = h->tile ? QStringLiteral("tile") : h->saved ? QStringLiteral("saved") : m_lastStage != 0 ? QStringLiteral("last-track")
+                      : m_startScene ? QStringLiteral("start-scene") : m_showOnNow == false || m_fullAuto == false ? QStringLiteral("show")
+                      : m_labActive || m_slabActive || m_clabActive || m_testTimer.isActive() ? QStringLiteral("lab") : QString();
+    // the lamps, as the show has them
+    QString rig;
+    for (const QString &key : std::as_const(m_groupOrder))
+    {
+        const QList<quint32> &fixtures = m_groups[key].fixtures;
+        rig += key + QLatin1Char(':');
+        for (quint32 id : fixtures)
+            rig += QString::number(id) + QLatin1Char(',');
+    }
+    const bool fresh = rig != h->rig;
+    if (fresh)
+    {
+        h->rig = rig;
+        h->told.clear();
+        const QHash<int, int> golds = m_control->golds();
+        QVector<TrackGold::Lamp> lamps;
+        for (const QString &key : std::as_const(m_groupOrder))
+        {
+            const TrackGroup g = m_groups.value(key);
+            for (quint32 id : g.fixtures)
+            {
+                Fixture *f = m_doc->fixture(id);
+                if (f == nullptr || f->universe() != 0)
+                    continue;
+                TrackGold::Lamp lamp;
+                lamp.fixture = id;
+                lamp.group = key;
+                lamp.dmx = int(f->address()) + 1;
+                lamp.strobe = g.strobes;
+                lamp.laser = g.patternDevice;
+                for (quint32 i = 0; i < f->channels(); i++)
+                {
+                    const QLCChannel *qch = f->channel(i);
+                    if (qch == nullptr)
+                        continue;
+                    TrackGold::Channel c;
+                    c.at = int(f->address() + i);
+                    c.zeroed = qch->group() == QLCChannel::Intensity ? f->forcedLTPChannels().contains(int(i)) == false : f->forcedHTPChannels().contains(int(i));
+                    if (g.patternDevice)
+                    {
+                        if (qch->name().startsWith(QLatin1String("Color Select"), Qt::CaseInsensitive))
+                            lamp.codes.append(c);
+                        else if (qch->name().startsWith(QLatin1String("Color Flow"), Qt::CaseInsensitive))
+                            lamp.flows.append(c);
+                    }
+                    else if (g.lasers)
+                    {
+                        if (qch->preset() == QLCChannel::ColorRGBMixer || qch->name().startsWith(QLatin1String("Laser Color"), Qt::CaseInsensitive))
+                            lamp.codes.append(c);
+                    }
+                    else if (qch->group() == QLCChannel::Intensity)
+                    {
+                        if (qch->colour() == QLCChannel::White || qch->name().compare(QLatin1String("White"), Qt::CaseInsensitive) == 0)
+                            lamp.white = lamp.white.at < 0 ? c : lamp.white;
+                        else if (qch->colour() == QLCChannel::Red)
+                            lamp.red = lamp.red.at < 0 ? c : lamp.red;
+                        else if (qch->colour() == QLCChannel::Green)
+                            lamp.green = lamp.green.at < 0 ? c : lamp.green;
+                        else if (qch->colour() == QLCChannel::Blue)
+                            lamp.blue = lamp.blue.at < 0 ? c : lamp.blue;
+                    }
+                }
+                if (lamp.codes.isEmpty() && (lamp.red.at < 0 || lamp.green.at < 0 || lamp.blue.at < 0))
+                    continue;            // (the hazer; a lamp without colours)
+                if (g.lasers && g.patternDevice == false)
+                {
+                    lamp.pale = GOLD_BAR_WHITE;
+                    const QMap<quint32, QMap<QString, uchar> > chans = g.colourValue.value(id);
+                    for (const QMap<QString, uchar> &c : chans)
+                        if (c.value(QStringLiteral("white"), 0) > 0)
+                            lamp.pale = c.value(QStringLiteral("white"));
+                    lamp.gold = golds.value(lamp.dmx, lamp.pale);
+                }
+                lamps.append(lamp);
+            }
+        }
+        QMutexLocker locker(&h->layer->lock);
+        h->layer->lamps = std::move(lamps);      // (moved: a copy still held here could be read while the universe's thread takes its own)
+    }
+    // the colours: the room's (and for a moment the one it had: a lamp is a frame late), the next track's when it comes in, the look's second
+    const qint64 now = m_clock.elapsed();
+    if (m_colour != h->room)
+    {
+        h->was = h->room;
+        h->wasMs = now;
+        h->room = m_colour;
+    }
+    QStringList rooms;
+    rooms << m_colour;
+    if (now - h->wasMs < 800)
+        rooms << h->was;
+    if (m_mixing)
+        rooms << m_nextColour;
+    const QString told = rooms.join(QLatin1Char(',')) + QLatin1Char('|') + m_partnerPick;
+    if (told != h->told)
+    {
+        h->told = told;
+        QHash<QString, QSet<int> > codes;        // "<group>|<fixture>" -> how its wheel says the room's colour
+        for (const TrackGold::Lamp &lamp : std::as_const(h->layer->lamps))
+            if (lamp.codes.isEmpty() == false && lamp.laser == false)
+                for (const QString &room : std::as_const(rooms))
+                {
+                    const QString own = colourForGroup(lamp.group, room);
+                    const QMap<quint32, QMap<QString, uchar> > chans = m_groups.value(lamp.group).colourValue.value(lamp.fixture);
+                    for (const QMap<QString, uchar> &c : chans)
+                        if (c.value(own, 0) > 0)
+                            codes[QString::number(lamp.fixture)].insert(int(c.value(own)));
+                }
+        QMutexLocker locker(&h->layer->lock);
+        TrackGold::Ink ink;
+        h->layer->rooms.clear();
+        h->layer->others.clear();
+        for (const QString &room : std::as_const(rooms))
+            if (TrackGold::inkOf(room, &ink))
+                h->layer->rooms.append(ink);
+        if (rooms.contains(m_partnerPick) == false && TrackGold::inkOf(m_partnerPick, &ink))
+            h->layer->others.append(ink);
+        h->layer->white = rooms.contains(QStringLiteral("white"));
+        for (TrackGold::Lamp &lamp : h->layer->lamps)
+            lamp.room = codes.value(QString::number(lamp.fixture));
+    }
+    r730His();
+    if (why != h->why)
+    {
+        logSignal(why.isEmpty() ? QStringLiteral("sig:gold:back") : QStringLiteral("sig:gold:rests:") + why);
+        h->why = why;
+        QMutexLocker locker(&h->layer->lock);
+        h->layer->ms = why.isEmpty() ? GOLD_BACK_MS : h->tile && m_control->pours().isEmpty() ? GOLD_TILE_MS : GOLD_RESTS_MS;
+    }
+    {
+        QMutexLocker locker(&h->layer->lock);
+        h->layer->goal = why.isEmpty() ? 1.0 : 0.0;
+        h->layer->on = true;
+    }
+    if (h->fader.isNull() || universe->faders().contains(h->fader) == false)
+    {
+        // over all the others, as FREEZE's: QLC+ asks it last. (A show that is loaded anew has new universes)
+        h->fader = universe->requestFader(Universe::SimpleDesk);
+        h->fader->setName(QStringLiteral("TRACK gold"));
+        const QSharedPointer<TrackGold> layer = h->layer;
+        connect(h->fader.data(), &GenericFader::preWriteData, h->fader.data(), [layer, universe](quint32, const QByteArray &wire) {
+            layer->frame(universe, wire);
+        }, Qt::DirectConnection);
+        h->fader->setMonitoring(true);
+    }
+}
+
+void TrackEngine::r730His()
+{
+    TrackGoldHand *h = m_r730;
+    if (h == nullptr || h->layer.isNull() || m_control == nullptr)
+        return;
+    QMutexLocker locker(&h->layer->lock);
+    m_control->goldHis(h->layer.data());
+    if (m_flash && m_r610On == false)
+        for (TrackGold::Lamp &lamp : h->layer->lamps)
+            if (lamp.strobe)
+            {
+                lamp.his = true;
+                lamp.hisInk = TrackGold::Ink::of(1.0, 1.0, 1.0);
+            }
+}
+
+void TrackEngine::r730End()
+{
+    TrackGoldHand *h = m_r730;
+    if (h == nullptr)
+        return;
+    if (h->layer.isNull() == false)
+    {
+        QMutexLocker locker(&h->layer->lock);
+        h->layer->on = false;
+    }
+    if (h->fader.isNull() == false)
+        h->fader->requestDelete();
+    delete h;
+    m_r730 = nullptr;
+}

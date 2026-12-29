@@ -201,6 +201,11 @@ public:
     void midnightTap();                                  // a controller's button: a tap
     void midnightIn();                                   // ... and the other one: the count to the drop, on and off
     QVariantMap count() const;                           // what the key shows
+    /* TRACK_APP_NEWYEAR_R730: the town hall's bells: from the bang on the same key is a bell (there too) */
+    bool bells() const;                                  // ... now
+    bool counting() const { return counts(); }           // the room is the count's, its bang's or the bells'
+    QHash<int, int> golds();                             // a laser bar -> what it calls yellow
+    void goldHis(struct TrackGold *gold) const;          // the lamps he lights in a colour of his own
     /* TRACK_APP_CONTROLSTART_R719 */
     void startBeat(const QString &state, int beat, int secStart, const QString &nextState, int beatsToNext, qreal bpm);      // tick(), over the start scene
     void startGoes();                                    // setStartScene(false)
@@ -549,12 +554,15 @@ private:
     QString pullTold() const;
 
     /* MIDNIGHT (trackcontrol5.cpp) */
-    enum CountState { CountOff = 0, CountRuns, CountBang, CountGlow, CountArmed, CountDrop };
-    bool counts() const { return m_count.state == CountRuns || m_count.state == CountBang || m_count.state == CountGlow; }      // by the clock on the wall
+    enum CountState { CountOff = 0, CountRuns, CountBang, CountGlow, CountArmed, CountDrop, CountBells };
+    bool counts() const { return m_count.state == CountRuns || m_count.state == CountBang || m_count.state == CountGlow || m_count.state == CountBells; }      // by the clock on the wall
     bool counted() const { return counts() || m_count.state == CountDrop; }                 // the room is the count's
     bool countStays(const QString &why) const;           // stop(): the deck or the track is gone, and the count goes on
     void countBegin(int hand, int late, bool held);
     void countArm();
+    void countBell(int hand);                            // TRACK_APP_NEWYEAR_R730: a tap of his in time with the town hall
+    qreal bellAt(qint64 now, qreal away) const;          // ... the swell, so far from the DJ
+    bool bellOver(qint64 now) const;                     // ... nobody rings any more
     void countOff(const QString &why);
     void countTakes();                                   // everything else he had running is over
     void countLamps();
@@ -756,6 +764,21 @@ private:
         int left = 0;                    // CountDrop, CountArmed: beats to the drop
         qint64 dark = -1;                // the bars are kept dark until then: their mirrors go back to the engine
     } m_count;
+    /* TRACK_APP_NEWYEAR_R730 */
+    struct
+    {
+        int n = 0;                       // the strokes so far, 0 .. 12
+        qint64 at = -1, was = -1;        // the last one, and the one before it
+        qreal from = 0.0, wasFrom = 0.0; // ... and the light they rose from
+        qint64 till = -1;                // so long the key is a bell
+        bool late = false;               // these came after the room was the engine's again: its light goes as theirs comes
+        qint64 since = -1;               // ... since then
+        bool quiet = false;              // no deck played when they began ...
+        int beats = 0;                   // ... beats since
+        QString title;
+        qint64 glowMs = -1;              // the glow after them has come up since
+        bool told = false;
+    } m_bells;
     QHash<int, int> m_gold;              // a laser bar -> what it calls yellow, and the rig that was read for
     QString m_goldKey;
     bool m_countTold = false;            // countReady(), as the page has heard it

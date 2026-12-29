@@ -45,6 +45,7 @@
 #include <QElapsedTimer>
 #include "trackstagepolicy.h"
 #include "trackbars.h"   // TRACK_APP_BARS_R728
+#include "trackcasambi.h"                // TRACK_APP_BRIDGE_R730
 #include "barcoverage.h" // C20261020: actual per-bar eye counts
 #include "showphrases.h"
 #include "programlottery.h"
@@ -2975,6 +2976,14 @@ private:
     struct TrackWireLog *m_r726 = nullptr;         // TRACK_APP_WIRELOG_R726 (trackcontrol6.cpp): what went out on the wire, a row a bar
     void r726Beat(const QString &state, int beat, bool one);
     void r726End();
+    struct TrackGoldHand *m_r730 = nullptr;        // TRACK_APP_NEWYEAR_R730 (trackcontrol5.cpp): the gold after midnight. Nothing of it exists on another night
+    void r730Beat(int beatInBar, int secStart, const QString &state);
+    void r730Watch();                    // does it step aside, and which colours are the room's?
+    void r730His();                      // ... and which lamps he has in a colour of his own
+    void r730Bang();                     // MIDNIGHT has gone off
+    void r730End();
+    bool r730Runs() const;
+    bool r730Ball();                     // a break that may have the disco ball
     struct TrackFreezeHand *m_r727 = nullptr;      // TRACK_APP_FREEZE_R727 (trackcontrol6.cpp): his finger on FREEZE, and the last beat's frames
     void r727Watch();                              // five times a second: the wire is listened to, the key told
     void r727Beat(int beat);                       // the beat is drawn: his finger is off, the light is back
@@ -4676,7 +4685,11 @@ private:
     qreal m_casSent = -1.0;                // ... the last progress sent
     qint64 m_casSentMs = -1;
     void casambiTick();
-    void casambiStart();
+    void casambiStart(bool ahead = false);
+    // TRACK_APP_BRIDGE_R730 (trackcasambi.h): the helper that waits, connected, from half an hour before closing
+    TrackCasambiAhead m_casAhead;
+    void casambiAheadTick();
+    void casambiAheadGo(const QString &why);
     // TRACK_APP_CASAMBIPAGE_R632: SETUP > CASAMBI's own helper (--page), and what LAST TRACK's did last
     static QString casambiConfig();
     static QString casambiNetwork();
@@ -4738,7 +4751,7 @@ private:
     int m_casMeasureGen = 0;
     /** LAST TRACK has (or is about to take) the Bluetooth connection: its helper runs, or it is armed with
      *  LAST TRACK LIGHTS ON and its helper not started yet */
-    bool casambiLastBusy() const { return m_casProc != nullptr || (m_lastStage > 0 && m_casTried == false && casambiOn()); }
+    bool casambiLastBusy() const { return (m_casProc != nullptr && m_casAhead.waits == false) || (m_lastStage > 0 && m_casTried == false && casambiOn()); }
     QString m_lastTitle;                   // the track that was made the last
     int m_lastOutro = -1;                  // its OUTRO flag, once played
     int m_lastBeatNow = 0;
