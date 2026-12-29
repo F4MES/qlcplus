@@ -315,7 +315,7 @@ private:
             if (x > box[0] - 0.03 && x < box[1] + 0.03 && y > box[2] - 0.025 && y < box[3] + 0.025)
                 return true;
         }
-        return false;
+        return trackSeenIn(trackSeenShelf(), x, y, 0.3);     // TRACK_APP_SHELF_R733
     }
     static double panOff(double a, double b) { return std::fabs(a - b) / 65536.0 * TRACK_AIM_PAN; }
     static double tiltOff(double a, double b) { return std::fabs(a - b) / 65536.0 * TRACK_AIM_TILT; }
@@ -485,6 +485,7 @@ private:
             double cost = 0.5 * s.dice() + (d < 3.2 ? 1.2 * (3.2 - d) : d > 6.5 ? 0.6 * (d - 6.5) : 0.0);
             cost += 0.45 * std::fabs(trackHandWrap(std::atan2(p.y - m_nose.y, p.x - m_nose.x) - m_turn));
             cost += 0.40 * std::fabs(m_sense * trackHandWrap(std::atan2(p.y - cy, p.x - cx) - now) - 1.1);
+            cost += trackSeenFloor(p.x, p.y) ? 0.0 : 2.5;    // TRACK_APP_SHELF_R733: where people are, not under the shelf or left of it
             for (const Spot &q : m_been)
                 cost += 0.35 * std::max(0.0, 3.0 - away(p, q));
             for (int j = 1; j <= 4; j++)
@@ -630,7 +631,7 @@ private:
                 follow(q, want, s);
             else
                 comes(q, std::max(want, m_way.front().c), s);
-            // a pillar stands in the way (or does in a moment: it is out before its light jumps to it): dark, where two others can see the place
+            // a pillar stands in the way (or does in a moment: it is out before its light jumps to it): dark, where another can see the place (TRACK_APP_SHELF_R733: was two)
             for (int j = 0; j < 2 && seen; j++)
             {
                 const Spot p = at(q.c + 0.14 * j);
@@ -639,7 +640,7 @@ private:
                 int others = 0;
                 for (const Body &o : m_body)
                     others += sees(o.dmx, p) ? 1 : 0;
-                seen = others < 2;
+                seen = others < 1;
             }
             const double to = q.on && seen ? 1.0 : 0.0;
             q.lit += trackHandClamp(to - q.lit, -s.dt / 0.05, s.dt / 0.08);
