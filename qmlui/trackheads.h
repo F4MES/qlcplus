@@ -80,6 +80,8 @@ public:
      *  light is taken from them, and nobody hops. Called on every frame; CONTROL's line goes before it. False: the room has not all seven */
     bool show(int id, double at, double rate, double way, double span, double part, bool open);
     void showOff();
+    /** TRACK_APP_PARTY_R731: where in the room (TrackParty::Place) the picture that show() is asked for next stands */
+    void showSpot(int spot);
     int shows() const { return m_showOn ? m_show.id : int(TrackShow::None); }
     /** What it asks of the motors (1 = all they can) when one of its beats takes so long */
     double showAsks(int id, double beatMs);
@@ -123,7 +125,7 @@ private:
     bool planOf(const Want &w, TrackFigPlan *plan) const;
     void letGo();
     TrackFigPlace target(int i, bool live);
-    const TrackShow &shared(int id);     // TRACK_APP_HEADSHOWS_R729: with who has which place
+    const TrackShow &shared(int id, int spot = TrackParty::Middle);     // TRACK_APP_HEADSHOWS_R729: with who has which place
     void lights(Universe *uni, bool own);
 
     Doc *m_doc;
@@ -144,6 +146,7 @@ private:
     double m_lineAt = 0.0, m_lineNow = 0.0, m_lineRate = 0.0;
     TrackShow m_show;                    // TRACK_APP_HEADSHOWS_R729
     QMap<int, TrackShow> m_shares;
+    int m_spot = TrackParty::Middle;     // TRACK_APP_PARTY_R731
     bool m_showOn = false, m_showOpen = false;
     double m_showAt = 0.0, m_showNow = 0.0, m_showRate = 0.0, m_showWay = 1.0, m_showSpan = 32.0;
     double m_showPart = 1.0, m_part = 1.0;

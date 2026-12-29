@@ -270,15 +270,23 @@ void TrackHeads::lineOff()
  * The same road as his line: another target for the seven, and the light glides over to it and back. What it has of its own: some places hang
  * higher than a person, and it takes light away from single heads - a team that hops, a head that turns over, a head that is more than about half
  * a metre beside its place. Everything else about the light is the engine's: the pump, the faders, BLACKOUT, his FLASH. */
-const TrackShow &TrackHeads::shared(int id)
+void TrackHeads::showSpot(int spot)
 {
-    const auto it = m_shares.constFind(id);
+    QMutexLocker locker(&m_lock);
+    m_spot = spot;
+}
+
+const TrackShow &TrackHeads::shared(int id, int spot)
+{
+    const int key = id + TrackShow::Count * spot;            // TRACK_APP_PARTY_R731
+    const auto it = m_shares.constFind(key);
     if (it != m_shares.constEnd())
         return it.value();
     TrackShow s;
     s.id = id;
+    s.spot = trackShowParty(id, spot, nullptr) ? spot : int(TrackParty::Middle);
     trackShowShare(&s);
-    return m_shares.insert(id, s).value();
+    return m_shares.insert(key, s).value();
 }
 
 double TrackHeads::showAsks(int id, double beatMs)
@@ -304,9 +312,10 @@ bool TrackHeads::show(int id, double at, double rate, double way, double span, d
     m_showSpan = span;
     m_showPart = part;
     m_showOpen = open;
-    if (m_showOn && m_show.id == id)
+    const TrackShow &next = shared(id, m_spot);
+    if (m_showOn && m_show.id == id && m_show.spot == next.spot)
         return true;
-    m_show = shared(id);
+    m_show = next;
     m_show.way = way;
     m_showNow = at;
     m_showOn = true;

@@ -45,6 +45,11 @@
 #include <QElapsedTimer>
 #include "trackstagepolicy.h"
 #include "trackbars.h"   // TRACK_APP_BARS_R728
+#include "trackbarways.h"   // TRACK_APP_BARWAYS_R731
+#include "trackkickwave.h"   // TRACK_APP_KICKWAVE_R731
+#include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
+#include "trackbarsink.h"   // TRACK_APP_BARS_R731
+#include "trackbarkick.h"   // TRACK_APP_BARS_R731
 #include "trackcasambi.h"                // TRACK_APP_BRIDGE_R730
 #include "barcoverage.h" // C20261020: actual per-bar eye counts
 #include "showphrases.h"
@@ -79,6 +84,7 @@ struct R711Beat                    // ... inside a beat the engine's own calls a
     TrackControl *control;
 };
 class TrackHeads;                  // TRACK_APP_ROOMFIGURES_R712 (trackheads.h)
+class TrackBarMirrors;             // TRACK_APP_BARWAYS_R731 (trackbarmirrors.h)
 struct MicTap;                     // R467_MIC_CHECK (track_runtime/miccheck.inc.cpp)
 class QSettings;
 class QRandomGenerator;
@@ -313,9 +319,11 @@ struct TrackMove
     qreal drawnE = -1.0;      // the energy this move was drawn at (-1 = m_movesEnergy's) - runde 264
     bool r671Up = false;      // TRACK_APP_STROBEDROP_R671: a drop's strobe walk brought up to a lamp a beat (not kept in a saved look)
     qreal sway = 0.0;        // R675: live soft halves/odd-even contrast, independent of pulse depth
+    int r730m = 0;           // TRACK_APP_BARWAYS_R731: how the laser bars' mirrors move under it (TrackBarWays::Way + 1), 0 not at all
     int r728 = 0;            // TRACK_APP_BARS_R728: the laser bars' picture (trackbars.h), 0 none; r728u: beats a step
     int r728u = 1;
     bool r728p = false;      // ... and it pumps on the kick
+    int r730 = 0;            // TRACK_APP_BARS_R731: a kick-chase's colours, its soft row, its steps a beat; or colours that stand
 };
 
 /** A figure for a group of moving heads: a hidden EFX run RELATIVE to the
@@ -1488,7 +1496,8 @@ public:
     QHash<int, qreal> m_r695Tops;        // ... the same with the highs (the Minis)
     QSet<QString> m_r695Keys;            // the groups that play them on this beat
     QHash<QString, int> m_r695Seen;      // ... the last quarter each has looked at
-    bool r536Owns(const QString &key) const { return m_r536Live && key == m_r536Key && heldFull(key) == false; }   // TRACK_APP_FIX_R574
+    bool r536Owns(const QString &key) const { return (m_r536Live && key == m_r536Key && heldFull(key) == false)   // TRACK_APP_FIX_R574
+                                                   || r730SnakeHas(key); }   // TRACK_APP_SNAKEWAKE_R731
     qreal r536PartOut(const QString &group, int index) const;
     bool r536StabFrame(qint64 now);
     int r534ChaseAt(int idx) const { return qMax(0, idx - m_r534Lag); }
@@ -1978,7 +1987,6 @@ protected:
     bool r507WavePhases(const QString &key, QVector<qreal> *phase) const;   // 0 by the DJ .. 1 the back wall
     bool r507WaveReady() const;                         // dropFormDecide: the map knows the wash whole
     bool r507WaveFree(const QString &key) const;        // his picks and the room's other owners: no wave
-    qreal r507WaveMaxMs() const;                        // the back wall's delay at this tempo
     bool r507WaveLand(int beat, qreal fader);           // the drop forms' landing: the kick-wave drop
     bool r507WaveHis() const;                           // his hand took the section: the wave ends
     bool r507WaveTakes(const QString &key) const;       // the kick-wave drop draws this wash itself
@@ -1986,7 +1994,6 @@ protected:
     void r507WaveBeat(int beat, bool isDrop, int beatInBar, qreal fader, bool hold, bool isCalm, bool still,
                       bool forceNext);
     int r507WavePartOf(const QString &slot) const;      // a dimmer part's index from its slot
-    qreal r507WaveRatio(const QString &group, int index);   // a head's pulse at its own time / the group's
     void r507WaveStop(const QString &why);
     int m_r507WaveFor = -1;                     // the kick-wave drop's landing beat (-1 none)
     QString m_r507WaveTitle;                    // ... of this track
@@ -1994,10 +2001,6 @@ protected:
     bool m_r507WaveOn = false;                  // it rolls on this beat's hit
     bool m_r507WaveLogged = false;
     QVector<qreal> m_r507WavePhase;             // per part: 0 the row by the DJ .. 1 the back wall
-    qint64 m_r507WaveCur = -1;                  // the group's pulse start last seen ...
-    qint64 m_r507WavePrev = -1;                 // ... and the one before (a late head shows its tail)
-    qreal m_r507WaveCurStrength = 1.0;
-    qreal m_r507WavePrevStrength = 1.0;
     // R507_DECL_SUCK
     // R507_SUCK_DECL (runde 507, SUCK): the build sucks the room in - "in the build's last 8 bars the
     // room goes dark from the back wall forwards ... then the drop lands on everything at once" (r507_suck.inc.cpp)
@@ -3114,6 +3117,14 @@ private:
     struct R728Bars
     {
         int figure = 0, last = -1, part = -1, cursor = -1, step = 0, from = 0, unit = 1;
+        bool sink = false;               // TRACK_APP_BARS_R731: drawn for a build whose roof sinks
+        bool stands = false;             // ... the colours stand still
+        bool landed = false;             // ... drawn for a drop's first two bars
+        int subs = 1;                    // ... steps between two beats (trackbarkick.h)
+        int run = 0;                     // ... a kick-chase: its kicks so far (Step: the bars)
+        int colours = 0;                 // ... its colours, and the soft row it runs over
+        bool base = false, turned = false, same = false;
+        int half = -1;                   // ... a kick-chase drop: the eight bars it was drawn for
         bool pump = false;               // every kick is a pump, 100 % and down to 1; else it stands, or steps and lets the last bars fall
         bool prog = false;               // one of the show's own programmes has this phrase (figure: what plays where it has none)
         bool form = false;               // a drop form's bars
@@ -3130,6 +3141,46 @@ private:
     void r728Plan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild,
                   int dropBar, qreal fader, bool quiet, bool hold);
     void r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop, bool isBreak, bool isBuild, qreal fader) const;
+    /* TRACK_APP_BARS_R731: the roof that sinks through a build. For: the drop it is drawn for. r730BarsSink(): one of the big ones is on */
+    int m_r730BarsFor = -1, m_r730BarsLast = -1;
+    QString m_r730BarsTrack;
+    bool r730BarsSink() const { return m_r728T.mode >= 4; }
+    void r730BarsPlan(const QSet<QString> &castSet, int beat, bool isBuild, const QString &nextState, qreal fader, bool quiet, bool hold);
+    bool r730BarsBeat(const QString &key, bool ours, bool inCast, int beat, bool isDrop, bool isBuild, int dropBar, qreal fader, bool hold);     // true: the mirrors are the roof's on this beat
+    void r730BarsCast(QSet<QString> &castSet, const QStringList &eligible, int beat, bool isDrop, bool isBuild) const;
+    int m_r730BarsUntil = -1;            // the drop it shot up on has the bars to this beat
+    /* ... the kick-chases. r730KickRuns(): one runs down the bars now (or will on the next kick) - for whoever has the mirrors */
+    bool m_r730Kick = false;
+    bool r730KickRuns() const { return m_r730Kick; }
+    int r730FormRun(int half) const;
+    void r730Colours(R728Bars &b, quint32 dice, qreal fader) const;
+    TrackBarKick::Bar r730Bar(const R728Bars &b, int bars, int place, qint64 now) const;
+    quint32 r730Scene(const QString &key, unsigned shelf, const QString &a, const QString &b);
+    bool r730Codes(const QString &key, unsigned shelf, const QString &a, const QString &b, QList<QVector<int> > *codes, QList<QList<quint32> > *eyes,
+                   QList<SceneValue> *rest) const;
+    void r730Eyes(const QString &key);
+    struct R730Live                      // the eyes of a kick-chase, written on every frame
+    {
+        QString key, id;                 // whose, and which colours
+        quint32 scene = 0xFFFFFFFFu;
+        QList<QVector<int> > codes;      // a bar: dark, the one, the other, the hue between
+        QList<QList<quint32> > eyes;     // a bar: its eyes, counted the same way in the room
+        QVector<int> now;
+    };
+    R730Live m_r730Live;
+    QString m_r730Base;                  // the group whose row stands at 1 % under its kick
+    /* ... what the bars have done so far, in beats, by the part (trackbarkick.h): what came too seldom comes sooner */
+    double m_r730Done[TrackBarKick::PartCount][TrackBarKick::DoesCount] = {};
+    int m_r730DoneBeat = -1;
+    static int r730Does(const R728Bars &b);
+    /* ... "brug evt. de farve-kombinationer vi har liket": the partner for a colour. The look's own where it has one (never a third colour in the room), else
+     *     one of those that fit, by how many of his saved looks have the two. The same answer for all who ask in one part of the song. group: one that
+     *     these lamps can show apart from the colour (orange is red on the laser bars) */
+    QString r730LikedPartner(const QString &colour, const QString &group = QString()) const;
+    int r730Likes(const QString &a, const QString &b) const;
+    static QStringList r730Weighed(const QStringList &pool, const QVector<int> &likes);
+    quint32 m_r730PairPart = 0;
+    mutable QHash<QString, QString> m_r730Pairs;
     int r728Form(const QString &key, int beat, int secStart, bool isDrop, int dropBar) const;
     void r728Move(const QString &key, TrackMove &mv, bool bare, bool isBreak, int beat, qreal fader, bool quiet);
     bool r728Takes(const QString &key) const;
@@ -3150,7 +3201,12 @@ private:
     struct R728Tilt
     {
         QString group;
-        int mode = 0;                    // 0 none, 1 a dip of the figure that runs, 2 a dip from home, 3 the roof's way up and home
+        int mode = 0;                    // 0 none, 1 a dip of the figure that runs, 2 a dip from home, 3 the roof's way up and home,
+                                         // 4 the roof that sinks through a build, 5 ... that shot up on the drop (TRACK_APP_BARS_R731)
+        int began = 0, whole = 0;        // (4: its first beat, and the beats from there to the drop)
+        qint64 beatAt = 0, seenAt = 0;   // (4: the beat it is on came here; the last frame)
+        int beatNo = 0;
+        bool dark = false, stop = false; // (4: the bars are dark, the mirrors go up; 5: at the slider's stop)
         quint32 fid = 0xFFFFFFFFu;
         qint64 t0 = 0, cutAt = -1;
         qreal ms = 0.0, depth = 0.0, now = 0.0, cutFrom = 0.0, h = 0.0, y = 127.0;
@@ -3161,7 +3217,37 @@ private:
     bool m_r728RiseSeen = false;
     static qreal r728Share(qreal energy);
     void r728Under(const QSet<QString> &castSet, const QSet<QString> &darkGroups, int beat, int secStart, int secEnd, bool isDrop, bool isBreak,
-                   int dropBar, qreal fader, bool quiet, bool hold);
+                   bool isBuild, int dropBar, qreal fader, bool quiet, bool hold);
+    /* TRACK_APP_BARWAYS_R731: how the bars' mirrors move, a layer under whatever light they have (trackbarways.h) */
+    TrackBarMirrors *m_r730Mirrors = nullptr;
+    TrackBarWays::Table m_r730Table;
+    struct R730Pick                      // what this stretch was drawn
+    {
+        int way = -1;                    // TrackBarWays::Way, -1: they stand at home
+        int from = 0, until = -1;        // beats
+        quint32 dice = 0;
+        bool big = false;                // in a big drop, a movement that goes under home
+        int section = -1;                // the section's first beat, when it was last drawn for a landing or a break
+    };
+    R730Pick m_r730Pick;
+    int m_r730WayWas = -1;               // the one before it: never twice running
+    QString m_r730WaysTrack;
+    int m_r730UnderAt = -1, m_r730Under = -1, m_r730UnderWas = -1;       // a drop's own draw: which of those under home, if any
+    int m_r730OutAt = -1;                // the beat they left the cast on
+    bool m_r730Up = false;               // the roof went up in the build's dark last beat
+    bool m_r730Roofs = false;            // a break's roof keeps the bars on stage
+    int m_r730Said = -2;
+    bool r730WaysOwn(const QString &key) const { return m_r730Pick.way >= 0 && key == dropFormBars(); }
+    QString r730WaysName(const QString &key) const;
+    int r730UnderDraw(int at, int land, qreal energy, bool rises);
+    void r730WaysPlan(const QSet<QString> &castSet, int beat, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, const QString &nextState,
+                      qreal fader, bool quiet, bool hold, bool forceNext, bool turns);
+    int r730WaysSaved(const QString &key) const;
+    void r730WaysBeat(const QSet<QString> &castSet, const QSet<QString> &darkGroups, int beat, int secEnd, qreal fader, bool quiet);
+    bool r730WaysSink(qint64 now);
+    void r730WaysStop();
+    QString r730WaysKey() const;
+    bool r730WaysAway(const QString &key) const;
     bool r728Frame(qint64 now);          // true: something moves
     quint32 r728TiltFx(const QString &key);
     void r728TiltStop();
@@ -3934,8 +4020,32 @@ public:
         double base = 1.0, stretch = 1.0;            // beats of music to one of its own: as drawn, and with SPEED
         bool told = false;
         QString track;
+        // TRACK_APP_PARTY_R731: where in the room it stands (TrackParty::Place), the section that was drawn for, and what the song had there before
+        int spot = 1, spotSec = -1;
+        int lands = 0;                   // TRACK_APP_CLIMB_R731: the last build's
     };
     R729Show m_r729;
+    void r730Place(int id, int secStart, int secEnd, int start, int back);
+    void r730Opens(int beat, int beatInBar, int secStart, int secEnd, qreal fader);      // TRACK_APP_CLIMB_R731: the climb is out: it goes on as the flower
+    /* TRACK_APP_SNAKEWAKE_R731: the snake wakes the strobe lamps (trackwake.h) */
+    struct R730Snake
+    {
+        bool drawn = false, live = false, told = false;      // for this snake; now
+        bool dark = false;               // the engine has the lamps in the dark this beat (before a drop)
+        double peak = 0.0;               // a lamp's light as the snake's head goes by
+        int spot = -1;                   // ... and what the round below was worked out for
+        double way = -1.0;
+        QString key;
+        std::vector<TrackWakePass> round;
+        std::vector<double> lit;         // each lamp's glow now: it comes up from the dark wherever the snake is as it begins, never in a step
+        qint64 at = -1;
+    };
+    R730Snake m_r730Snake;
+    bool r730SnakeHas(const QString &key) const { return m_r730Snake.live && key == m_r730Snake.key && heldFull(key) == false; }
+    void r730SnakeBeat(const QSet<QString> &castSet, qreal fader, bool quiet);
+    void r730SnakeCast(QSet<QString> &castSet, const QStringList &eligible);
+    void r730SnakeFrame();
+    qreal r730SnakeOut(const QString &group, int index) const;
     qreal m_r729Way = 1.0;
     bool m_r729Drop = false;             // the beat before was a drop's
     quint32 m_r729Held = 0xFFFFFFFFu;    // the programme the heads would have run under it
@@ -3950,6 +4060,28 @@ public:
     double r729Page(double at) const;
     void r729Frame();
     QString r729Name() const;
+    /* TRACK_APP_KICKWAVE_R731: now and then every kick rolls out through the room from the DJ (trackkickwave.h) */
+    struct R730Wave
+    {
+        bool on = false;                 // it rolls (R507's kick-wave drop has a state of its own, and the same lamps in `lag`)
+        QHash<QString, QVector<qreal> > lag;     // the groups it goes through on this beat, and how many beats after the kick each lamp has it
+        bool wide = false;               // the strobe lamps and the laser bars too
+        int sec = -1, line = -1, cursor = -1;    // the phrase it has been drawn for
+        int from = 0, until = 0, last = -1;      // where it rolls; the phrase line of the last one
+        int kind = -1;
+        QString track;
+    };
+    R730Wave m_r730Wave;
+    QHash<QString, TrackKickWave::Line> m_r730Line;      // what each group's pump was
+    bool m_r730Flag = false;             // the song's own flag here is a break's (it may play as a groove): the strobe lamps have its stabs and hits
+    bool r730WaveOn(const QString &key) const { return m_r730Wave.lag.contains(key); }
+    bool r730WaveLags(const QString &key, QVector<qreal> *lag) const;
+    void r730WavePlan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar,
+                      const QString &nextState, qreal fader, bool quiet, bool hold, bool stays, bool next);
+    bool r730WaveDraw(int beat, int start, int secStart, int secEnd, int kind, const QString &nextState, qreal fader);
+    void r730WaveJoin(const QSet<QString> &castSet, const QString &heads, bool isBreak, qreal fader);
+    void r730WaveEnd(const QString &why);
+    qreal r730WaveAt(const QString &group, int index, qreal pump);       // this lamp's pump now, where the group's is `pump`
     int r712Whole(const QString &key, quint32 aim) const;    // TRACK_APP_WHOLEFIGURE_R712: the beats of one whole round of what they draw now
     void r493EaseRelease(quint32 fid);
     Scene *r493EaseScene(const R493EaseHead &h) const;
@@ -4502,6 +4634,8 @@ private:
         int tier = -1, effects = 0, breakExtra = 0, buildStyle = 0;
         bool barsLead = false, drawAlone = false, grooveStrobes = false, floorRound = false;
         int show = -1;                   // TRACK_APP_HEADSHOWS_R729: the heads' programme (0 none of them; -1 not known)
+        int wave = -1;                   // TRACK_APP_KICKWAVE_R731: 1 its kicks rolled, 0 they did not
+        int spot = -1;                   // TRACK_APP_PARTY_R731: ... and where in the room
     };
     static bool r698Alike(const QVector<qreal> &sig, const QSet<int> &fp, const TrackLookMemory &mem);
     int m_r698At = -1;                   // the beat a part of the song came back on (this beat only)

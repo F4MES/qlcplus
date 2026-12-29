@@ -7,20 +7,22 @@
 #ifndef TRACKBARS_H
 #define TRACKBARS_H
 
-#include <cmath>
+#include <cmath>    // (Packet, Step and KickFill are drawn by trackbarkick.h, and KickRun since R731)
 
 struct TrackBars
 {
     enum Figure { None = 0, Whole, OddEven, OutIn, Fill, Face, Clump, Round, KickRun,
                   Roof, ByBar, Slide, Mirror, Wander, Fan, Gap, Roll,
-                  Quarters, Swap, Diagonal, Count };
+                  Quarters, Swap, Diagonal,
+                  Packet, Step, KickFill, Count };       // TRACK_APP_BARS_R731 (last: saved looks keep the numbers they have; trackbarkick.h)
     enum Eye { Dark = 0, One, Other, Between };          // the look's colour, its partner, the hue between the two
 
     static const char *name(int figure)
     {
         static const char *const names[Count] = { "", "whole", "odd-even", "out-in", "fill", "wall-shelf", "clump", "round", "kick-run",
                                                   "roof", "roof-bars", "roof-slide", "roof-mirror", "roof-wander", "roof-fan", "roof-gap", "roof-roll",
-                                                  "quarters", "halves-swap", "diagonal" };
+                                                  "quarters", "halves-swap", "diagonal",
+                                                  "kick-packet", "kick-step", "kick-fill" };
         return figure > 0 && figure < Count ? names[figure] : "";
     }
 
@@ -28,7 +30,9 @@ struct TrackBars
     static bool fits(int bars) { return bars == 4 || bars == 6; }
 
     static bool allLit(int figure) { return figure >= Roof && figure <= Roll; }
-    static bool onEyes(int figure) { return figure > Roof && figure < Count; }       // the picture is the eyes' own codes, the row is whole
+    static bool onEyes(int figure) { return figure > Roof && figure < Packet; }      // the picture is the eyes' own codes, the row is whole
+    static bool runs(int figure) { return figure == KickRun || figure >= Packet; }   // a kick-chase: every kick sends its light down the row (R731)
+    static bool walks(int figure) { return figure > Whole && figure < KickRun; }     // bars that are lit in turn
     static bool twoColours(int figure) { return figure > Roof && figure < Gap; }     // nothing to see in one colour
 
     static int wrap(int step, int round) { return round < 1 ? 0 : ((step % round) + round) % round; }
@@ -85,7 +89,7 @@ struct TrackBars
         {
             case OddEven: return (bar % 2 != 0) == odd;
             case OutIn: return (bar < pairs ? pairs - 1 - bar : bar - pairs) == toAndFro(step, pairs);
-            case Fill: return bar / 2 <= toAndFro(step, pairs);
+            case Fill: return bar / 2 <= toAndFro(step, pairs);          // (R731: only a look he saved has it still)
             case Face: return shelf != 0 ? (((shelf >> bar) & 1u) != 0) == odd : (bar >= pairs) == odd;
             case Clump:
             {
