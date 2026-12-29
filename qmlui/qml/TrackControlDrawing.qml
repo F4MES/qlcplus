@@ -86,6 +86,9 @@ Canvas
             }
             else if (k === "PILLAR") { draw("M8 3h8M8 21h8M9.7 3v18M14.3 3v18"); c.globalAlpha = 0.7; draw("M6 8.2a6 6 0 0 0 0 7.6M18 8.2a6 6 0 0 1 0 7.6"); c.globalAlpha = 0.45; draw("M3.1 5.7a10 10 0 0 0 0 12.6M20.9 5.7a10 10 0 0 1 0 12.6") }     // TRACK_APP_PILLAR_R717
             else if (k === "SNAKE") { draw("M3.5 19.5c4 2.6 8.6 1.2 8 -2.6s-6 -4.2 -4.6 -8.2 6.6 -4.4 9.6 -2.6"); full(18.4, 7.3, 3) }      // TRACK_APP_SNAKE_R727
+            else if (k === "HOP") { draw("M4.4 15.5C5.4 6.6 11 6.6 12 15.500"); draw("M12 15.5C13 9 18.200 9 19.400 15.500"); full(4.4, 18.4, 2.6); round(12, 18.4, 2.2); round(19.4, 18.4, 2.2) }      // TRACK_APP_HOP_R733
+            else if (k === "THUNDER") { draw("M6.6 13.6a4.2 4.2 0 0 1 .5 -8.3 5.6 5.6 0 0 1 10.6 .9 3.8 3.8 0 0 1 .3 7.4"); c.beginPath(); c.moveTo(13.4, 9); c.lineTo(8.6, 16); c.lineTo(11.8, 16); c.lineTo(10.4, 22.5); c.lineTo(16, 14); c.lineTo(12.7, 14); c.closePath(); c.fillStyle = ink; c.fill() }      // TRACK_APP_THUNDER_R733
+            else if (k === "GAMES") { draw("M4 3v9M20 12v9"); full(12, 12, 2.6); c.globalAlpha = 0.45; draw("M4.8 8.5L9.6 11M14.4 13L19.2 15.5") }      // TRACK_APP_GAMES_R733
             else if (k === "HARP") { draw("M3 6h18M3 10h18M3 14h18M3 18h18"); c.lineWidth = 2.6; draw("M12 3c2 3 -2 5 0 9s-1 6 0 9") }
             else if (k === "FIRE") draw("M12 21.5c-4 0 -6.6 -2.7 -6.6 -6.3 0 -3.9 3.2 -5.6 3.6 -9.7C11.8 7 13 9.2 13 11.3c1 -.7 1.5 -1.7 1.6 -3 2.5 1.9 4 4.3 4 7 0 3.6 -2.6 6.2 -6.6 6.2z")
             else if (k === "LASER") { draw("M3.5 4v16M3.5 6h16M3.5 10.7h11.5M3.5 15.3h7.5M3.5 20h3.5"); full(20, 6, 2.2); full(15.5, 10.7, 2.2); full(11.5, 15.3, 2.2); full(7.5, 20, 2.2) }

@@ -28,6 +28,7 @@ Rectangle
     readonly property color ink: gold ? host.page.cGoldInk : "#FFFFFF"
     readonly property int drop: host ? host.dropIn(word) : 0        // TRACK_APP_LANDDROP_R726
     property int tappedAt: -4
+    signal game()                               // TRACK_APP_GAMES_R733: GAMES opens a card of its own
     radius: host ? host.page.tileR : 8
     color: gold ? host.page.cGold : fin.down ? "#3A3A45" : "#2B2B33"
     opacity: can || state_ > 0 ? 1 : 0.3
@@ -72,7 +73,8 @@ Rectangle
         {
             if (ids.length > 1 || tile.host.page.bounced(tile.tappedAt)) return
             tile.tappedAt = tile.host.page.tapTaken()
-            tile.host.engine.controlKeyTap(tile.word)
+            if (tile.word === "GAMES") tile.game()
+            else tile.host.engine.controlKeyTap(tile.word)
             tile.host.wake(200)
         }
     }

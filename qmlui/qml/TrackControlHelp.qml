@@ -26,6 +26,9 @@ Rectangle
         "SPIN": qsTr("Turn the room like a record. A flick and it runs in time; a flick back spins it back and lands on the 1."),
         "PILLAR": qsTr("The heads beat on the pillar with the kick. Pull out from it: the light runs out in rings. Let go: it bursts through the room on the 1."),
         "SNAKE": qsTr("The heads trail your finger. Let go: it winds on round the room and bursts on the drop."),        // TRACK_APP_SNAKE_R727
+        "HOP": qsTr("The heads take turns on the kick: one team blinks where it stands, the others go to a new place in the dark. Hold a finger in the room: they blink there."),        // TRACK_APP_HOP_R733
+        "THUNDER": qsTr("A storm that follows the music. Tap: lightning strikes there. Hold it and let go: all the lamps, on the drop when it is near."),        // TRACK_APP_THUNDER_R733
+        "GAMES": qsTr("Two phones play in the room: ping-pong, a bomb, a duel. They scan the code. Tap again and it is over."),        // TRACK_APP_GAMES_R733
         "HARP": qsTr("Draw a finger across the laser beams. Let go: all you touched ring together on the 1."),
         "LASER": qsTr("The laser bars' beams are where your finger is. Go to the side and they tip up.") })
     readonly property var lines:

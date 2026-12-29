@@ -35,7 +35,8 @@ Rectangle
     readonly property var keysOn: host.three ? engine.controlKeysOn : []        // ... and has a lamp that is on
     readonly property string chosen: host.three ? engine.controlKey : ""
     // (LASER needs no beat: a deck that stands still does not end it)
-    function plays(word) { return keysOn.indexOf(word) >= 0 && (host.plays || (word === "LASER" && host.ready)) }
+    // (TRACK_APP_GAMES_R733: GAMES asks for no deck, as MIDNIGHT)
+    function plays(word) { return keysOn.indexOf(word) >= 0 && (host.plays || (word === "LASER" && host.ready) || (word === "GAMES" && (host.nightReady || host.ready))) }
     readonly property int golds: { var n = 0; for (var i = 0; i < keys.length; i++) if (keys[i] === chosen || host.goes(keys[i]) > 0) n++; return n }
 
     // ---------------------------------------------------------------- WHERE EVERYTHING STANDS: the room, the strip, DARK and the block as on every page
@@ -48,9 +49,20 @@ Rectangle
     readonly property bool thirds: host.keyW >= 3 * 84
     readonly property var nine: thirds ? [ "SPIN", "HARP", "LASER", "ROULETTE", "PILLAR", "SNAKE", "FIRE", "BOUNCE", "SWING" ]
                                        : [ "SNAKE", "", "SPIN", "PILLAR", "HARP", "LASER", "ROULETTE", "FIRE", "BOUNCE", "SWING" ]
+    // TRACK_APP_THUNDER_R733: ten and more, one layout for all: in this order, three a row (two where that is too narrow for their words), and a last row that is not
+    // full has its keys wider. A new key: its word here
+    readonly property var order: [ "SPIN", "HARP", "LASER", "ROULETTE", "PILLAR", "SNAKE", "FIRE", "BOUNCE", "SWING", "THUNDER", "HOP", "GAMES" ].filter(k => keys.indexOf(k) >= 0)
+    readonly property bool many: order.length > 9 && order.length === keys.length
+    readonly property int across: thirds ? 3 : 2
     readonly property bool grid: keys.length === 9 && nine.every(k => k === "" || keys.indexOf(k) >= 0)
     function atKey(word)
     {
+        if (many)
+        {
+            var on = order.indexOf(word), down = Math.ceil(order.length / across), full = host.freeH + host.g + host.atBlock.height, kh = (full - (down - 1) * host.g) / down
+            var ky = host.pad + Math.floor(on / across) * (kh + host.g), left = order.length % across
+            return host.beside(Qt.rect(host.keyX, Math.round(ky), host.keyW, Math.round(ky + kh) - Math.round(ky)), on % across, left > 0 && on >= order.length - left ? left : across, host.cg)
+        }
         if (grid)
         {
             var at = nine.indexOf(word), n = thirds ? 3 : 2, lines = thirds ? 3 : 5, all = host.freeH + host.g + host.atBlock.height, th = (all - (lines - 1) * host.g) / lines
@@ -83,7 +95,7 @@ Rectangle
         x: three.host.atFloor.x; y: three.host.atFloor.y; width: three.host.atFloor.width; height: three.host.atFloor.height
         radius: three.page.tileR
         color: "#07070A"
-        opacity: three.host.plays || surfFin.on ? 1 : 0.32
+        opacity: three.host.plays || surfFin.on || games.shown ? 1 : 0.32
         clip: true
 
         // his fingers, by the touch point's number: { chip, px, py: where it landed, key, n: its number for the engine, touch, u, v }
@@ -107,7 +119,7 @@ Rectangle
         }
         function start(id, x, y)
         {
-            var f = hand[id], key = three.engine.controlKey
+            var f = hand[id], key = games.runs ? "GAMES" : three.engine.controlKey          // (TRACK_APP_GAMES_R733: under a game his fingers are the bats)
             f.chip = ""; f.u = floor.inX(x); f.v = floor.inY(y)
             if (key !== "")
             {
@@ -194,7 +206,7 @@ Rectangle
         function stopped()
         {
             for (var i in hand)
-                if (hand[i].key !== "LASER" && hand[i].chip === "") { var p = surfFin.at[i]; leave(parseInt(i), 3, p[0], p[1]) }
+                if (hand[i].key !== "LASER" && hand[i].key !== "GAMES" && hand[i].chip === "") { var p = surfFin.at[i]; leave(parseInt(i), 3, p[0], p[1]) }
         }
         function still()
         {
@@ -249,7 +261,7 @@ Rectangle
             id: surfFin
             parent: surfPlace
             // (what takes his fingers away takes them all; only a deck that stops leaves LASER's)
-            on: three.live && !three.page.midiLearnOn && (three.host.plays || chips.count > 0 || three.plays("LASER"))
+            on: three.live && !three.page.midiLearnOn && (three.host.plays || chips.count > 0 || three.plays("LASER") || games.runs) && !games.shown
             onEach: (id, phase, x, y) =>
             {
                 if (phase === 0) surface.land(id, x, y)
@@ -331,12 +343,14 @@ Rectangle
             host: three.host
             readonly property rect at: three.atKey(word)
             x: at.x; y: at.y; width: at.width; height: at.height
-            wide: three.grid ? three.nine[1] === "" && word === "SNAKE" : !three.pairs && three.over.indexOf(word) >= 0
+            wide: three.many ? height < 1.35 * width && height < 100 * three.host.ks : three.grid ? three.nine[1] === "" && word === "SNAKE" : !three.pairs && three.over.indexOf(word) >= 0
             can: three.plays(word)
-            chosen: three.chosen === word
+            chosen: word === "GAMES" ? games.up || games.open : three.chosen === word
+            onGame: games.tap()                  // TRACK_APP_GAMES_R733
             others: three.golds > 1
         }
     }
+    TrackControlGames { id: games; z: 3; host: three.host; seen: three.live && three.keys.indexOf("GAMES") >= 0; x: surface.x; y: surface.y; width: surface.width; height: surface.height }        // TRACK_APP_GAMES_R733
     TrackControlDark { host: three.host; x: three.host.atDark.x; y: three.host.atDark.y; width: three.host.atDark.width; height: three.host.atDark.height }
     TrackControlWhite { host: three.host; visible: three.host.hasWhite; x: three.host.atWhite.x; y: three.host.atWhite.y; width: three.host.atWhite.width; height: three.host.atWhite.height }     // TRACK_APP_WHITE_R718
     TrackControlTop { host: three.host; visible: three.host.hasTop; x: three.host.atTop.x; y: three.host.atTop.y; width: three.host.atTop.width; height: three.host.atTop.height }     // TRACK_APP_ONTOP_R717

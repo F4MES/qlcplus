@@ -86,7 +86,7 @@ Item
     readonly property int line: two && engine.controlFigure.points !== undefined ? engine.controlFigure.state : 0
     // TRACK_APP_HANDS_R714: page 3
     readonly property bool three: two && engine.controlKeys !== undefined && engine.controlKeys.length > 0
-    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP", "PILLAR", "SNAKE" ]
+    readonly property var handWords: [ "TWO FINGERS", "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "HARP", "PILLAR", "SNAKE", "THUNDER", "HOP", "GAMES" ]
     // TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717: two that need no music. An engine without them: no key
     readonly property bool hasNight: has && engine.controlMidnightReady !== undefined
     readonly property bool nightReady: hasNight && engine.controlMidnightReady === true

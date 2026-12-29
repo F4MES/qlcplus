@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<!-- TRACK_APP_GAMES_R733: a guest's phone in a game (PONG, BOMB, DUEL). Served at /play?<key> by QLC+'s web server (webaccess: trackguestdoor.h). It can play
+     and nothing else: its socket, /play/ws?<key>, knows four words (trackphoneguest.cpp), and the key is dead when the game is over. His own phone shows the
+     same page inside TRACK's (track_remote.html), with &own after the key. All that counts is the engine's (trackgame.h); here it is drawn, his own end below. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0D"><title>TRACK game</title>
+<style>
+html,body{margin:0;height:100%;background:#0A0A0D;color:#fff;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+</style></head><body><canvas id="c" role="img" aria-label="The game"></canvas>
+<script>
+(() => {
+'use strict';
+const key = location.search.slice(1, 9), OWN = /&own/.test(location.search), COL = {blue: '#2f8dff', red: '#ff2f4a', cyan: '#30d0e0', green: '#30d060', magenta: '#e040d0', orange: '#ff8a28'};
+const cv = document.getElementById('c'), g = cv.getContext('2d'), now = () => performance.now(), CL = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+let me = ''; try { me = sessionStorage.getItem('trackGame') || ''; } catch (e) {}
+if (!/^[a-z0-9]{8}$/.test(me)) { me = (Math.random().toString(36).slice(2) + 'aaaaaaaa').slice(0, 8); try { sessionStorage.setItem('trackGame', me); } catch (e) {} }
+
+/* ---------------- the line: 25 words a second, never more than three on their way ---------------- */
+let ws = null, open = 0, sentAt = [], rtt = 20, M = null, at = 0, heard = now(), over = false, last = null, mine = null, moved = false, flashAt = 0, tapped = false, sky = 0;
+function link() {
+  if (over) return;
+  try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/ws?' + key); } catch (e) { return void setTimeout(link, 700); }
+  const w = ws; sentAt = [];
+  w.onmessage = e => { if (w !== ws) return; const t = now(); heard = t; if (sentAt.length) rtt = .8 * rtt + .2 * Math.min(300, t - sentAt.shift()); let m; try { m = JSON.parse(e.data); } catch (x) { return; } take(m, t); };
+  w.onclose = () => { if (w !== ws) return; ws = null; if (!over) setTimeout(link, 500); };
+}
+function say(what) { if (!ws || ws.readyState !== 1) return false; ws.send(me + '|' + what); sentAt.push(now()); return true; }
+function take(m, t) {
+  if (m.state === 'over') { over = true; M = null; if (ws) ws.close(); return; }
+  if (!last || last.name !== m.name || m.state === 'open') { last = null; }
+  const was = M; M = m; at = t;
+  if (m.state === 'serve' || m.state === 'open') { flashAt = 0; tapped = false; }
+  if (m.name === 'DUEL' && !flashAt && (m.state === 'dark' && m.now < 9000 || m.state === 'go')) flashAt = t + Math.max(0, m.now - rtt / 2);          // (each phone flashes with the room, and counts from its own flash)
+  if (m.state === 'dark' && m.now > 9000 && flashAt && t > flashAt + 2000) flashAt = tapped = 0;
+  if (m.state === 'end' && m.win >= 0) last = {name: m.name, win: m.win, seat: m.seat, m, at: last ? last.at : t};
+  if (was && m.seat >= 0 && m['h' + m.seat] && !was['h' + m.seat] && navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
+}
+setInterval(() => {
+  if (over || !ws || ws.readyState !== 1 || sentAt.length > 2 && now() - heard < 1500) return;
+  if (moved && mine !== null) { moved = false; say('m|' + Math.round(mine * 1000)); } else say('s');
+}, 40);
+addEventListener('pagehide', () => say('q'));
+
+/* ---------------- his finger ---------------- */
+let y0 = 0, thrown = false, down = false;
+const side = () => M && M.seat >= 0 ? M.seat : 0, L = () => M.left, R = () => M.right;
+/* across the screen: the place in the room; who stands at the back sees it from the other side */
+const X = u => { const k = (u - L()) / (R() - L()); return W * (.13 + .74 * (side() ? 1 - k : k)); }, U = x => { const k = CL((x / W - .13) / .74); return L() + (R() - L()) * (side() ? 1 - k : k); };
+const Y = v => { const k = (v - M.y0) / (M.y1 - M.y0); return H * (side() ? .2 + .62 * k : .82 - .62 * k); };
+cv.addEventListener('pointerdown', e => { e.preventDefault(); if (!M || M.seat < 0 || down) return; down = true; y0 = e.clientY * D; thrown = false; try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+  if (M.name === 'PONG') { mine = U(e.clientX * D); moved = true; }
+  if (M.name === 'DUEL' && !tapped && (M.state === 'dark' || M.state === 'go')) { const t = Math.min(now(), e.timeStamp > 0 ? e.timeStamp : now()), ms = flashAt && t >= flashAt ? Math.max(1, Math.round(t - flashAt)) : 0; if (say('a|' + ms)) tapped = true; } });
+cv.addEventListener('pointermove', e => { if (!down || !M) return;
+  if (M.name === 'PONG') { const u = U(e.clientX * D); if (u !== mine) { mine = u; moved = true; } }
+  if (M.name === 'BOMB' && !thrown && y0 - e.clientY * D > 26 * D && M.has === M.seat && M.state === 'hold' && M.can) { thrown = true; say('a|1'); } });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => cv.addEventListener(t, () => { down = false; }));
+
+/* ---------------- the picture ---------------- */
+let W = 1, H = 1, D = 1;
+const fit = () => { D = Math.min(2, devicePixelRatio || 1); W = cv.width = Math.round(innerWidth * D); H = cv.height = Math.round(innerHeight * D); }; addEventListener('resize', fit); fit();
+const text = (s, x, y, px, c, w = 800) => { g.fillStyle = c; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = w + ' ' + px + 'px system-ui,sans-serif'; const m = g.measureText(s).width, most = W * .9; if (m > most) g.font = w + ' ' + px * most / m + 'px system-ui,sans-serif'; g.fillText(s, x, y); };
+const dot = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }, hue = i => COL[M && M['c' + i]] || ['#ff2f4a', '#2f8dff'][i];
+const pill = (x, y, w, h, c) => { g.fillStyle = c; g.beginPath(); if (g.roundRect) g.roundRect(x - w / 2, y - h / 2, w, h, h / 2); else g.rect(x - w / 2, y - h / 2, w, h); g.fill(); };
+const secs = ms => (ms / 1000).toFixed(3) + ' s';
+function result(r, m) {
+  const won = r.win === r.seat, c = COL[r.m['c' + r.win]] || '#fff';
+  g.globalAlpha = .55; g.fillStyle = c; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+  text(r.seat < 0 ? r.m['c' + r.win].toUpperCase() + ' WON' : won ? 'YOU WON' : 'YOU LOST', W / 2, H * .4, W * .16, '#fff');
+  if (r.name === 'PONG') text(r.m['p' + Math.max(0, r.seat)] + ' – ' + r.m['p' + (r.seat > 0 ? 0 : 1)], W / 2, H * .52, W * .13, '#fff');
+  if (r.name === 'DUEL') { const a = Math.max(0, r.seat); text(r.m.early >= 0 ? (r.m.early === r.seat ? 'TOO EARLY' : 'THE OTHER WAS TOO EARLY') : r.m['t' + a] > 0 ? secs(r.m['t' + a]) : '', W / 2, H * .5, W * .08, '#fff'); }
+}
+function draw() {
+  requestAnimationFrame(draw);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0A0A0D'; g.fillRect(0, 0, W, H); const t = now();
+  if (over) { if (last) result(last); else text('THE GAME IS OVER', W / 2, H * .4, W * .09, '#fff'); if (!OWN) text(last ? 'THE GAME IS OVER' : 'SCAN THE NEXT CODE TO PLAY', W / 2, H * .66, W * .05, '#c9ccd6', 600); return; }
+  if (!M || t - heard > 2500) return void text(t - heard > 2500 ? 'NO CONNECTION' : '', W / 2, H * .42, W * .09, '#8b90a0');
+  const s = side(), o = 1 - s, dt = Math.min(200, t - at + rtt / 2);
+  if (M.seat < 0) text('BOTH ENDS ARE TAKEN', W / 2, H * .95, W * .055, '#8b90a0');
+  if (M.state === 'end') return result(last, M);
+  if (M.state === 'open') { text(M.name, W / 2, H * .2, W * .2, '#fff'); if (M.seat >= 0) { dot(W / 2, H * .46, W * .1, hue(s)); text(s ? 'YOU STAND AT THE BACK WALL' : 'YOU STAND BY THE DJ', W / 2, H * .6, W * .06, '#fff', 700); }
+    text(M['w' + o] === 1 ? 'GET READY' : 'WAITING FOR THE OTHER ONE', W / 2, H * .68, W * .05, '#a9aebb', 600); text({PONG: 'Be where the ball lands. First to three.', BOMB: 'Swipe up to throw the bomb. Do not have it when it goes off.', DUEL: 'Tap when the room flashes. Not before.'}[M.name] || '', W / 2, H * .78, W * .045, '#a9aebb', 500); return; }
+  if (M.name === 'PONG') pong(s, o, t, dt); else if (M.name === 'BOMB') bomb(s, o, t, dt); else duel(s, o, t);
+}
+function wave() { if (M.state === 'wave' && M.win >= 0) { g.globalAlpha = .5; g.fillStyle = hue(M.win); g.fillRect(0, 0, W, H); g.globalAlpha = 1; } }
+function pong(s, o, t, dt) {
+  wave(); g.strokeStyle = '#2b2e39'; g.lineWidth = W / 120; g.setLineDash([W / 30, W / 30]); g.beginPath(); g.moveTo(W * .08, H * .51); g.lineTo(W * .92, H * .51); g.stroke(); g.setLineDash([]);
+  text(M['p' + s], W * .36, H * .08, W * .15, hue(s)); text('–', W / 2, H * .077, W * .1, '#6b7080'); text(M['p' + o], W * .64, H * .08, W * .15, hue(o));
+  const w = 2 * M.half / (R() - L()) * W * .74, h = W * .06;
+  [o, s].forEach(i => { const u = i === s && mine !== null && M['w' + i] === 1 ? mine : M['b' + i]; pill(CL(X(u), w / 2, W - w / 2), Y(i ? M.y1 : M.y0) + (i === s ? 1 : -1) * W * .07, w, h, hue(i)); });
+  if (M.on) { let k = 0, x = M.x, y = M.y;
+    if (M.state === 'fly') { const all = M.ms / Math.max(.02, 1 - M.gone); k = CL(M.gone + (M.gone >= 1 ? 0 : dt / all)); const wide = R() - L(), q = M.from + M.way * k - L(), z = ((q % (2 * wide)) + 2 * wide) % (2 * wide); x = L() + (z > wide ? 2 * wide - z : z); const to = M.by ? M.y0 : M.y1; y = (M.by ? M.y1 : M.y0) + (to - (M.by ? M.y1 : M.y0)) * k; }
+    dot(X(x), Y(y), W * .065, hue(M.by)); dot(X(x), Y(y), W * .045, '#fff'); }
+  if (M.state === 'serve' && M.p0 + M.p1 === 0) text('READY?', W / 2, H * .4, W * .13, '#fff');
+  if (M.seat >= 0 && M['w' + s] === 0 && mine === null) text('MOVE YOUR FINGER', W / 2, H * .93, W * .055, '#a9aebb', 600);
+}
+function bomb(s, o, t, dt) {
+  if (M.state === 'serve') { text('READY?', W / 2, H * .4, W * .15, hue(s)); return; }
+  const on = M.state === 'hold' || M.state === 'fly', his = M.has === s, q = Math.max(0, M.left1 - dt), f = ((M.left1 > 0 ? -q / M.beat * M.ticks : 0) % 1 + 1) % 1, k = .28 + .72 * Math.exp(-3.4 * f), u = M.state === 'fly' ? CL(M.gone + dt / Math.max(300, M.ms / Math.max(.05, 1 - M.gone))) : 1;
+  if (!on) return void text(M.state === 'lost' ? '' : '', 0, 0, 1, '#fff');
+  if (his && M.state === 'hold') { g.globalAlpha = .3 * k; g.fillStyle = '#ff9628'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+  for (let n = 0; n < 6; n++) pill(W * (.17 + n * .132), H * .08, W * .105, H * .018, M.fuse * 6 > n ? '#ff9628' : '#2b2e38');
+  if (his || M.state === 'fly') { const y = his ? H * (-.1 + .62 * u) : H * (.52 - .75 * u); g.globalAlpha = .35 + .65 * k; dot(W / 2, y, W * (.2 + .03 * k), '#ff9628'); g.globalAlpha = 1; dot(W / 2, y, W * .13, '#fff3df'); }
+  if (his && M.state === 'hold') { text(M.can ? 'THROW!' : 'WAIT', W / 2, H * .84, W * .14, M.can ? '#fff' : '#6b7080'); if (M.can) { g.strokeStyle = '#fff'; g.lineWidth = W * .022; g.lineCap = g.lineJoin = 'round'; const a = H * .3 - H * .015 * Math.sin(t / 150); g.beginPath(); g.moveTo(W * .4, a + W * .1); g.lineTo(W / 2, a); g.lineTo(W * .6, a + W * .1); g.stroke(); } }
+  else if (!his && M.state === 'hold') text('THE OTHER ONE HAS IT', W / 2, H * .5, W * .07, '#8b90a0');
+}
+function duel(s, o, t) {
+  if (M.state === 'serve') return void text('READY?', W / 2, H * .42, W * .16, hue(s));
+  if (M.state === 'lost' && M.early >= 0) return void text(M.early === s ? 'TOO EARLY' : 'THE OTHER WAS TOO EARLY', W / 2, H * .42, W * .11, '#fff');
+  if (flashAt && t >= flashAt) { const f = Math.exp(-(t - flashAt) / 700), own = M['t' + s], ink = f > .5 ? '#0c0d11' : '#fff'; g.globalAlpha = f; g.fillStyle = '#fff0de'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; return void text(own > 0 ? secs(own) : tapped ? '' : 'NOW!', W / 2, H * .42, W * (own > 0 ? .15 : .26), ink); }
+  text('WAIT', W / 2, H * .42, W * .14, '#4a4e5a');
+}
+document.addEventListener('contextmenu', e => e.preventDefault());
+if (key.length === 8) link(); else over = true;
+draw();
+})();
+</script></body></html>
