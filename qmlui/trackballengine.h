@@ -13,6 +13,8 @@
 #ifndef TRACKBALLENGINE_H
 #define TRACKBALLENGINE_H
 
+
+#include <cmath>
 // the thunder's drop (trackstorm.h, THUNDER's part of this round) is the thunder's: include that one before this one
 #ifdef TRACKSTORM_H
 #define TRACK_BALL_STORMS(drop) (m_r733.at >= 0 && (m_r733.at == (drop) || m_r733.on))

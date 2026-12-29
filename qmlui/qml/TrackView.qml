@@ -131,7 +131,7 @@ Rectangle
     readonly property real markW: Math.max(26, Math.round(42 * kw))
     readonly property real swW: Math.max(44, Math.round(62 * kw))
     readonly property real trimW: Math.round(178 * kw)
-    // LOOK's: the label, AUTO, the tiles (what is left). LIVE's: two halves; STUTTER and DROP HIT have three choices, 2 px apart
+    // LOOK's: the label, AUTO, the tiles (what is left). LIVE's: two halves; STUTTER has three choices, DROP HIT four, 2 px apart
     readonly property real labW: Math.round(97 * kw)
     readonly property real autoW: Math.round(118 * kw)
     readonly property real segW: Math.max(48, Math.round(72 * kw))
@@ -362,7 +362,7 @@ Rectangle
     // a mix waits while he picks in the card - for 12 s without a touch on it
     function planTouched() { if (planAway.running) planAway.restart() }
     Timer { id: planAway; objectName: "planAway"; interval: 12000; running: trackViewRoot.planCardOpen && waveDeck.mixAsked && !waveDeck.mixUp; onTriggered: trackViewRoot.planShut(600) }
-    function hitName(kind) { return kind === 1 ? qsTr("FLASH") : (kind === 2 ? qsTr("STROBE") : (kind === 3 ? qsTr("DARK \u2192 BANG") : "")) }
+    function hitName(kind) { return kind === 1 ? qsTr("FLASH") : (kind === 2 ? qsTr("STROBE") : (kind === 3 ? qsTr("DARK \u2192 BANG") : (kind === 4 ? qsTr("THUNDER") : ""))) }
     // the next section is the RIG's plan; R484_PL_EDITABLE (Tobias 10-19: "goer det muligt at man
     // kan aendre planen gennem hele tracket fremad"): a later one ("ahead") is his to pick too -
     // the engine plays it when it comes. A section that has begun is not
@@ -1063,7 +1063,7 @@ Rectangle
         TouchInput { id: lnInput; enabled: ln.touchInputEnabled; onReleasedAt: (x, y, inside) => { if (inside) ln.tapped() } }
     }
 
-    // one of the three choices of STUTTER's and DROP HIT's bar: pale while it stands, the bar's own colour (tone) while
+    // one of the choices of STUTTER's (three) and DROP HIT's (four) bar: pale while it stands, the bar's own colour (tone) while
     // that runs. It is chosen as the finger lands, as the chips always were
     component BarChoice: Rectangle
     {
@@ -3555,8 +3555,12 @@ Rectangle
                 // TRACK_APP_FREEZE_R727: HOLD, FREEZE and CALM share a row; their icons where there is room beside the longest word
                 readonly property real thirdW: (inW - 2 * trackViewRoot.g) / 3
                 readonly property bool thirdIcons: thirdW >= 90
-                readonly property real nameW: inW - 3 * (trackViewRoot.segW + 2)      // STUTTER and DROP HIT, before their three choices ...
+                readonly property real nameW: inW - 3 * (trackViewRoot.segW + 2)      // STUTTER, before its three choices ...
                 function choiceX(i) { return inX + nameW + 2 + i * (trackViewRoot.segW + 2) }      // ... 2 px apart
+                // TRACK_APP_HITSTORM_R734: DROP HIT has four: THUNDER, the longest word, a little more than its share, the name a little less
+                readonly property real hitNameW: Math.round(Math.min(nameW, Math.max(0.29 * inW, 72)))
+                readonly property real hitSegW: (inW - hitNameW - 8) / 4.24
+                function hitX(i) { return inX + hitNameW + 2 + i * (hitSegW + 2) }
 
                 ChoiceTile
                 {
@@ -3756,7 +3760,7 @@ Rectangle
                     readonly property int kind: trackEngine ? (trackEngine.hitKind > 0 ? trackEngine.hitKind : trackEngine.hitLast) : 1
                     readonly property string text: armed ? qsTr("HIT ARMED") : qsTr("DROP HIT")
                     readonly property color tone: "#E23B3B"
-                    x: liveCard.inX; y: deck.rowY(3); width: liveCard.nameW; height: trackViewRoot.rowH    // TRACK_APP_TIDY_R707: under STUTTER
+                    x: liveCard.inX; y: deck.rowY(3); width: liveCard.hitNameW; height: trackViewRoot.rowH    // TRACK_APP_TIDY_R707: under STUTTER
                     topLeftRadius: trackViewRoot.tileR; bottomLeftRadius: trackViewRoot.tileR
                     readonly property color base: armed ? tone : trackViewRoot.cBtn
                     color: hitIn.down ? Qt.lighter(base, 1.3) : base
@@ -3773,11 +3777,12 @@ Rectangle
                 }
                 Repeater
                 {
-                    model: [ { k: 1, t: qsTr("FLASH") }, { k: 2, t: qsTr("STROBE") }, { k: 3, t: qsTr("DARK") } ]
+                    model: [ { k: 1, t: qsTr("FLASH") }, { k: 2, t: qsTr("STROBE") }, { k: 3, t: qsTr("DARK") }, { k: 4, t: qsTr("THUNDER") } ]
                     BarChoice
                     {
                         objectName: "hitKind:" + modelData.k
-                        x: liveCard.choiceX(index); y: deck.rowY(3); last: index === 2
+                        x: liveCard.hitX(index); y: deck.rowY(3); last: index === 3
+                        width: liveCard.hitSegW * (last ? 1.24 : 1)
                         text: modelData.t
                         picked: hitTile.kind === modelData.k
                         lit: hitTile.armed; tone: hitTile.tone
@@ -4957,7 +4962,7 @@ Rectangle
                 { k: "freeze", c: 4, y: 1, n: qsTr("FREEZE"),       t: qsTr("hold: all stands still"), s: qsTr("all still") },
                 { k: "calm",   c: 5, y: 1, n: qsTr("CALM"),         t: qsTr("for 16 bars"), s: qsTr("16 bars") },
                 { k: "stut",   c: 2, y: 2, n: qsTr("STUTTER"),      t: qsTr("hold: the light chops") },
-                { k: "hit",    c: 2, y: 3, n: qsTr("DROP HIT"),     t: qsTr("tap: a hit on the next drop") },
+                { k: "hit",    c: 2, y: 3, n: qsTr("DROP HIT"),     t: qsTr("tap: flash, strobe, dark or thunder on the next drop") },
                 { k: "bo",     c: 2, y: 4, n: qsTr("BLACKOUT"),     t: qsTr("hold: dark  \u00B7  slide off: stays dark") },
                 { k: "fw",     c: 0, y: 5, n: qsTr("FLASH WHITE"),  t: qsTr("while held") },
                 { k: "fc",     c: 1, y: 5, n: qsTr("FLASH COLOUR"), t: qsTr("while held") }

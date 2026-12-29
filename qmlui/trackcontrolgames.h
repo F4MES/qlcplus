@@ -16,6 +16,9 @@
 #ifndef TRACKCONTROLGAMES_H
 #define TRACKCONTROLGAMES_H
 
+
+#include <cmath>
+#include <string>
 #include <QDateTime>
 
 #include "trackguest.h"

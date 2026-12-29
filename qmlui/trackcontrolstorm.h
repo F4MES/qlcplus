@@ -33,6 +33,7 @@ void TrackControl::stormStage()
     s.dark = e->m_autoDark;
     s.tiles = e->m_override.isEmpty() == false || e->m_overrideSet.isEmpty() == false;
     s.energy = energy2();
+    s.held = m_storm.hit != 0 && e->m_positionMode.isEmpty() == false;   // TRACK_APP_HITSTORM_R734
     s.sounds = 0;
     if (s.part == TrackThunder::Break)
         s.sounds = e->m_r651Map.value(m_beat, 0) | e->m_r536Map.value(m_beat, 0) | (e->r501KickAt(m_beat, false) == 1 ? 1 : 0);
@@ -65,8 +66,18 @@ void TrackControl::thunderTapped(const QString &key)
 
 /* ---- the engine's own ---- */
 
-void TrackControl::storm(int from, int till, bool stands)
+bool TrackControl::stormMay() const { return ready() && runs() == false && busy() == false && onTop() == false; }
+
+void TrackControl::stormOff()
 {
+    m_storm = Storm();
+    if (m_hands.isNull() == false)
+        stormOf(m_hands->set)->stop();
+}
+
+void TrackControl::storm(int from, int till, bool stands, int hit)
+{
+    m_storm.hit = hit;
     m_storm.from = from;
     m_storm.till = till;
     m_storm.stands = stands;
@@ -88,7 +99,7 @@ void TrackControl::stormBeat()
     if (p->runs() == false)
     {
         // (once: he has taken the room from it, or the show's lamps are others now)
-        if (m_beat >= m_storm.from || ready() == false || runs() || busy())
+        if (m_beat > m_storm.from || (m_beat == m_storm.from && m_storm.hit != 2) || ready() == false || runs() || busy())
             m_storm.from = -1;
         else
         {
@@ -96,7 +107,7 @@ void TrackControl::stormBeat()
             if (m_awake)
             {
                 clock3(e->m_clock.elapsed());
-                p->storm(set.begins(p), from, till, m_storm.stands);
+                p->storm(set.begins(p), from, till, m_storm.stands, m_storm.hit != 0);
             }
             else
                 m_storm.from = -1;
@@ -104,6 +115,8 @@ void TrackControl::stormBeat()
         return;
     }
     p->till(till);
+    if (m_storm.hit != 0)
+        p->hits(m_beat >= m_storm.from ? from : p->from());      // TRACK_APP_HITSTORM_R734 (the kick came on another bar)
     if (m_beat < m_storm.from && qAbs(p->from() - from) > 0.5)
     {
         m_storm.from = -1;                       // the DJ's loop or jump
@@ -118,7 +131,9 @@ void TrackControl::stormStage() {}
 bool TrackControl::stormBars() const { return false; }
 bool TrackControl::stormy() const { return false; }
 void TrackControl::thunderTapped(const QString &) {}
-void TrackControl::storm(int, int, bool) {}
+void TrackControl::storm(int, int, bool, int) {}
+bool TrackControl::stormMay() const { return false; }
+void TrackControl::stormOff() {}
 void TrackControl::stormBeat() {}
 
 #endif

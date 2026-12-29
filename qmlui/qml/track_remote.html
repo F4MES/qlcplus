@@ -133,6 +133,7 @@ button{font-family:inherit;cursor:pointer}
 .chips{display:flex;gap:5px;margin-top:8px}
 .chips span{font-size:12px;font-weight:800;letter-spacing:.02em;padding:7px 8px;border-radius:6px;background:#2C2C34;color:#B4B4BE}
 .chips span.on{background:var(--gold);color:#1A1408}
+#kinds{align-self:stretch;gap:4px}#kinds span{flex:1 1 0;min-width:0;padding:7px 0;text-align:center;font-size:clamp(10px,2.9vw,12px);letter-spacing:0}   /* TRACK_APP_HITSTORM_R734: four in the tile */
 /* TRACK_APP_FIX_R701, as the desk: while STUTTER is on the rate it runs at is the dark one (gold on gold: it was the only one
    you could not see); and a finger target down to the tile's foot - a near miss under a chip locked STUTTER or armed the HIT */
 .b.gold .chips span{background:rgba(0,0,0,.18);color:#1A1408}.b.gold .chips span.on{background:#101010;color:var(--gold)}
@@ -373,7 +374,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
           <div class="chips" id="rates"><span data-r="1">1/4</span><span data-r="2">1/8</span><span data-r="3">1/16</span></div></button>
         <button class="b tall" id="blackout">BLACKOUT<span class="sub">hold, or slide off to lock</span></button>
         <button class="b tall" id="hit"><span id="hittitle">DROP HIT</span><span class="sub" id="hitsub">arms the next drop</span>
-          <div class="chips" id="kinds"><span data-k="1">FLSH</span><span data-k="2">STRB</span><span data-k="3">DARK</span></div></button>
+          <div class="chips" id="kinds"><span data-k="1">FLSH</span><span data-k="2">STRB</span><span data-k="3">DARK</span><span data-k="4">THDR</span></div></button>
         <!-- TRACK_APP_FLASHCOLOUR_R610 (mockup approved 11-14): FLASH WHITE over FLASH COLOUR in the one cell -->
         <div class="fpair">
           <button class="b flash" id="flash">FLASH WHITE<span class="sub">hold</span></button>
@@ -2070,7 +2071,7 @@ function render() {
   const hit = $('hit'), armed = S.hitKind > 0;
   cls(hit, 'armed', armed);
   $('hittitle').textContent = armed ? 'HIT ARMED' : 'DROP HIT';
-  $('hitsub').textContent = armed ? 'next drop' : 'arms the next drop';
+  $('hitsub').textContent = armed ? (['', 'FLASH', 'STROBE', 'DARK', 'THUNDER'][S.hitKind] || 'HIT') + ' · next drop' : 'arms the next drop';   // TRACK_APP_HITSTORM_R734: which one, in full
   const kind = S.hitKind > 0 ? S.hitKind : (S.hitLast || 1);
   [...$('kinds').children].forEach(c => cls(c, 'on', +c.dataset.k === kind));
   cls($('flash'), 'white', S.flash);

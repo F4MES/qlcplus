@@ -255,7 +255,10 @@ public:
     qreal rest(const QString &group) const { return m_rest.value(group, 1.0); }    // ... and how far the engine's flashed look is down
     bool barsHeld() const { return m_barsMine.isEmpty() == false; }      // TRACK_APP_BARS_R728: CONTROL has the bars' mirrors
     void barsLow(const QString &group);                  // TRACK_APP_FIX_R716: ENERGY came down past 60 %, and these bars may not stand where they do
-    void storm(int from, int till, bool stands);         // TRACK_APP_THUNDER_R733: the engine draws one: from the drop's first beat to that one (-1: over)
+    void storm(int from, int till, bool stands, int hit = 0);    // TRACK_APP_THUNDER_R733: the engine draws one: from the drop's first beat to that one (-1: over)
+                                                         // (hit: TRACK_APP_HITSTORM_R734: his DROP HIT's; 2: it may begin on the drop itself)
+    bool stormMay() const;                               // ... CONTROL's lamps are free for it
+    void stormOff();                                     // ... over, now
     void turning(QSet<quint32> *heads) const;            // the heads his finger turns (and the ball's): the engine's easing keeps off them
 
 private:
@@ -542,7 +545,7 @@ private:
     bool stormy() const;                 // THUNDER or the engine's STORM is on
     void thunderTapped(const QString &key);
     void hopTapped(const QString &key);          // TRACK_APP_HOP_R733
-    struct Storm { int from = -1, till = -1; bool stands = false; };
+    struct Storm { int from = -1, till = -1; bool stands = false; int hit = 0; };
     Storm m_storm;                       // the engine's: from which beat of the track to which (-1: none)
     void stop3(bool own = true);         // own false: but for what has a clock of its own (R730)
     TrackGame *game() const;             // the one that is open or runs
