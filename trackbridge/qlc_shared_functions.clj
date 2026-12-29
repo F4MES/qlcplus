@@ -4243,6 +4243,44 @@
 
 (defonce qlc-follow-master (atom nil))   ; the tempo master when the lights took their deck (fejljagt 3)
 
+;; TRACK_APP_BRIDGE_R730 (the night of 26-27/12: 50 of 96 changes of track had a hole of about 1.45 s): the 2 s hold is
+;; there for a fader dip and a cut. When the DJ has STOPPED the deck the lights follow, and the room hears the other one,
+;; there is nothing to wait for: a quarter of a second, which is two or three of the deck's own status packets in a row
+;; that all say it stands. Heard is what it always was (playing AND on air), and only on a mixer's own word: a deck that
+;; plays in his headphones alone never takes the lights, however long ours stands. Without a mixer that tells, playing
+;; may well be the headphones: 2 s, as before. And a deck that is stopped within two bars of its own drop is the pause
+;; before the drop (runde 205, a one-bar pause in a mix): 2 s, as before.
+(def qlc-follow-stopped-ms 250)
+(def qlc-follow-pause-beats 8)
+
+(defn qlc-pause-before-drop?
+  "Pure. Do the track's sections have a drop that starts in the next qlc-follow-pause-beats beats, or on this one?"
+  [sections beat]
+  (boolean (and beat (pos? (long beat))
+                (some #(and (= (:type %) "drop") (:beat %)
+                            (<= 0 (- (long (:beat %)) (long beat)) (long qlc-follow-pause-beats)))
+                      sections))))
+
+(defn qlc-deck-ended?
+  "The deck itself says, now, that it stands - and not in the pause before its own drop. False on any doubt."
+  [p]
+  (try
+    (let [s   (.getLatestStatusFor (org.deepsymmetry.beatlink.VirtualCdj/getInstance) (int p))
+          age (when s (- (System/nanoTime) (.getTimestamp s)))]
+      (and (instance? org.deepsymmetry.beatlink.CdjStatus s)
+           (<= 0 age qlc-closure-fresh-ns)
+           (not (.isPlaying ^org.deepsymmetry.beatlink.CdjStatus s))
+           (not (qlc-pause-before-drop? (let [t (qlc-title p)] (when t (qlc-cache-get t)))
+                                        (.getBeatNumber ^org.deepsymmetry.beatlink.CdjStatus s)))))
+    (catch Throwable _ false)))
+
+(defn qlc-follow-hold
+  "How long the choice of `want` has to hold before the lights leave `cur` for it, in ms."
+  [cur want heard]
+  (if (and @qlc-mixer-seen (contains? heard want) (not (contains? heard cur)) (qlc-deck-ended? cur))
+    qlc-follow-stopped-ms
+    qlc-follow-hold-ms))
+
 (defn qlc-follow!
   "The player to follow now, given the trigger's player (the tempo master)."
   [player]
@@ -4292,13 +4330,14 @@
       ;; leaving a deck that is still heard is a mix: QLC+ has to be told it
       ;; is one FIRST, or setMixing() marks the NEW track as the one going out
       ;; (qlc-update-mixing! runs after this, so the swap comes one update later)
-      (and (>= (- now since) qlc-follow-hold-ms)
+      (and (>= (- now since) (qlc-follow-hold cur want heard))       ; TRACK_APP_BRIDGE_R730: 2 s, or a stopped deck's 0.25
            (or (not (contains? heard cur)) @qlc-mixing))
       (do (reset! qlc-followed want)
           (reset! qlc-follow-master master)
           (reset! qlc-follow-candidate nil)
           (try (timbre/info "QLC+: lights follow deck" want
-                            (if (== want master) "(tempo master)" "(heard - not the tempo master)"))
+                            (if (== want master) "(tempo master)" "(heard - not the tempo master)")
+                            "after" (- now since) "ms")
                (catch Throwable _ nil))))
     (or @qlc-followed (long player))))
 
