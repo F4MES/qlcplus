@@ -23422,7 +23422,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                     }
                     else if (chase && r679Live && fader >= 0.55 && shape.allows(fader, isDrop)
                         && !impactNow && !r552Engaged() && !darkGroups.contains(key)
-                        && mf != formMf && mf != kickMf && !m_halfTime && !m_speed
+                        && mf != formMf && mf != kickMf && !m_halfTime && !r730Speed()
                         && division <= 0 && motionDivision >= 500 && motLevel > 0
                         && m_active.value("mot:" + key, Function::invalidId()) == mf
                         && !mi.name.contains(QStringLiteral("Storm"), Qt::CaseInsensitive)
@@ -23486,7 +23486,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             mv.pattern = ENGINE_PAT_STATIC;
             mv.subSteps = 1;
             mv.bare = false;
-            if (isBreak == false)
+            if (isBreak == false && r730Stands == false)
             {
                 mv.pulse = qMax(mv.pulse, 0.75);
                 mv.pulseOn = 0;
@@ -24035,6 +24035,13 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                 strength = qMax(strength, 0.90);
                 if (pulseBeat)
                     r506Hold = false;
+            }
+            if (r730Stands)              // TRACK_APP_DRAMA_R732
+            {
+                depth = 0.0;
+                pulseBeat = r506Hold = false;
+                m_r695Keys.remove(key);
+                m_r655K.insert(key, 0.0);
             }
             if (g.patternDevice && pulseBeat == false)
                 depth = 0.0;
@@ -24638,6 +24645,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         int chop = 0;                    // 0 none, 1 quarters, 2 eighths
         const bool chopOk = musicDarkOk && isCalm == false && hold == false && m_blackout == false
                          && m_silenceDark == false && silenceLong == false && dropWaiting == false
+                         && m_r730d.dark == false        // TRACK_APP_DRAMA_R732: nothing chops the beams that stand
                          && m_beatMs > 0.0;
         const int toDrop = (nextState == QStringLiteral("drop") && beatsToNext > 0) ? beatsToNext : -1;
         // a build, or the last two bars into a drop from any other section
@@ -24847,6 +24855,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     }
     else if (m_lookPending.isEmpty() == false && beat >= m_lookFrom + 8)
         m_lookPending.clear();
+    if (isDrop)
+        r730hWrite(beat, dropBar, tier, fader, base);            // TRACK_APP_SECONDDROP_R732
     int impactBarsLog = (fader >= 0.56 && m_dropSize >= 0.40) ? 2 : 1;   // R374_SPREAD
     const bool fakeDrop = isDrop && m_dropLand > 0;
     {
@@ -24854,6 +24864,9 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (sectionChanged) ev << "section";
         if (r706Take) ev << "plan";      // TRACK_APP_PLANHOLDS_R706: it runs on the lamps the page showed
         if (r709Said.isEmpty() == false) ev << r709Said;         // TRACK_APP_TURNOVER_R709
+        if (m_r730hRest.isEmpty() == false)                      // TRACK_APP_CALMDROP_R732
+            ev << QStringLiteral("rests:") + QString(m_r730hRest).remove(QLatin1Char(' '));
+        if (m_r730h.on && isDrop) ev << QStringLiteral("second-drop");        // TRACK_APP_SECONDDROP_R732
         if (turn) ev << "turn";
         if (turnaround) ev << (haveCurves ? "music-fill" : "clock-fill");
         if (changeColour) ev << (turnUp ? "colour-on-turn" : (holdUp ? "colour-on-clock" : "colour"));
@@ -26497,7 +26510,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
         return r696 * r575Land16Gate(now);     // full on the sixteenths the music hits (TRACK_APP_MUSIC_R575): no kick's decay
     }
 
-    factor *= r597Pulse(group, now);     // TRACK_APP_MUSIC_R597: the kick pump and the drop's programme
+    factor *= r730Pump(group, r597Pulse(group, now));    // (R732: LIVE TUNING) TRACK_APP_MUSIC_R597: the kick pump and the drop's programme
     // the pulse: full on the beat, down to (1 - depth) a quarter beat later
     // and flat from there - a kick, not a sine
     qreal depth = m_pulseDepth.value(group, 0.0);
@@ -26646,7 +26659,7 @@ qreal TrackEngine::pulseFactor(const QString &group) const
                 const qreal r666Wait = m_r666Back.value(group);
                 pulsed += (1.0 - pulsed) * qBound(0.0, (t - r666Wait * m_beatMs) / ((r666Wait < 1.0 ? 0.75 : 1.0) * m_beatMs), 1.0);
             }
-            factor *= pulsed;
+            factor *= r730Pump(group, pulsed);       // (R732: LIVE TUNING)
         }
     }
 
@@ -27220,6 +27233,8 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
         const int hotTilt = (sw.tier >= 1 ? 34 : 28) + int(qRound(18.0 * hot));   // TRACK_APP_HEADS80B_R572 (was 28 + 16)
         width = qBound(6, int(qRound(sw.width * grow * (r613Big + 0.50 * hot))), 127);
         height = qBound(4, int(qRound(sw.height * grow * (r613Big + 0.50 * hot))), hotTilt);
+        width = qBound(6, int(qRound(width * LIVE("heads.size"))), 127);          // TRACK_APP_LIVE_R732
+        height = qBound(4, int(qRound(height * LIVE("heads.size"))), hotTilt);
         // R497_A4_HOOK_SHAPE (runde 497, A4): in a kickless break the wash figure's size and centre
         // follow the melody (r497_melodyheads.inc.cpp); the lift counts in the reach below and can
         // never loosen it. Nothing of it outside such a break: the values pass through as they are
@@ -27293,6 +27308,11 @@ bool TrackEngine::applySweep(const QString &group, const TrackSweep &sw, qreal b
         beats *= m_speed < -1 ? 4 : 2;     // TRACK_APP_SPEED_R563: 1/4
     else if (m_speed > 0 && laser == false)
         beats = qMin(beats, qMax(4, beats / 2));       // 2x: never under a bar, never slower (runde 199, 201)
+    if (laser == false && TrackLive::any())      // TRACK_APP_LIVE_R732
+    {
+        beats = qMax(3, int(qRound(beats / LIVE("heads.speed"))));
+        r712Raw /= LIVE("heads.speed");
+    }
     // TRACK_APP_ROOMFIGURES_R712: the bigger pictures take the beats that keep the light as fast over the floor as it was
     if (laser == false && sw.shape >= 0 && r712Drives(group))
         beats = r712Beats(group, sw, width, height, r712Raw * m_r597Pace * (m_speed < -1 ? 4.0 : (m_speed < 0 ? 2.0 : (m_speed > 0 ? 0.5 : 1.0))), beatMs);
@@ -29867,7 +29887,7 @@ void TrackEngine::logBeat(const QString &state, int beat, qreal level, qreal ene
     m_logEnergy = energy;
     m_logSection = sectionEnergy;
 
-    QStringList castSorted = m_cast.values();
+    QStringList castSorted = (m_cast - m_r730d.out).values();  // TRACK_APP_DRAMA_R732
     castSorted.sort();
     const QString build = QCoreApplication::applicationVersion()
                         + QStringLiteral(" / TRACK-r127 / " __DATE__ " " __TIME__);
@@ -32466,6 +32486,9 @@ void TrackEngine::stopAll()
     m_r666Back.clear();                  // TRACK_APP_BARSBACK_R666
     m_r724Man = 0;                       // TRACK_APP_BARSCALM_R724
     m_r728.clear();                      // TRACK_APP_BARS_R728
+    m_r732Stop = false;                  // TRACK_APP_BARS_R732
+    m_r730d.out.clear();
+    m_r730hRest.clear();
     m_r728Drawn = 0;
     m_r724Part = -1;
     m_r651HitAt = -1;
@@ -37381,6 +37404,318 @@ void TrackEngine::hitReset()
  * track without the curves and ENERGY from 95 % up: as before.
  *   "lamps-turn:<out>><in>" / "lamps-phrase:<out>><in>" in the event column on the beat it happens
  * ===================================================================== */
+/* =====================================================================
+ * TRACK_APP_CALMDROP_R732 (Tobias 12-28: drops that calm down and rise again - "det skal skifte musikalsk, ikke bare halvvejs").
+ * A drop stood on the same number of lamp types from its landing to its end: of the lines where the song takes a clear step
+ * down inside a drop the count fell on 3 in 100, where it steps up it rose on 8. Where trackcalm.h hears it get thinner,
+ * ONE lamp type goes dark on that bar line and comes back on the bar line where the song lifts - or with the next section. A
+ * drop that does not thin: nothing.
+ *  - Never the heads. Never what the drop is built on: the strobe lamps in a hard or a nervous one, the lasers in the others.
+ *    Another type than the last time, where there is another; the big ones before the Minis. A drop on one lamp type and the
+ *    heads stays as it is.
+ *  - How clear the step has to be follows the slider: 0.20 up to 75 %, 0.33 at 95 %. At 100 % the drop is full all the way, and
+ *    so are the very biggest ones (the song's biggest, where that is a big one by any song's measure: about one drop in twelve).
+ *  - It rests in the dark: its place in the cast, its programme, its aim and everybody's dice stand - the rest of the room is what
+ *    it would have been. The page does not show it.
+ *  - Not under a drop's own form, his lamps, a saved look, SOLO, DROP HIT, CALM, LAST TRACK; none begins in a mix. HOLD and a
+ *    loop keep what stands. NEXT, and the slider pushed up 15 points, bring it back at once.
+ *   sig:drop-rest:<lamps>:<beats>@<beat>, sig:drop-lift:<lamps>@<beat>; "rests:<lamps>" in the event column
+ *
+ * TRACK_APP_SECONDDROP_R732 (Tobias 12-28: "nummerets andet drop er en stoerre udgave af det foerste"). Every drop of a track was
+ * another picture than the one before it. The second one is the first one's picture now, bigger: its lamp types and one more, its
+ * lead, moves and programmes (R698's road), the bars' picture, a head more in the heads' chase, the heads' own programme or figure, a quarter wider, their
+ * beam a step sharper, and a harder landing. The colour is drawn as for any drop.
+ *  - All of it inside what ENERGY gives: the count is never over the slider's own (r706Want, rounded up), the lamps are the ones it
+ *    lets in, the landing's length and strobes are its. The first was full: the second keeps it.
+ *  - Counted from where the track really plays: a DJ who starts it after its first drop gets the next two. Back into the first
+ *    one: it is the first again.
+ *  - A drop form that takes lamps away (the lasers alone, "omvendt") is not drawn for it; the others lie on top of it as ever.
+ *  - Four tracks in five; the fifth has another picture, as before. Not where the slider has moved 15 points since, nor in a mix,
+ *    HOLD, CALM, on his own lamps' plan the lamps are his. The third drop and on: as before.
+ *   sig:second-drop:<lamps>:<more|full>@<section start>
+ * ===================================================================== */
+#define R730_CALM    0.20                // how much less there must be in the song (kick x 0.6 + mids + highs)
+#define R730_BIGGEST 0.82                // r528DropSize: a very big drop
+#define R730_SECOND  80                  // tracks in a hundred
+
+static int r730hKind(bool strobes, bool lasers) { return strobes ? 0 : lasers ? 1 : 2; }
+
+TrackCalmPart TrackEngine::r730hPart(int beat, qreal fader) const
+{
+    // the thin part of the running drop this beat is in - its lift's own beat still is
+    TrackCalmPart none;
+    const int n = int(m_audLevel.count());
+    if (LIVE("drama.calm") < 0.5 || m_r730h.in == false || m_r730h.begin < 1 || fader >= 0.995 || n == 0 || m_audKick.count() != n || m_audMid.count() != n
+        || m_audHigh.count() != n)
+        return none;
+    int end = n + 1;
+    for (const QVariant &v : m_savedMarkers)
+    {
+        const QVariantMap f = v.toMap();
+        const int b = f.value(QStringLiteral("beat")).toInt();
+        if (b > beat && b < end && f.value(QStringLiteral("type")).toString() != QStringLiteral("drop"))
+            end = b;
+    }
+    const TrackCalm song(m_audLevel.constData(), m_audKick.constData(), m_audMid.constData(), m_audHigh.constData(), n);
+    for (const TrackCalmPart &part : song.parts(m_r730h.begin, end, R730_CALM + 0.16 * qBound(0.0, (fader - 0.75) / 0.24, 1.0)))
+        if (beat >= part.from && beat <= part.to)
+            return part;
+    return none;
+}
+
+QString TrackEngine::r730hPick(const QSet<QString> &castSet, const QString &base) const
+{
+    // the lamp type that rests: never the heads nor what the drop is built on; not the last one where there is another
+    QString strobes, lasers, best;
+    foreach (const QString &key, castSet)
+    {
+        const TrackGroup &g = m_groups.value(key);
+        if (g.strobes)
+            strobes = key;
+        else if (g.lasers || g.patternDevice)
+            lasers = lasers.isEmpty() || key == m_rhythmLead ? key : lasers;
+    }
+    const bool hard = m_r730h.style == 1 || m_r730h.style == 5;
+    const QString built = lasers.isEmpty() || (hard && strobes.isEmpty() == false) ? strobes : lasers;
+    int least = 100;
+    foreach (const QString &key, m_groupOrder)
+    {
+        const TrackGroup &g = m_groups.value(key);
+        if (castSet.contains(key) == false || key == base || key == m_compositionBase || key == built || m_groupOff.contains(key)
+            || (g.heads && smallWash(key) == false))
+            continue;
+        const int rank = (key == m_r730hLast ? 10 : 0) + r730hKind(g.strobes, g.lasers || g.patternDevice);
+        if (rank < least)
+        {
+            least = rank;
+            best = key;
+        }
+    }
+    return best;
+}
+
+bool TrackEngine::r730hStands(int beat, qreal fader, const QString &base) const
+{
+    if (m_r730hRest.isEmpty() == false)
+        return true;
+    const TrackCalmPart part = r730hPart(beat, fader);
+    return part.from == beat && r730hPick(m_cast, base).isEmpty() == false;
+}
+
+void TrackEngine::r730hCalm(const QSet<QString> &castSet, const QString &base, int beat, int beatInBar, int dropBar, qreal fader, bool may, bool keep)
+{
+    if (m_r730h.in && m_dropCalm == false)
+        m_r730h.style = m_dropStyle;     // (it steps down once where the drop settles)
+    const bool runs = may && m_fullAuto && dropBar >= 0 && m_r730h.in && m_lastStage == 0 && m_startScene == false && savedActive() == false
+                   && m_r707On == false;
+    if (m_r730hRest.isEmpty() == false)
+    {
+        const bool lifts = beat < m_r730hFrom || beat >= m_r730hTo || fader >= 0.995 || fader >= m_r730hFader + 0.15 - 1e-9;
+        if (runs && castSet.contains(m_r730hRest) && (keep || lifts == false || (beatInBar != 0 && beat > m_r730hFrom)))
+            return;
+        if (m_testTrack == false)
+            logSignal(QStringLiteral("sig:drop-lift:%1@%2").arg(QString(m_r730hRest).remove(QLatin1Char(' '))).arg(beat));
+        m_r730hRest.clear();
+        return;
+    }
+    if (runs == false || keep || m_mixing || beatInBar != 0 || m_formNow != 0)
+        return;
+    const TrackCalmPart part = r730hPart(beat, fader);
+    if (part.from != beat)
+        return;
+    const int big = r532BigDropAt();
+    if (big > 0 && qAbs(m_r730h.begin - big) <= 8 && r528DropSize(big) >= R730_BIGGEST)
+        return;                          // one of the very biggest: everything, all the way
+    m_r730hRest = r730hPick(castSet, base);
+    if (m_r730hRest.isEmpty())
+        return;
+    m_r730hLast = m_r730hRest;
+    m_r730hFrom = part.from;
+    m_r730hTo = part.to;
+    m_r730hFader = fader;
+    if (m_testTrack == false)
+        logSignal(QStringLiteral("sig:drop-rest:%1:%2@%3").arg(QString(m_r730hRest).remove(QLatin1Char(' '))).arg(part.to - part.from).arg(beat));
+}
+
+bool TrackEngine::r730hSecond(int at, qreal fader) const
+{
+    // will the drop that begins on `at` be the track's second here, and wear its first one's picture?
+    const R730Drops &s = m_r730h;
+    if (m_fullAuto == false || savedActive() || m_savedRestore.isEmpty() == false || m_lastStage != 0 || m_startScene
+        || s.first < 0 || at - s.first < 32 || s.look.tier < 0 || s.lamps.isEmpty() || qAbs(fader - s.look.fader) > 0.15 + 1e-9
+        || (s.heard != 1 && (s.second < 0 || qAbs(at - s.second) > 8)))
+        return false;
+    quint32 h = (qHash(m_trackTitle) ^ m_r706Salt ^ (quint32(s.first) * 2246822519u)) * 2654435761u;
+    h ^= h >> 13;
+    return int((h * 2246822519u >> 8) % 100u) < R730_SECOND * LIVE("drama.second");
+}
+
+QStringList TrackEngine::r730hLamps(const QStringList &priority, const QString &section, int top, int *places) const
+{
+    // the first drop's lamp types that there are now, and one more: the strobe lamps, a laser, the Minis - in that order
+    QStringList mine, rest;
+    int real = 0;
+    bool strobes = false, lasers = false, minis = false;
+    foreach (const QString &key, priority)
+    {
+        const TrackGroup &g = m_groups.value(key);
+        if (m_r730h.lamps.contains(key) == false)
+        {
+            rest << key;
+            continue;
+        }
+        mine << key;
+        real += r531MiniFree(key, m_faderReal) ? 0 : 1;
+        strobes = strobes || g.strobes;
+        lasers = lasers || g.lasers || g.patternDevice;
+        minis = minis || smallWash(key);
+    }
+    for (int kind = 0; kind < 3; kind++)
+    {
+        QString more;
+        foreach (const QString &key, rest)
+        {
+            const TrackGroup &g = m_groups.value(key);
+            const bool laser = g.lasers || g.patternDevice;
+            if (more.isEmpty() && tasteOut(section, key) == false
+                && (kind == 0 ? g.strobes && strobes == false : kind == 1 ? laser && lasers == false : smallWash(key) && minis == false))
+                more = key;
+        }
+        const int cost = more.isEmpty() || r531MiniFree(more, m_faderReal) ? 0 : 1;
+        if (more.isEmpty() || real + cost > top)
+            continue;
+        mine << more;
+        rest.removeAll(more);
+        real += cost;
+        break;
+    }
+    // the Minis take no place high on the slider: where this drop's own draw had them along they still come
+    foreach (const QString &key, dropPicks(priority, *places))
+        if (rest.contains(key) && r531MiniFree(key, m_faderReal))
+        {
+            mine << key;
+            rest.removeAll(key);
+        }
+    // (and dropPicks() stops at the last one that takes a place: they go first)
+    QStringList order;
+    foreach (const QString &key, mine)
+        if (r531MiniFree(key, m_faderReal))
+            order << key;
+    foreach (const QString &key, mine)
+        if (order.contains(key) == false)
+            order << key;
+    *places = qMax(1, real);
+    return order + rest;
+}
+
+void TrackEngine::r730hBeat(int beat, int secStart, bool dropHere, bool takes, bool next)
+{
+    R730Drops &s = m_r730h;
+    if (dropHere == false)
+    {
+        s.in = s.on = false;
+        return;
+    }
+    if (next)
+        s.on = false;                    // NEXT: another picture
+    if (s.in)
+        return;
+    s.in = true;
+    s.begin = secStart;
+    s.style = 0;
+    if (s.first < 0 || secStart <= s.first + 8)
+    {
+        s = R730Drops();                 // the first one he plays here (or back into it, or before it)
+        s.in = true;
+        s.first = s.begin = secStart;
+        s.from = beat;
+        s.heard = 1;
+        return;
+    }
+    if (s.heard == 1 || qAbs(secStart - s.second) <= 8)
+        s.second = secStart;
+    else
+        takes = false;
+    s.heard = qMax(2, s.heard);
+    s.on = takes;
+    if (s.on == false)
+        return;
+    m_r698At = beat;                     // R698's road: the lead, the moves, the programmes, the heads' own programme
+    m_r698Look = s.look;
+    m_reuseMotion = s.look.motion;
+    m_reuseStyle = s.look.dropStyle;
+    m_reuseCoin = s.look.landCoin;
+    if (m_r729.last == s.look.show)
+        m_r729.last = 0;                 // (the heads' own programme again, though it was the last one to run)
+    if (m_r729.before == s.look.show)
+        m_r729.before = 0;               // (... or before the seven stood still: TRACK_APP_DRAMA_R732)
+    if (m_testTrack == false)
+    {
+        QStringList now;
+        bool more = false;
+        foreach (const QString &key, m_r706Now.picks)
+        {
+            now << QString(key).remove(QLatin1Char(' '));
+            more = more || s.lamps.contains(key) == false;
+        }
+        logSignal(QStringLiteral("sig:second-drop:%1:%2@%3").arg(now.join(QLatin1Char('+')))
+                  .arg(more ? QStringLiteral("more") : QStringLiteral("full")).arg(secStart));
+    }
+}
+
+void TrackEngine::r730hWrite(int beat, int dropBar, int tier, qreal fader, const QString &base)
+{
+    // the first drop's picture, over its first bars: what the engine drew (not under SOLO, his lamps, a saved look)
+    R730Drops &s = m_r730h;
+    if (s.in == false || s.heard != 1 || s.from < 0 || beat < s.from || beat >= s.from + 12 || dropBar < 0 || m_r707On || savedActive()
+        || m_forceOn || m_fullAuto == false)
+        return;
+    foreach (const QString &key, m_cast)
+    {
+        const R728Bars b = m_r728.value(key);
+        if (b.figure <= 0 || b.form)
+            continue;
+        s.bars[dropBar < 2 ? 0 : 1] = b.figure + (b.pump ? 1000 : 0) + (b.prog ? 2000 : 0);
+        s.wears[dropBar < 2 ? 0 : 1] = (b.colours & 7) | (b.base ? 8 : 0) | (b.turned ? 16 : 0) | (b.same ? 32 : 0) | (b.stands ? 512 : 0);
+    }
+    if (beat >= s.from + 8)
+        return;                          // (the bars' landing is over after two bars)
+    TrackLookMemory &look = s.look;
+    if (beat == s.from)
+    {
+        look.moves.clear();
+        look.sweep.clear();
+        s.lamps.clear();
+    }
+    look.dropStyle = m_dropStyle;
+    look.landCoin = m_landCoin;
+    look.motion = m_sectionMotion;
+    foreach (const QString &key, m_cast)
+    {
+        if (key != base && s.lamps.contains(key) == false)
+            s.lamps << key;
+        if (m_groups.value(key).patternDevice)
+        {
+            look.motion.remove(key);     // another scene on the animation laser every time
+            continue;
+        }
+        if (m_moves.contains(key))
+            look.moves.insert(key, m_moves.value(key));
+        if (m_sweep.contains(key))
+            look.sweep.insert(key, m_sweep.value(key));
+    }
+    look.show = m_r729.id == TrackShow::Ball || m_r729.id == TrackShow::March ? -1 : m_r729.id;
+    look.castOrder = m_castOrder;
+    look.lead = m_rhythmLead;
+    look.barsLead = m_barsLead;
+    look.grooveStrobes = m_drawGrooveStrobes;
+    look.effects = m_effects;
+    look.fader = fader;
+    look.tier = tier;
+    if (dropBar > 0)
+        s.zoom = m_zoom.value(base, -1);
+}
+
 #define R709_TOP     0.95                // from here as before: the top turns its looks over fast enough
 #define R709_ROW     0.75                // the strobe lamps in a break from here (his rule)
 #define R709_AIR     16                  // beats a section keeps to itself at both ends
@@ -38174,7 +38509,10 @@ int TrackEngine::dropFormDecide(int at, qreal fader, qreal bpm, int beat)
     }
     const unsigned seed = unsigned(qHash(m_trackTitle)) ^ (unsigned(at) * 2654435761u);
     double score = 0.0;
+    f.kickFloor = qMin(0.95, f.kickFloor * LIVE("bars.kick"));    // TRACK_APP_LIVE_R732
     int form = trackDropFormChoose(f, seed, &score);
+    if (form == DF_KICK && TrackLive::more(true, 1.0, qMin(1.0, LIVE("bars.kick")), (seed * 2654435761u) >> 9) == false)
+        form = DF_CLASSIC;
     // TRACK_APP_BARWAYS_R731 (12-29: "dem der [gaar] ned i folk kun skal vaere i store drops"): rejsen op is one of the four movements under home, and one
     // die says which of them a big drop has, if any
     const int under = r730UnderDraw(at, land, fader, trackDropFormFit(DF_RISE, f) > 0.0 && dropFormRiseAllowed(fader) > 0);
@@ -38843,6 +39181,10 @@ void TrackEngine::dropFormBeat(int beat, int secStart, int secEnd, const QString
         m_formPlanTitle = m_trackTitle;
         m_formPlanHit = hitNow;
         m_formPlan = dropFormDecide(ahead, fader, bpm, beat);
+        // TRACK_APP_SECONDDROP_R732: the bigger version of the first drop is not one on the lasers alone, nor without the strobe lamps
+        if ((m_formPlan == DF_LASER || m_formPlan == DF_INVERTED || m_formPlan == DF_INVRISE) && hitNow == false
+            && r730hSecond(ahead, fader))
+            m_formPlan = DF_CLASSIC;
         m_formWhite = false;
         m_formSingle = false;
     }
@@ -39161,9 +39503,9 @@ void TrackEngine::dropFormMove(const QString &key, TrackMove &mv, int dropBar, q
     // chain did that before this ran)
     if (mv.formMask != 0 || g.lasers == false || (m_formNow != DF_STORM && m_formNow != DF_KICK))
     {
-        if (m_speed < 0)
+        if (r730Speed() < 0)
         {
-            for (int q = m_speed < -1 ? 2 : 1; q > 0; q--)   // TRACK_APP_SPEED_R563: the form at 1/4 too
+            for (int q = r730Speed() < -1 ? 2 : 1; q > 0; q--)   // TRACK_APP_SPEED_R563: the form at 1/4 too
             {
                 if (mv.subSteps > 1)
                     mv.subSteps /= 2;
@@ -40026,7 +40368,7 @@ void TrackEngine::r730BarsPlan(const QSet<QString> &castSet, int beat, bool isBu
     const QString key = dropFormBars();
     if (key.isEmpty() || hold || quiet || lead < 12 || lead > 68 || r730BarsSink() || castSet.contains(key) == false
         || isBuild == false || (nextState != QStringLiteral("drop") && nextState != QStringLiteral("build"))
-        || fader < R730_BARSINK_FROM || m_faderReal < R730_BARSINK_FROM || r728Free(key, fader) == false || savedActive() || m_mixing
+        || LIVE("bars.sink.on") < 0.5 || fader < LIVE_OR("bars.sink.from", R730_BARSINK_FROM) || m_faderReal < LIVE_OR("bars.sink.from", R730_BARSINK_FROM) || r728Free(key, fader) == false || savedActive() || m_mixing
         || r509BarsBusy(key).isEmpty() == false || r509BarsLive() || m_r515MbOn)
         return;
     if (m_formPlanTitle == m_trackTitle && m_formPlanFor > 0 && qAbs(m_formPlanFor - m_nextDropBeat) <= 8
@@ -40043,7 +40385,7 @@ void TrackEngine::r730BarsPlan(const QSet<QString> &castSet, int beat, bool isBu
     }
     const quint32 dice = r728Dice(m_nextDropBeat, 3, 0, int(m_audKick.count()), 0xa54ff53au);
     const bool force = qgetenv("QLC_TRACK_R730_BARSINK") == "always";       // (the tests')
-    if (force || int(dice % 100u) < (m_r730BarsLast > 0 ? 25 : R730_BARSINK_P))
+    if (force || int(dice % 100u) < (m_r730BarsLast > 0 ? 25 : R730_BARSINK_P) * LIVE("bars.sink"))
         m_r730BarsFor = m_r730BarsLast = m_nextDropBeat;
     else if (isBuild && lead == 12)
         m_r730BarsLast = -1;                 // this one goes without: the next may have it again
@@ -40181,13 +40523,13 @@ void TrackEngine::r730Colours(R728Bars &b, quint32 dice, qreal fader) const
     if (TrackBars::runs(b.figure) == false || b.prog)
         return;
     const int three = int((dice >> 15) % 3u), way = int((dice >> 21) % 6u);
-    if (fader >= 0.60 - 1e-9 && fader < 1.0 - 0.005 && int((dice >> 7) % 3u) == 0)
+    if (fader >= 0.60 - 1e-9 && fader < 1.0 - 0.005 && TrackLive::more(int((dice >> 7) % 3u) == 0, 0.333, LIVE("bars.soft"), (dice * 2654435761u) >> 9))
     {
         b.base = true;
-        b.same = three == 0;
+        b.same = TrackLive::more(three != 0, 0.667, LIVE("bars.two"), (dice * 2246822519u) >> 9) == false;
         b.turned = b.same == false && way % 2 != 0;
     }
-    else if (three != 0)
+    else if (TrackLive::more(three != 0, 0.667, LIVE("bars.two"), (dice * 2246822519u) >> 9))
         b.colours = b.figure == TrackBars::Step ? K::EveryBar
                   : (b.figure == TrackBars::Packet ? (way % 2 != 0 ? K::Middle : K::EveryKick)
                   : (b.figure == TrackBars::KickFill ? (way % 2 != 0 ? K::EveryBar : K::EveryKick)
@@ -40455,7 +40797,7 @@ int TrackEngine::r730UnderDraw(int at, int land, qreal energy, bool rises)
         way = TrackBarWays::Wee;
     if (way >= 0 && way == m_r730UnderWas && force.isEmpty())
         way = top ? (way == TrackBarWays::Wave ? int(TrackBarWays::Dip) : int(TrackBarWays::Wave)) : -1;
-    if (way < 0 || m_r730Table.plays(way, energy) == false)
+    if (way < 0 || LIVE("bars.under") < 0.5 || m_r730Table.plays(way, energy) == false)
         return -1;
     return m_r730Under = way;
 }
@@ -40525,7 +40867,7 @@ void TrackEngine::r730WaysPlan(const QSet<QString> &castSet, int beat, int secSt
     {
         const int left = secEnd > beat ? secEnd - beat : 0;
         // how long the roof takes to go up or home, soft at both ends
-        const int trip = int(std::ceil((14.0 / W::fastest(fader) + W::fastest(fader) / W::ease(fader) + 0.4) / beatSec));
+        const int trip = int(std::ceil((14.0 / W::fastest(fader) + W::fastest(fader) / W::ease(fader) + 0.4) / beatSec / qMin(1.0, LIVE("bars.speed"))));
         if (p.way >= 0 && p.way != W::Glide && p.way != W::Roof && (hold == false || isBuild))
             off();                       // (a groove's or a drop's is over)
         const bool on = castSet.contains(key);
@@ -40616,7 +40958,8 @@ void TrackEngine::r730WaysPlan(const QSet<QString> &castSet, int beat, int secSt
     }
     // how much of the time they move: with what the kick-chases have beside it, his shares (FINAL.md, 4)
     // (after a stretch at home one always moves: 40 of 100 gave 35 % of the lit drop, 64 gave 55; this is about three quarters of what a drop's kick-chases leave)
-    const int moves = isDrop ? (fader >= 0.75 ? 52 : 64) : (fader >= 0.75 ? 64 : 48);
+    // (TRACK_APP_BARS_R732: ten songs at 60 % moved 76 of a drop's 100 lit beats and 71 of a groove's, his list has 67 and 60: 64 and 48 before)
+    const double moves = (isDrop ? (fader >= 0.75 ? 52 : 56) : (fader >= 0.75 ? 64 : 40)) * LIVE("bars.moves");
     const int was = p.way >= 0 ? p.way : m_r730WayWas;
     const quint32 dice = spread(0x6a09e667u);
     const int still = (dice >> 20) % 2u != 0 ? 32 : 16;
@@ -40685,7 +41028,7 @@ void TrackEngine::r730WaysBeat(const QSet<QString> &castSet, const QSet<QString>
     M::Want w;
     w.energy = fader;
     w.beatSec = m_beatMs > 0.0 ? m_beatMs / 1000.0 : 0.5;
-    w.hand = m_speed < 0 ? (m_speed < -1 ? 0.25 : 0.5) : (m_speed > 0 ? 2.0 : 1.0);
+    w.hand = (m_speed < 0 ? (m_speed < -1 ? 0.25 : 0.5) : (m_speed > 0 ? 2.0 : 1.0)) * (W::top(fader) ? qMin(1.0, LIVE("bars.speed")) : LIVE("bars.speed"));         // (R732: LIVE TUNING)
     w.his = his;
     w.big = p.big;
     // out of the cast: their light has a beat to go. A dark beat: it goes on the beat
@@ -48481,7 +48824,7 @@ bool TrackEngine::r729On() const { return m_r729.id > 0 && m_r729.beat >= m_r729
 
 bool TrackEngine::r729Sharp(qreal fader) const
 {
-    return m_r729.id == TrackShow::Hop || m_r729.id == TrackShow::Climb
+    return m_r729.id == TrackShow::Hop || m_r729.id == TrackShow::Climb || m_r729.still         // TRACK_APP_DRAMA_R732
         || int(r728Dice(m_r729.from, m_r729.id, m_r729.cursor, m_r729.count, 0x2545f491u) % 100u) < int(100.0 * (fader - 0.35) / 0.60);
 }
 
@@ -48494,6 +48837,8 @@ quint32 TrackEngine::r729Programme(const QString &group) const
 
 QString TrackEngine::r729Name() const
 {
+    if (m_r729.still)
+        return m_r730d.pillar ? QStringLiteral("(on the pillar)") : QStringLiteral("(one spot)");         // TRACK_APP_DRAMA_R732
     const double round = trackShowRound(m_r729.id);
     return QStringLiteral("(%1 %2b)").arg(QString::fromLatin1(trackShowName(m_r729.id))).arg(int(qRound(round * m_r729.stretch)));
 }
@@ -48503,7 +48848,8 @@ double TrackEngine::r729Page(double at) const { return m_r729.page0 + (at - m_r7
 void TrackEngine::r729End()
 {
     if (m_r729.id != 0)
-        m_r729.last = m_r729.id;
+        m_r729.last = m_r729.still ? m_r729.before : m_r729.id;    // (TRACK_APP_DRAMA_R732: standing before a drop is no round of "one")
+    m_r729.still = false;
     m_r729.id = 0;
     m_r729.landed = m_r729.drop = -1;
     m_r730Snake.drawn = m_r730Snake.live = false;            // TRACK_APP_SNAKEWAKE_R731
@@ -48525,6 +48871,8 @@ void TrackEngine::r730Place(int id, int secStart, int secEnd, int start, int bac
     s.spotSec = secStart;
     if (forced >= 0)
         s.spot = forced;
+    else if (LIVE("heads.place") < 0.5)
+        s.spot = TrackParty::Middle;     // TRACK_APP_LIVE_R732
     else if (back >= 0)
         s.spot = back;
     else if (fresh || dice % 3u == 0u)
@@ -48559,8 +48907,8 @@ void TrackEngine::r729Start(int id, int beat, int beatInBar, int from, double ba
         return;
     m_r729.id = id;
     m_r729.from = from;
-    m_r729.base = base;
-    m_r729.stretch = base * (m_speed < -1 ? 4.0 : m_speed < 0 ? 2.0 : m_speed > 0 ? 0.5 : 1.0);
+    m_r729.base = base / r730ShowSpeed(id);      // (R732: LIVE TUNING)
+    m_r729.stretch = m_r729.base * (m_speed < -1 ? 4.0 : m_speed < 0 ? 2.0 : m_speed > 0 ? 0.5 : 1.0);
     m_r729.at = beat - from;             // (may be under 0: it begins in a bar or two)
     if (from == beat - beatInBar)
         m_r729.at = beatInBar;
@@ -48588,9 +48936,19 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
     s.until = start + (length > 0 ? length : 32);
     const quint32 dice = r728Dice(secStart * 64 + into / 16, secEnd, s.cursor, s.count, 0x9e3779b9u);
     static const int forced = trackShowOf(qgetenv("QLC_TRACK_SHOW").constData());       // (the simulator's: one programme all the way)
-    const int back = m_r698At == beat ? m_r698Look.show : -1;
-    const int share = kind == 0 ? 54 : kind == 3 ? 58 : 47;
-    if (length <= 0 || back == 0 || (back < 0 && forced == 0 && int((dice >> 3) % 100u) >= share))
+    // TRACK_APP_DRAMA_R732: a break the heads have alone is theirs all the way, whatever that part of the song had before
+    const bool alone = kind == 0 && m_r730d.alone;
+    const int back = m_r698At == beat && (alone && m_r698Look.show <= 0) == false ? m_r698Look.show : -1;
+    if (alone && length <= 0)
+    {
+        // the last bars of it, too short for a round: what runs goes on to the end, or one of the two begins
+        if (s.id == 0)
+            r729Start(s.last == S::One ? S::Horizon : S::One, beat, beatInBar, start, fader < 0.40 ? 2.0 : 1.0);
+        s.until = secEnd > start ? secEnd : start + 16;
+        return;
+    }
+    const int share = alone ? 100 : kind == 0 ? 54 : kind == 3 ? 58 : 47;
+    if (length <= 0 || back == 0 || (back < 0 && forced == 0 && int((dice >> 3) % 100u) >= share * LIVE("heads.shows")))
     {
         r729End();
         return;
@@ -48607,8 +48965,9 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
     };
     const auto length2 = [&](int id, double k) { return longer ? qMax(length, int(qRound(trackShowRound(id) * k))) : length; };
     QList<QPair<int, int> > deck;
-    const auto put = [&](int id, int weight) {
+    const auto put = [&](int id, int weight) {           // (its weight: LIVE TUNING's)
         const int round = int(qRound(trackShowRound(id) * pace(id)));
+        weight = r730ShowWeight(id, weight);     // TRACK_APP_LIVE_R732
         if (weight > 0 && id != s.last && length2(id, pace(id)) >= round && length2(id, pace(id)) % round == 0)
             deck << qMakePair(id, weight);
     };
@@ -48663,7 +49022,8 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
     // TRACK_APP_SNAKEWAKE_R731: three snakes in four wake the strobe lamps, in a groove
     static const int wakes = qEnvironmentVariableIsSet("QLC_TRACK_WAKE") ? qEnvironmentVariableIntValue("QLC_TRACK_WAKE") : -1;       // (the simulator's)
     m_r730Snake.drawn = id == S::Snake && kind == 1
-                     && (wakes >= 0 ? wakes > 0 : (r728Dice(secStart * 64 + into / 16, secEnd, s.cursor, s.count, 0x3c6ef372u) >> 4) % 4u != 0u);
+                     && (wakes >= 0 ? wakes > 0 : (r728Dice(secStart * 64 + into / 16, secEnd, s.cursor, s.count, 0x3c6ef372u) >> 4) % 4u != 0u)
+                     && TrackLive::more(true, 1.0, LIVE("heads.wake"), r728Dice(secStart, secEnd, s.cursor, s.count, 0x71374491u) >> 7);      // TRACK_APP_LIVE_R732
     m_r730Snake.told = false;
 }
 
@@ -48702,6 +49062,28 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
         r729End();
         s.until = 0;
         return;
+    }
+    // TRACK_APP_DRAMA_R732: the last two bars before some big drops: the beams come together, and stand
+    if (m_r730d.gathers)
+    {
+        if (s.still == false)
+        {
+            r729End();
+            const int before = s.last;
+            r729Start(TrackShow::One, beat, beatInBar, beat, 1.0);
+            s.before = before;
+            s.still = true;
+        }
+        s.kind = 2;
+        s.sec = secStart;
+        s.until = 0;
+        s.build = m_r730d.at;            // (no march after it, should a hand of his end it)
+        return;
+    }
+    if (s.still)
+    {
+        r729End();
+        s.kind = -1;                     // whatever comes is drawn anew
     }
     const double speed = m_speed < -1 ? 4.0 : m_speed < 0 ? 2.0 : m_speed > 0 ? 0.5 : 1.0;
     if (s.id != 0 && trackShowLands(s.id) == false && std::fabs(s.base * speed - s.stretch) > 1e-6)
@@ -48759,7 +49141,7 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
         if (s.ball != m_r493DiscoSec)
         {
             s.ball = m_r493DiscoSec;
-            s.ballOn = r728Dice(m_r493DiscoSec, secEnd, 0, s.count, 0x7f4a7c15u) % 2u == 0u;
+            s.ballOn = r728Dice(m_r493DiscoSec, secEnd, 0, s.count, 0x7f4a7c15u) % 2u == 0u || m_r730d.alone;      // (R732: all seven)
             r729End();
             if (s.ballOn)
                 r729Start(TrackShow::Ball, beat, beatInBar, beat - beatInBar, fader < 0.40 ? 2.0 : 1.0);
@@ -48772,7 +49154,7 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
     if (s.id == TrackShow::Ball)
         r729End();
     if (s.until == 1 << 30)              // the ball is over: the engine's own until the next line
-        s.until = secStart + (qMax(0, beat - secStart) / 32 + 1) * 32;
+        s.until = m_r730d.alone && isBreak ? beat : secStart + (qMax(0, beat - secStart) / 32 + 1) * 32;       // (TRACK_APP_DRAMA_R732: at once)
     const bool keep = hold || stays;
     if (trackShowLands(s.id))
     {
@@ -48821,15 +49203,15 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
         static const int forced = trackShowOf(qgetenv("QLC_TRACK_SHOW").constData());
         const int back = s.back;
         const bool go = back >= 0 ? trackShowLands(back) : forced > 0 ? trackShowLands(forced)
-                      : int(r728Dice(drop, 2, next ? m_motionCursor : 0, s.count, 0x51ed270bu) % 100u) < 62;       // (a third or so of the builds have the floor round)
-        if (go == false || (m_floorRound && forced == 0))
+                      : int(r728Dice(drop, 2, next ? m_motionCursor : 0, s.count, 0x51ed270bu) % 100u) < 62 * LIVE("show.build");       // (a third or so of the builds have the floor round)
+        if (go == false || (m_floorRound && forced == 0) || m_r730d.at >= 0)         // (R732: one big thing at a time)
             return;
         // TRACK_APP_CLIMB_R731: up the pillar or along the floor to the DJ, one as often as the other; seven times in ten not the one the build before had
         int id = back >= 0 ? back : forced;
         if (id <= 0)
         {
             const int r = int((r728Dice(drop, 3, next ? m_motionCursor : 0, s.count, 0x1f83d9abu) >> 7) % 10u);
-            const bool climbs = s.lands == TrackShow::March ? r < 7 : s.lands == TrackShow::Climb ? r < 3 : r < 5;
+            const bool climbs = r < (s.lands == TrackShow::March ? 7 : s.lands == TrackShow::Climb ? 3 : 5) * LIVE("heads.pillar");
             id = climbs ? TrackShow::Climb : TrackShow::March;
         }
         s.lands = id;
@@ -48858,6 +49240,184 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
         r729Draw(beat, beatInBar, secStart, secEnd, kind, beat == secStart ? beat : beat - beatInBar, fader);
         land();
     }
+}
+
+/* ---- TRACK_APP_DRAMA_R732: the seven heads alone ----
+ *
+ * Tobias 12-28 chose both, of the ideas he was given: J, the last bar before some big drops where everything dies but the seven heads, and C, some
+ * breaks with the seven heads only.
+ *
+ * J. Some builds with a known drop, and a big one (dropSizeAt() 0.60: four in ten of his), from 60 % ENERGY, where the drop has the whole room to answer with. Drawn 8 bars ahead, or where a shorter build begins, never
+ * within 25 minutes of the last one. Two bars before the drop the seven beams leave what they play and gather on one place, lit and pumping as the
+ * build has them; in the last bar every other lamp is out, and they stand there as narrow as they go, without the pump. No black beat then: the
+ * drop is the whole room after it. It is one of the big things, so it steps aside for the others: not where the build is sucked in, a bloom's
+ * collapse, the bars' countdown, his DROP HIT, his own lamps or a saved look has this drop - and the rush of a build's last bar is not drawn then.
+ * The place: every other time the floor before the DJ, every other time the pillar under the wine shelf, by his own aims ("Soejle stop"); there they go
+ * in the dark, each lit again when it is there.
+ * CALM, NEXT, a loop, a mix, SOLO, a position he holds, a flag he moves: it is over on that beat. HOLD keeps it to the drop.
+ *
+ * C. About one in five breaks of four bars or more, never two running: the heads have it alone, in one, horizon and the ball's rings (r729Draw()), at
+ * every ENERGY. Not a break with stabs, not one with a kick or with real hits all the way, not one that is mostly silence, not where the
+ * laser bars have it (their roof, their alone).
+ * The other lamps keep all they were drawn for - they are dark, no more - so what comes after is what would have come, and the one
+ * thing that comes through is the strobe lamps on the beat of a real hit (R618, R651: from 75 %).
+ * ---- */
+void TrackEngine::r730dEnd(const QString &why)
+{
+    if (m_r730d.at < 0)
+        return;
+    if (m_r730d.gathers || why != QStringLiteral("drop"))
+        logSignal(QStringLiteral("sig:heads-stand-end:%1:%2").arg(m_r730d.at).arg(why));
+    m_r730d.at = -1;
+    m_r730d.gathers = m_r730d.dark = false;
+}
+
+void TrackEngine::r730dDrop(int beat, bool isBuild, bool isDrop, const QString &nextState, int beatsToNext, qreal fader, bool hold, bool quiet, bool next)
+{
+    R730Drama &d = m_r730d;
+    if (d.track != m_trackTitle)
+    {
+        r730dEnd(QStringLiteral("track"));
+        d.track = m_trackTitle;
+        d.decided = d.sec = -1;
+        d.alone = d.was = false;
+    }
+    const int at = m_nextDropBeat;
+    static const QByteArray forced = qgetenv("QLC_TRACK_DRAMA");         // (the simulator's: "still" before every big drop, "alone" in every break it can be, both, or "none")
+    if (d.at >= 0)
+    {
+        QString why;
+        if (isDrop || beat >= d.at)
+            why = QStringLiteral("drop");
+        else if (at != d.at || isBuild == false)
+            why = QStringLiteral("flag");
+        else if (quiet || next || m_mixing || m_lastStage != 0 || m_fullAuto == false || m_startScene || djLoopOn())
+            why = QStringLiteral("calm");
+        else if (dropFormHis(at) || m_forceOn || m_dropTouched || m_hitKind > 0 || m_hitAmokOwed || r712Drives(m_r712Group) == false
+                 || m_r606Tier > 0 || m_r493DiscoPhase != 0)
+            why = QStringLiteral("his");
+        else if (m_r507SuckFor >= 0 || m_r497CollapseFor == at || m_r497BloomMode != 0)
+            why = QStringLiteral("other");
+        else if (fader < TRACK_DRAMA_FROM - 0.03)
+            why = QStringLiteral("energy");
+        if (why.isEmpty() == false)
+        {
+            r730dEnd(why);
+            return;
+        }
+        if (d.gathers == false && (d.at - beat > TRACK_DRAMA_GATHER || hold))
+            return;                      // (HOLD keeps what is on: it does not begin under it)
+        if (d.gathers == false && d.at - beat <= TRACK_DRAMA_BAR)
+        {
+            r730dEnd(QStringLiteral("late"));        // jumped, or let go of too near the drop: nothing gathers with the room dark
+            return;
+        }
+        d.gathers = true;
+        if (d.at - beat <= TRACK_DRAMA_BAR && d.dark == false)
+        {
+            d.dark = true;
+            d.last = m_clock.elapsed();
+            logSignal(QStringLiteral("sig:heads-stand:%1:%2").arg(d.at).arg(d.pillar ? QStringLiteral("pillar") : QStringLiteral("floor")));
+        }
+        return;
+    }
+    // the draw, once a drop
+    if (isDrop || isBuild == false || at <= beat || at - beat > TRACK_DRAMA_AHEAD || d.decided == at
+        || (nextState == QStringLiteral("drop") && beat + beatsToNext != at))
+        return;
+    d.decided = at;
+    if (at - beat < TRACK_DRAMA_LEAST || hold || quiet || next || fader < TRACK_DRAMA_FROM - 1e-9 || m_blackout || djLoopOn()
+        || r497BloomFree(m_r712Group) == false || r712Drives(m_r712Group) == false || m_dropTouched || m_r606Tier > 0)
+        return;
+    // a known drop, that lands on its flag, and a big one
+    if (m_audLevel.isEmpty() || r505DropLandAt(m_audKick, int(m_audLevel.count()), at) != at || dropSizeAt(at) < TRACK_DRAMA_SIZE)
+        return;
+    // the other big things have it
+    if (m_r507SuckFor >= 0 || m_r507SuckDrawn || r507SuckPlanOk(at) == false || m_r509BarsCountFor == at)
+        return;
+    const bool rested = d.last < 0 || m_clock.elapsed() - d.last >= TRACK_DRAMA_REST;
+    const int die = int(r728Dice(at, 3, m_castCursor, int(m_audKick.count()), 0x3c6ef372u) % 100u);
+    if (forced.isEmpty() ? (rested == false || die >= trackDramaStill(fader) * LIVE("drama.still")) : forced.contains("still") == false)
+        return;
+    d.at = at;
+    // Tobias 12-29: "nogle gange foran dj'en nogle gange paa soejlen": one as often as the other
+    d.pillar = (forced.contains("pillar") || (forced.contains("floor") == false && (die / 10 + die) % 2 == 0)) && m_r712Heads->pillarAims();
+    m_r498RushBuildFor = at;             // the build's last bar is theirs: no rush in it, and no countdown on the bars
+    m_r509BarsCountFor = at;
+    crumb(QStringLiteral("r730 the heads stand before %1: drawn at %2").arg(at).arg(beat));
+}
+
+void TrackEngine::r730dBreak(int beat, int secStart, int secEnd, bool isBreak, qreal fader, bool hold, bool quiet, bool next)
+{
+    R730Drama &d = m_r730d;
+    if (hold && m_lastStage == 0)
+        return;                          // it keeps what is on
+    if (isBreak == false)
+    {
+        d.alone = false;
+        d.sec = -1;
+        return;
+    }
+    // his lamps, his look, a mix, the bars' own: the room plays as it was drawn
+    const bool his = m_fullAuto == false || m_forceOn || savedActive() || m_r707On || m_mixing || quiet || m_startScene || m_lastStage != 0
+                     || r552Engaged() || m_r561On || r712Drives(m_r712Group) == false;
+    const bool bars = m_barsAloneNow || m_r493RoofOn;
+    if (d.sec >= 0 && qAbs(secStart - d.sec) <= 8)
+        d.sec = secStart;                // the same break (a flag he moved)
+    else
+    {
+        d.sec = secStart;
+        const bool was = d.alone || d.was;           // (a break that runs into another one, too)
+        d.alone = d.was = false;
+        static const QByteArray forced = qgetenv("QLC_TRACK_DRAMA");
+        // the kicks and the hits it has, beat by beat, and how much of it is next to nothing (dark or a glimmer, whoever has it)
+        int kicks = 0, hits = 0, quietOnes = 0;
+        for (int b = secStart; b < secEnd; b++)
+        {
+            const bool kick = r501KickAt(b, false) == 1;
+            if (kick)
+                kicks++;
+            if (kick || m_r651Map.contains(b) || m_r536Map.contains(b))
+                hits++;
+            if (silentish(b))
+                quietOnes++;
+        }
+        const int die = int(r728Dice(secStart, secEnd, m_castCursor, int(m_audKick.count()), 0xbb67ae85u) % 100u);
+        const double beats = qMax(1, secEnd - secStart);
+        const bool busy = kicks > TRACK_DRAMA_KICKS * beats || hits > TRACK_DRAMA_HITS * beats || quietOnes > TRACK_DRAMA_QUIET * beats;
+        if (qEnvironmentVariableIsSet("QLC_TRACK_DRAMA_SAY"))        // (the simulator's)
+            logSignal(QStringLiteral("sig:heads-alone-say:%1:%2:k%3:h%4:q%5:die%6:%7%8%9").arg(secStart).arg(secEnd - secStart).arg(kicks).arg(hits)
+                      .arg(quietOnes).arg(die).arg(his ? QStringLiteral("his") : QString(), bars ? QStringLiteral("bars") : QString(),
+                                                   m_r536Active ? QStringLiteral("stabs") : QString()));
+        if (next || his || bars || fader < 0.05 - 1e-9 || m_r536Active || secEnd - secStart < TRACK_DRAMA_BREAK || beat - secStart >= 4)
+            return;
+        if (busy || (forced.isEmpty() ? (was || die >= TRACK_DRAMA_ALONE * LIVE("drama.alone")) : forced.contains("alone") == false))
+            return;
+        d.alone = d.was = true;
+        logSignal(QStringLiteral("sig:heads-alone:%1").arg(secStart));
+        return;
+    }
+    if (d.alone && (his || bars || next))
+    {
+        d.alone = false;                 // his hand, or another look: all that was drawn for this break
+        logSignal(QStringLiteral("sig:heads-alone-end:%1").arg(his ? QStringLiteral("his") : bars ? QStringLiteral("bars") : QStringLiteral("next")));
+    }
+}
+
+void TrackEngine::r730dMask(QSet<QString> &darkGroups, const QSet<QString> &castSet, const QString &hit)
+{
+    m_r730d.out.clear();
+    if ((m_r730d.dark || m_r730d.alone) == false || castSet.contains(m_r712Group) == false)
+        return;
+    foreach (const QString &key, castSet)
+    {
+        if (key == m_r712Group || (m_r730d.dark == false && key == hit))
+            continue;
+        darkGroups.insert(key);
+        m_r730d.out.insert(key);
+    }
+    if (m_r730d.dark)
+        darkGroups.remove(m_r712Group);
 }
 
 void TrackEngine::r729Frame()
@@ -48892,6 +49452,11 @@ void TrackEngine::r729Frame()
             span = qMax(1.0, TRACK_SHOW_LANDS - page) + 8.0;          // (and room for the way out)
         }
     }
+    else if (s.still)                    // TRACK_APP_DRAMA_R732: on its place, quite still
+    {
+        page = TRACK_DRAMA_PLACE;
+        rate = 0.0;
+    }
     else
         page = r729Page(s.at + within);
     // how much of its way: smaller at the bottom of the slider; and the pace above it is four fifths of the top's until 100 %
@@ -48903,17 +49468,22 @@ void TrackEngine::r729Frame()
                                   : qBound(0.55, 0.55 + 0.45 * (f - 0.20) / 0.35, 1.0);
         m_r729Way = way;
     }
+    if (s.still)
+        m_r729Way = 1.0;                 // TRACK_APP_DRAMA_R732: the same place at every ENERGY
     // all seven pump where the engine's own programmes have half of them dark: a little lower, so that the heads give the room what they gave
     // before (measured, ten songs). The hop has a team in the dark as it is
     const double late = qBound(0.0, (m_faderNow - 0.40) / 0.15, 1.0);
-    const double part = s.id == TrackShow::Hop || s.id == TrackShow::Ball ? 1.0
+    const double part = s.id == TrackShow::Hop || s.id == TrackShow::Ball || s.still || (s.kind == 0 && m_r730d.alone) ? 1.0       // (R732: alone)
                       : s.kind == 0 ? 0.68 : 1.0 - late * (trackShowLands(s.id) && s.landed < 0 ? 0.15 : s.kind == 1 ? 0.08 : 0.28);
     const bool his = m_flash || heldFull(m_r712Group) || m_padFlash.contains(m_r712Group) || hitBurstNow(m_curBeat);
+    m_r712Heads->showBy(s.still ? TRACK_DRAMA_THERE * beatMs : 0.0);          // TRACK_APP_DRAMA_R732
+    m_r712Heads->showPillar(s.still && m_r730d.pillar);
     m_r712Heads->showSpot(s.spot);       // TRACK_APP_PARTY_R731
     if (m_r712Heads->show(s.id, page, rate, m_r729Way, span, part, his) && s.told == false)
     {
         s.told = true;
-        logSignal(QStringLiteral("sig:heads:%1:%2%3").arg(QString::fromLatin1(trackShowName(s.id)))
+        if (s.still == false)            // (TRACK_APP_DRAMA_R732 has a line of its own)
+            logSignal(QStringLiteral("sig:heads:%1:%2%3").arg(QString::fromLatin1(trackShowName(s.id)))
                   .arg(int(qRound(trackShowRound(s.id) * s.stretch)))
                   .arg(trackShowParty(s.id, s.spot, nullptr) ? QStringLiteral(":") + QString::fromLatin1(TrackParty::name(s.spot)) : QString()));
     }
@@ -49067,7 +49637,7 @@ bool TrackEngine::r730WaveDraw(int beat, int start, int secStart, int secEnd, in
         return false;                            // the one before it rolled
     const qreal low = qBound(0.0, (fader - 0.05) / 0.05, 1.0), high = qBound(0.0, (fader - 0.55) / 0.25, 1.0);
     const int share = int((kind == 0 ? 45.0 : kind == 3 ? 42.0 : 42.0) * low * (1.0 - 0.65 * high));
-    return int((r728Dice(start, secEnd, w.cursor, int(m_audKick.count()), 0x3c6ef35fu) >> 5) % 100u) < share;
+    return int((r728Dice(start, secEnd, w.cursor, int(m_audKick.count()), 0x3c6ef35fu) >> 5) % 100u) < share * LIVE("heads.wave");
 }
 
 void TrackEngine::r730WaveJoin(const QSet<QString> &castSet, const QString &heads, bool isBreak, qreal fader)
@@ -57700,6 +58270,16 @@ TrackEngine::R706Draw TrackEngine::r706Make(const QString &section, int at, qrea
     }
     if (d.on)
         nextVariety(priority, n, base, strobeLead);                  // R483: not what NEXT threw away in it
+    // TRACK_APP_SECONDDROP_R732: the track's second drop: the lamp types of its first and one more, as far as the slider goes
+    if (isDrop && d.on == false && guess == false && d.hit == false && r730hSecond(at, fader))
+    {
+        priority = r730hLamps(priority, section, top, &n);
+        d.second = r709Own = true;
+        d.leadYields = d.barsLead = false;
+        foreach (const QString &key, dropPicks(priority, n))
+            d.barsLead = d.barsLead || (m_groups.value(key).lasers && m_groups.value(key).patternDevice == false);
+        d.effects = qMax(d.effects, qMin(n, d.effects + 1));
+    }
     d.form = section == QStringLiteral("drop") ? r706FormAt(at) : int(DF_CLASSIC);
     if (isDrop)
     {
@@ -63591,3 +64171,5 @@ void TrackEngine::r626HazeClose(bool showOn)
     }
     m_r626Capped = at;
 }
+
+#include "trackliveengine.h"            // TRACK_APP_LIVE_R732
