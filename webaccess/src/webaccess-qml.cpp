@@ -32,6 +32,7 @@
 #include "webaccesssimpledesk.h"
 #include "webaccessnetwork.h"
 #include "commonjscss.h"
+#include "trackguestdoor.h"             // TRACK_APP_GAMES_R733
 #include "qlcfile.h"
 #include "qlcconfig.h"
 
@@ -437,6 +438,9 @@ void WebAccessQml::slotHandleHTTPRequest(QHttpRequest *req, QHttpResponse *resp)
 {
     WebAccessUser user;
 
+    if (trackGuestRequest(req, resp))        // TRACK_APP_GAMES_R733: a guest's phone: the game, and nothing else
+        return;
+
     if (!authenticateRequest(req, resp, user))
         return;
 
@@ -501,6 +505,9 @@ void WebAccessQml::handleProjectLoad(const QByteArray &projectXml)
 void WebAccessQml::slotHandleWebSocketRequest(QHttpConnection *conn, QString data)
 {
     if (conn == nullptr)
+        return;
+
+    if (trackGuestLine(conn, data))          // TRACK_APP_GAMES_R733
         return;
 
     WebAccessUser *user = static_cast<WebAccessUser*>(conn->userData);
