@@ -24,10 +24,12 @@
 #include <QMap>
 #include <QMutex>
 #include <QSharedPointer>
+#include <QVector>
 
 #include "dmxsource.h"
 #include "trackfigures.h"
 #include "trackline.h"                   // TRACK_APP_CONTROL2_R713: the line his finger drew
+#include "trackhop.h"                    // TRACK_APP_HOP_R733: the hop on the kick
 #include "trackshows.h"                  // TRACK_APP_HEADSHOWS_R729: the programmes he chose
 
 class Doc;
@@ -80,15 +82,30 @@ public:
      *  light is taken from them, and nobody hops. Called on every frame; CONTROL's line goes before it. False: the room has not all seven */
     bool show(int id, double at, double rate, double way, double span, double part, bool open);
     void showOff();
+    /** TRACK_APP_HOP_R733: the hop on the kick (TrackShow::Blink) begins with so many teams. show()'s `at` counts its kicks, `span` = ms between two */
+    void showHop(int teams, unsigned seed);
+    /** TRACK_APP_SMOOTH_R733: the next programme show() or showOff() asks for comes to each head after so many ms (from the left, as trackFigRow()): until then it
+     *  goes on in the one that runs. Empty: no more of that, all of them go now */
+    void pass(const QVector<double> &ms);
     /** TRACK_APP_PARTY_R731: where in the room (TrackParty::Place) the picture that show() is asked for next stands */
     void showSpot(int spot);
     int shows() const { return m_showOn ? m_show.id : int(TrackShow::None); }
+    /** TRACK_APP_TEAMS_R733: the team a head is on in two, prop and hop, as the programme has shared them out: 1 or 2 (0: not one of the seven) */
+    int showTeam(int id, int dmx);
     /** TRACK_APP_DRAMA_R732: a glide to the programme's place takes no longer than this, as far as the motors can (0: as calm as ENERGY has it) */
     void showBy(double ms);
     /** ... or his own aims at the pillar under the wine shelf ("Soejle stop", CENTER COLUMN) are the place: the heads go there in the dark, as fast as
      *  they can. pillarAims(): his show has them for all seven (looked up anew: his show may have changed) */
     void showPillar(bool on);
     bool pillarAims();
+    /** TRACK_APP_BALL_R733 (trackballrun.h): how the light goes round the ball in the build that show() is asked for */
+    void showOrbit(const TrackOrbit &o);
+    /** ... the three stand on the ball while the others have the programme's place (the last bar before a drop) */
+    void showBall(bool on);
+    /** ... and a glint: these of the three (bits, by their places in the row) go up to the ball in the dark, are lit there in `ms`, fall over `fall` ms after
+     *  they stood full for `full`, and are home in the dark. Again with the same lamps: only the time is set right. False: no time to get there */
+    bool glint(int lamps, double ms, double full, double fall);
+    void glintOff();
     /** What it asks of the motors (1 = all they can) when one of its beats takes so long */
     double showAsks(int id, double beatMs);
     /** A function is about to be deleted: never look at it again */
@@ -126,9 +143,19 @@ private:
         bool turns = false;              // it has to turn over on its way ...
         double dims = 1.0;               // ... and its light goes out for that, in a fifth of a second
         double keeps = 1.0;              // how much of its light it has
+        double waits = 0.0;              // TRACK_APP_SMOOTH_R733: ms it goes on in the old programme
+        // TRACK_APP_BALL_R733
+        quint32 zoom = 0;                // its channel (invalid: none) ...
+        int zoomTight = 0;               // ... and its narrowest beam there
+        bool glints = false, goes = false;       // it has a glint; it is on its way to the ball, there, or not yet let go
+        bool tight = false;              // this layer has its zoom now
+        bool home = false, slow = false;         // back in the dark; and its light comes up again softly
+        double hitMs = 0.0, leadMs = 0.0, fullMs = 0.0, fallMs = 0.0;
     };
 
     bool planOf(const Want &w, TrackFigPlan *plan) const;
+    void beamOf(Universe *uni, Head &h, bool narrow);        // TRACK_APP_BALL_R733
+    void leaveBall();
     void letGo();
     TrackFigPlace target(int i, bool live);
     const TrackShow &shared(int id, int spot = TrackParty::Middle);     // TRACK_APP_HEADSHOWS_R729: with who has which place
@@ -154,11 +181,21 @@ private:
     QMap<int, TrackShow> m_shares;
     int m_spot = TrackParty::Middle;     // TRACK_APP_PARTY_R731
     bool m_showOn = false, m_showOpen = false;
+    TrackHop m_hop;                      // TRACK_APP_HOP_R733
+    double m_hopKick = -1.0;             // the kick it has heard
+    QVector<double> m_pass;              // TRACK_APP_SMOOTH_R733: asked for, and not begun yet
+    TrackShow m_was;                     // ... the programme the heads that wait go on in
+    bool m_wasOn = false;
+    double m_wasNow = 0.0, m_wasRate = 0.0, m_wasSpan = 500.0;
+    void hopKick(double count, double ms);
+    void passes(int next);
     double m_showAt = 0.0, m_showNow = 0.0, m_showRate = 0.0, m_showWay = 1.0, m_showSpan = 32.0;
     double m_showPart = 1.0, m_part = 1.0;
     double m_showBy = 0.0;               // TRACK_APP_DRAMA_R732
     bool m_showPillar = false;
     double m_pillar[TRACK_FIG_HEADS][2] = { };                // pan and tilt, 16 bit
+    TrackOrbit m_orbit;                  // TRACK_APP_BALL_R733
+    bool m_showBall = false;
     QSharedPointer<GenericFader> m_light;    // ... takes light away from single heads (a filter over the playbacks), nothing else
     bool m_whole = true;                 // nothing of ours in that one
     QSharedPointer<GenericFader> m_fader;

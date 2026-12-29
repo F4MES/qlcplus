@@ -97,7 +97,7 @@ inline double trackHandFlicker(double b, int i, double rate)
 /** A lamp that mixes (heads, strobe lamps, Minis): the room's colour, its partner, or one of the play's own; `white` 0 .. 1 on the way to white */
 struct TrackHandColour
 {
-    enum From { Room = 0, Other, Own };
+    enum From { Room = 0, Other, Own, PlayerA, PlayerB };        // TRACK_APP_GAMES_R733: the players' (TrackGame::hues)
     int from = Room;
     unsigned rgb = 0xFFFFFFu;            // Own: red << 16 | green << 8 | blue, as on a screen
     double white = 0.0;
@@ -107,7 +107,7 @@ inline TrackHandColour trackHandOther(double white = 0.0) { TrackHandColour c; c
 inline TrackHandColour trackHandOwn(unsigned rgb, double white = 0.0) { TrackHandColour c; c.from = TrackHandColour::Own; c.rgb = rgb; c.white = trackHandClamp(white); return c; }
 
 /** A laser beam has a fixed colour, and is lit or not */
-enum TrackHandBeamColour { TrackBeamOff = 0, TrackBeamRoom, TrackBeamOther, TrackBeamRed, TrackBeamOrange, TrackBeamWhite };
+enum TrackHandBeamColour { TrackBeamOff = 0, TrackBeamRoom, TrackBeamOther, TrackBeamRed, TrackBeamOrange, TrackBeamWhite, TrackBeamPlayerA, TrackBeamPlayerB };
 
 /* ---- the room ---- */
 
@@ -178,7 +178,17 @@ struct TrackHandStage
     /* the room */
     std::vector<TrackHandLamp> lamps;
     std::vector<TrackHandBeam> beams;    // from the DJ to the back wall
+    /* TRACK_APP_THUNDER_R733: what the song does now (trackthunder.h) */
+    int part = 0;                        // TrackThunder::Part
+    double section = -1e9;               // where this section began, on this clock
+    int sounds = 0;                      // this beat's quarters (bits) with the song's own small sounds: hats in a groove, stabs and hits in a break
+    bool dark = false;                   // the engine has the room dark: the music stopped
+    bool tiles = false;                  // he has picked the colours himself
+    double energy = 0.0;                 // the slider, 0 .. 1
+    std::function<int(int)> kicks;       // is there a kick so many beats from now? (0: no)
+    std::function<int(int)> bigs;        // ... one of the drop's own big hits: how big (0: none)
     std::function<int(const TrackHandVec &)> sees;               // how many of the heads that are on see this place (pillars); empty: nobody knows
+    std::function<bool(const TrackHandLamp &, const TrackHandVec &)> seesOne;      // TRACK_APP_SHELF_R733: does this head see it (pillars, the wine shelf)
     /* his fingers, this play's only, in the order they came */
     std::vector<TrackHandFinger> fingers;
     /* what a play has to say; the frame does it when the call is over */
@@ -201,6 +211,7 @@ struct TrackHandLight                    // one lamp, one frame
     double l = 0.0;                      // the play's (the brighter of the two is seen)
     TrackHandColour colour;
     double glow = 0.0;                   // TRACK_APP_WHITE_R718: so much of l is only the room's glow round the play (trackHandOut()) ...
+    bool pale = false;                   // TRACK_APP_THUNDER_R733: white as WHITE makes it on this lamp (a strobe lamp: its W), whatever `colour` says
     bool heat = false;                   // ... and this lamp's light has colours of its own (FIRE): WHITE leaves both alone
     unsigned char eyes[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };          // a bar: TrackHandBeamColour for each beam (l > 0 and all 0 = the whole bar in the room's colour)
     /* a head */
@@ -300,6 +311,10 @@ public:
     virtual double waits() const { return -1.0; }
     /** ... one more tap on its key: not the drop then, now. False: it has no such thing, the room is back on the 1 as ever */
     virtual bool instead(TrackHandStage &s) { (void)s; return false; }
+    /** TRACK_APP_THUNDER_R733: a drop's first beat is its own (the others step aside for the whole room's) */
+    virtual bool drops() const { return false; }
+    /** ... tapped off: over on this beat */
+    virtual double given(const TrackHandStage &s) const { return s.next1(0.15); }
     /** over, now: nothing of it is left. The frame makes the landing (landing()) when it was given back on a 1 */
     virtual void stop() = 0;
     virtual int landing() const { return TrackHandStage::RoomLanding; }
@@ -309,6 +324,8 @@ public:
     virtual bool hushes(double b) const { (void)b; return false; }
     /** TRACK_APP_WHITE_R718: its colours are what it is (FIRE's heat): WHITE does not take them */
     virtual bool ownHeat() const { return false; }
+    /** TRACK_APP_GAMES_R733: it has a beat of its own: a deck that stands, another track, a drop's first beat do not end it nor cover it */
+    virtual bool ownClock() const { return false; }
     virtual void marks(const TrackHandStage &s, TrackHandMarks *m) const { (void)s; (void)m; }
 
     double back = -1.0;                  // given back: over on this beat (the frame's)

@@ -88,7 +88,7 @@ public:
         else if (p->waits() >= 0.0 && p->instead(with(p)))       // TRACK_APP_LANDDROP_R726: it waits for the drop: tapped again it comes now
             gather(p);
         else
-            p->back = stage.next1(0.15);
+            p->back = p->given(stage);           // (the next 1. TRACK_APP_THUNDER_R733: a storm: the next beat)
     }
 
     /* ---- his fingers. `id`: one number for every finger of every hand ---- */
@@ -229,7 +229,8 @@ public:
         m_tickNow = stage.now;
         for (const std::unique_ptr<TrackHand> &p : plays)
         {
-            if (p->back >= 0.0 && (p->runs() == false || stage.b >= p->back))
+            // (TRACK_APP_GAMES_R733: what has its own clock is not held back by a deck that stands still, or that was set back)
+            if (p->back >= 0.0 && (p->runs() == false || stage.b >= p->back || (p->ownClock() && (stage.still || p->back > stage.b + 5.0))))
             {
                 const bool runs = p->runs();
                 p->back = -1.0;
@@ -243,11 +244,13 @@ public:
             }
         }
     }
-    /** all of it over, at once (SHOW OFF, another track; `tools` false: a deck that stands still) */
-    void stop(bool tools = true)
+    /** all of it over, at once (SHOW OFF, another track; `tools` false: a deck that stands still). `own` false: but for what has its own clock (R733) */
+    void stop(bool tools = true, bool own = true)
     {
         for (const std::unique_ptr<TrackHand> &p : plays)
         {
+            if (p->ownClock() && own == false)
+                continue;
             p->back = -1.0;
             if (tools || p->tool() == false)
             {
@@ -290,7 +293,7 @@ public:
                         (*f)[i].heat = p->ownHeat();
                 const std::map<const TrackHand *, double>::const_iterator t = m_touched.find(p.get());
                 const bool his = held(p.get()) || (t != m_touched.end() && t->second >= dark);
-                if ((dark >= 0.0 && his == false) || (landing && p->tool() == false && p->runs()))
+                if ((dark >= 0.0 && his == false) || (landing && p->tool() == false && p->runs() && p->drops() == false && p->ownClock() == false))
                 {
                     // not seen now, but its heads keep moving: they are where they shall be when it is
                     for (size_t i = 0; i < f->size(); i++)
