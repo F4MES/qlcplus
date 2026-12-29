@@ -24,6 +24,7 @@ Everything it does is one short line on stdout (TRACK logs it as sig:casambi:<li
 casambi.log beside the config. Whatever goes wrong here, TRACK and the rig are not touched.
 
     casambi_helper.exe <Documents/QLC+/casambi.json>      config: {"network": "PS", "password": "..."}
+    casambi_helper.exe <Documents/QLC+/casambi.json> --ahead  the same, and it waits for LAST TRACK (R730, below)
     casambi_helper.exe <Documents/QLC+/casambi.json> --page   SETUP > CASAMBI (below)
     casambi_helper.exe --selftest                        CI: every module is in the exe
 
@@ -57,6 +58,21 @@ reached the lamps; at 14:14 after a fresh Windows start it worked again). Before
  - a connect that still fails on a locked file moves to the next folder at once and tries again.
  Errors are logged in full (300 characters, with the file) and with their traceback in casambi-debug.log.
 
+TRACK_APP_BRIDGE_R730 (Tobias 12-28: "Casambi forbinder paa forhaand"):
+ - --ahead: TRACK starts it half an hour before closing. It connects and waits; no lamp is sent anything before LAST
+   TRACK's ramp has begun (p above 0). "undo" puts the lamps back and it goes on waiting, connected.
+ - the lamps' levels are read again when the ramp begins: the room may have been changed since it connected.
+ - LAST TRACK's helper no longer gives up after three tries: it looks until it is told to go, a pause of 15, 30 and
+   then 60 s between two tries while it only waits, 3 s when LAST TRACK is on. A lamp that refuses the password is not
+   asked again (it may be a neighbour's); twelve of them and it gives up.
+ - "store-locked casambi-store ... PermissionError [Errno 13]" at every start of 26-27/12: the FOLDER refused, not a
+   file somebody held. The library makes its cache folder with mode 0o700, and since Python 3.12.4 that is a real lock
+   on Windows: the one who made it and the administrators only, nothing inherited from Documents. Made once by a TRACK
+   that ran as administrator, its owner is "Administrators", and TRACK started the ordinary way is shut out for good.
+   So this helper makes the folder itself, with Documents' own rights (and the library's version mark in it, or the
+   library would make it again); a folder that refuses is moved aside and a new one made from the cache that worked:
+       out  store-healed casambi-store (copied <n> files)
+
 The status lines (connected / no-casambi-found / wrong-password / ...) are LAST TRACK's.
 """
 import asyncio
@@ -73,6 +89,9 @@ LEVEL_STEP = 5          # ~2 %: a lamp gets a new level only when it has moved t
 SEND_GAP = 0.08         # s between two commands - spread over the mesh
 CONNECT_TRIES = 3
 FULL_HOLD = 5.0         # s at 100 % before letting go (a late undo still finds us)
+CALM = (15.0, 30.0, 60.0)   # R730: s between two tries after the first three, while LAST TRACK is not on
+REFUSED_MOST = 12       # R730: so many lamps refused the password: it is wrong
+CONNECT_LIMIT = 60.0    # R730: s for one connection attempt of LAST TRACK's helper; a hung one is given up
 
 
 def selftest() -> int:
@@ -109,12 +128,42 @@ def is_lock_error(e: BaseException) -> bool:
     return isinstance(e, PermissionError) or getattr(e, 'winerror', None) in (5, 32, 33)
 
 
+def make_store(path: Path) -> None:
+    """R730: the cache folder with its parent's rights, and the library's version mark - without it the library would
+    delete the folder and make it again, for its maker alone"""
+    path.mkdir(parents=True, exist_ok=True)
+    mark = path / '.cachever'
+    if not mark.exists() and not any(path.iterdir()):
+        try:
+            from CasambiBt._cache import CACHE_VERSION as ver
+        except Exception:  # noqa: BLE001
+            ver = 2
+        mark.write_text(str(ver), encoding='utf-8')
+
+
+def copy_store(src: Path, path: Path) -> int:
+    """what can be read of a cache folder into another: no need to fetch the network again. The number of files"""
+    n = 0
+    for f in src.rglob('*'):
+        try:
+            t = path / f.relative_to(src)
+            if f.is_dir():
+                t.mkdir(parents=True, exist_ok=True)
+            elif not f.name.startswith('.track-probe'):
+                t.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(f, t)
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
 def probe_store(path: Path):
     """(ok, the file or folder that failed, the error): a file written and removed in every folder, every file
     opened for writing - what the cache does when it connects"""
     if not path.exists():
         try:
-            path.mkdir(parents=True)                       # the cache makes it again (it wants its own version file)
+            make_store(path)                               # R730: with Documents' own rights
         except OSError as e:
             return False, path, e
     try:
@@ -248,7 +297,9 @@ def stale_helpers(procs: dict, me: int, parent: int):
 
 
 class Helper:
-    def __init__(self, cfg_path: Path):
+    patient = True                                         # R730: looks until it is told to go (the page: three tries)
+
+    def __init__(self, cfg_path: Path, ahead: bool = False):
         self.cfg_path = cfg_path
         cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
         self.network = str(cfg.get('network', 'PS'))
@@ -265,6 +316,10 @@ class Helper:
         self.p = 0.0
         self.cmds: asyncio.Queue[str] = asyncio.Queue()
         self.held: str | None = None     # a command read while draining p's - next in line
+        self.ahead = ahead               # R730: started before LAST TRACK; it stays when LAST TRACK is undone
+        self.back: list[str] = []        # R730: read while we were connecting, not acted upon yet
+        self.ramp = False                # R730: LAST TRACK's ramp has begun
+        self.refused: set[str] = set()   # R730: lamps that refused the password
 
     def say(self, msg: str) -> None:
         print(msg, flush=True)
@@ -274,6 +329,9 @@ class Helper:
     # ---------------------------------------------------------------- stdin
     def read_stdin(self, loop: asyncio.AbstractEventLoop) -> None:
         for line in sys.stdin:
+            if self.ahead and self.casa is None and not self.changed and line.strip() == 'quit':
+                self.say('quit')                           # R730: SETUP > CASAMBI or ROOM LIGHT wants the network now
+                os._exit(0)
             loop.call_soon_threadsafe(self.cmds.put_nowait, line.strip())
         loop.call_soon_threadsafe(self.cmds.put_nowait, 'quit')
 
@@ -306,20 +364,10 @@ class Helper:
             self.stores_tried.append(path)
             n = -1
             if path != first and not path.exists():
-                n = 0
-                if first.exists():
-                    for f in first.rglob('*'):            # what can be read of the cache: no need to fetch it again
-                        try:
-                            t = path / f.relative_to(first)
-                            if f.is_dir():
-                                t.mkdir(parents=True, exist_ok=True)
-                            elif not f.name.startswith('.track-probe'):
-                                t.parent.mkdir(parents=True, exist_ok=True)
-                                shutil.copyfile(f, t)
-                                n += 1
-                        except OSError:
-                            pass
+                n = copy_store(first, path) if first.exists() else 0
             ok, bad, e = probe_store(path)
+            if not ok and self.heal_store(path):           # R730
+                ok = True
             if not ok:
                 by = ''
                 try:
@@ -336,6 +384,58 @@ class Helper:
             return True
         return False
 
+    def heal_store(self, path: Path) -> bool:
+        """R730: a cache folder that refuses us is moved aside (the folder around it is ours, so we may), and made again
+        with what the others hold. False: it stands as it did - somebody really holds it, or we may not"""
+        old = path.with_name('%s-refused-%s' % (path.name, time.strftime('%Y%m%d-%H%M%S')))
+        try:
+            path.rename(old)
+        except OSError:
+            return False
+        try:
+            n = 0
+            for name in STORE_NAMES:
+                other = store_path(self.cfg_path.parent, name)
+                if other != path and (other / '.cachever').is_file() and probe_store(other)[0]:
+                    n = copy_store(other, path)
+                    break
+            if not (path / '.cachever').is_file():
+                shutil.rmtree(path, ignore_errors=True)    # half a cache is none
+                n = 0
+                make_store(path)
+            if not probe_store(path)[0]:
+                return False
+            self.say('store-healed %s (copied %d files)' % (path.name, n))
+            shutil.rmtree(old, ignore_errors=True)         # it goes when Windows lets it
+            return True
+        except OSError:
+            logging.exception('heal_store')
+            return False
+
+    # ---------------------------------------------------------------- what TRACK said while we were busy (R730)
+    def told(self) -> bool:
+        """there is nothing more to connect for: it was told to go, or LAST TRACK was undone before a lamp was moved"""
+        while not self.cmds.empty():
+            self.back.append(self.cmds.get_nowait())
+        if 'undo' in self.back and not self.changed:
+            last = len(self.back) - 1 - self.back[::-1].index('undo')
+            if not self.ahead:
+                return True
+            del self.back[:last + 1]                       # it goes on waiting: LAST TRACK was never here
+            self.p = 0.0
+            self.ramp = False
+            self.say('restored 0')
+        return 'quit' in self.back
+
+    async def pause(self, attempt: int) -> None:
+        """between two tries: 3 s, and calmer after the third while LAST TRACK is not on"""
+        end = time.monotonic() + (3.0 if attempt < CONNECT_TRIES or not self.patient else CALM[min(attempt - CONNECT_TRIES, len(CALM) - 1)])
+        short = time.monotonic() + 3.0
+        while time.monotonic() < end:
+            await asyncio.sleep(0.5)
+            if self.patient and (self.told() or (time.monotonic() >= short and (self.p > 0.0 or any(c.startswith('p ') for c in self.back)))):
+                return
+
     # ---------------------------------------------------------------- network
     async def connect(self) -> bool:
         from CasambiBt import Casambi, discover
@@ -345,21 +445,28 @@ class Helper:
             self.clear_stale()
             if not self.next_store():
                 self.say('no-store every cache folder is locked')
-        for attempt in range(1, CONNECT_TRIES + 1):
+        attempt = 0
+        while True:
+            attempt += 1
+            if attempt > CONNECT_TRIES and not self.patient:
+                break
+            if self.patient and self.told():               # R730
+                return False
             try:
                 devices = await discover()
             except Exception as e:  # noqa: BLE001
                 self.say('bluetooth-error %s' % type(e).__name__)
-                await asyncio.sleep(5)
+                await asyncio.sleep(2)
+                await self.pause(attempt)
                 continue
             if not devices:
                 self.say('no-casambi-found try %d' % attempt)
-                await asyncio.sleep(3)
+                await self.pause(attempt)
                 continue
             devices.sort(key=lambda d: -(getattr(d, 'rssi', None) or -999))
             tried = set()
             for dev in devices:
-                if dev.address in tried:
+                if dev.address in tried or (self.patient and dev.address in self.refused):
                     continue
                 tried.add(dev.address)
                 failed = False
@@ -367,8 +474,12 @@ class Helper:
                     casa = Casambi(cachePath=self.store)
                     t0 = time.perf_counter()
                     try:
-                        await casa.connect(dev, self.password)
+                        if self.patient:
+                            await asyncio.wait_for(casa.connect(dev, self.password), CONNECT_LIMIT)
+                        else:
+                            await casa.connect(dev, self.password)
                     except AuthenticationError:
+                        self.refused.add(dev.address)
                         self.say('wrong-password %s' % dev.address)
                         await self.safe_disconnect(casa)
                         failed = True
@@ -391,26 +502,33 @@ class Helper:
                 self.casa = casa
                 self.say('connected %s %.1fs' % (casa.networkName, time.perf_counter() - t0))
                 return True
-            await asyncio.sleep(3)
+            if self.patient and len(self.refused) >= REFUSED_MOST:
+                break
+            await self.pause(attempt)
         self.say('gave-up')
         return False
 
     @staticmethod
     async def safe_disconnect(casa) -> None:
         try:
-            await casa.disconnect()
+            await asyncio.wait_for(casa.disconnect(), 10.0)
         except Exception:  # noqa: BLE001
             pass
 
     def read_levels(self) -> None:
+        was = dict(self.start)
         self.units = list(self.casa.units)
-        known = 0
+        known = moved = 0
         for u in self.units:
             d = u.state.dimmer if u.state is not None else None
+            moved += u.deviceId in was and was[u.deviceId] != d
             self.start[u.deviceId] = d
             self.sent[u.deviceId] = d
             known += d is not None
-        self.say('units %d known %d' % (len(self.units), known))
+        if self.ramp and was:                              # R730: again, where the ramp begins
+            self.say('levels-now %d other than when it connected' % moved)
+        else:
+            self.say('units %d known %d' % (len(self.units), known))
 
     def target(self, dev_id: int) -> int | None:
         s = self.start.get(dev_id)
@@ -465,13 +583,23 @@ class Helper:
             await asyncio.sleep(SEND_GAP)
         self.say('restored %d' % n)
 
+    def told_off(self, code: int = 2) -> int:
+        """R730: not connected, and no more tries: undone or told to go (0), or it gave up"""
+        if 'undo' in self.back and 'quit' not in self.back:
+            self.say('restored 0')
+            return 0
+        if 'quit' in self.back:
+            self.say('quit')
+            return 0
+        return code
+
     # ---------------------------------------------------------------- main
     async def run(self) -> int:
         loop = asyncio.get_running_loop()
         threading.Thread(target=self.read_stdin, args=(loop,), daemon=True).start()
         self.say('start network=%s' % self.network)
         if not await self.connect():
-            return 2
+            return self.told_off()
         await asyncio.sleep(2.0)                          # the lamps report their levels
         self.read_levels()
         full_since = None
@@ -479,14 +607,16 @@ class Helper:
             while True:
                 if self.held is not None:
                     cmd, self.held = self.held, None
+                elif self.back:
+                    cmd = self.back.pop(0)
                 else:
                     try:
                         cmd = await asyncio.wait_for(self.cmds.get(), timeout=0.5)
                     except asyncio.TimeoutError:
                         cmd = ''
                 # only the newest p counts - drain what queued up while we were sending
-                while cmd.startswith('p ') and not self.cmds.empty():
-                    nxt = self.cmds.get_nowait()
+                while cmd.startswith('p ') and (self.back or not self.cmds.empty()):
+                    nxt = self.back.pop(0) if self.back else self.cmds.get_nowait()
                     if not nxt.startswith('p '):
                         self.held = nxt
                         break
@@ -496,7 +626,14 @@ class Helper:
                     return 0
                 if cmd == 'undo':
                     await self.restore()
-                    return 0
+                    if not self.ahead:
+                        return 0
+                    self.p = 0.0                           # R730: as before LAST TRACK, connected
+                    self.ramp = False
+                    self.changed.clear()
+                    self.sent = dict(self.start)
+                    full_since = None
+                    continue
                 if cmd.startswith('p '):
                     try:
                         self.p = max(self.p, min(1.0, max(0.0, float(cmd[2:]))))
@@ -507,7 +644,17 @@ class Helper:
                     await self.safe_disconnect(self.casa)
                     self.casa = None
                     if not await self.connect():
-                        return 3
+                        return self.told_off(3)
+                    await asyncio.sleep(2.0)
+                    if self.changed:                       # R730: in the ramp: the same way on, with this connection's lamps
+                        self.units = list(self.casa.units)
+                    else:
+                        self.read_levels()
+                if self.p <= 0.0:                          # R730: nothing to a lamp before the ramp
+                    continue
+                if not self.ramp:                          # R730: from where each lamp stands NOW
+                    self.ramp = True
+                    self.read_levels()
                 full = await self.follow()
                 if full and self.p >= 1.0:
                     if full_since is None:
@@ -576,6 +723,7 @@ def write_network(helper, casa) -> None:
 
 class Page(Helper):
     """TRACK_APP_CASAMBIPAGE_R632: SETUP > CASAMBI - every lamp, and a hand on them"""
+    patient = False
 
     def __init__(self, cfg_path: Path):
         super().__init__(cfg_path)
@@ -808,7 +956,7 @@ def main() -> int:
     try:
         if len(sys.argv) > 2 and sys.argv[2] == '--page':     # TRACK_APP_CASAMBIPAGE_R632
             return asyncio.run(Page(cfg).run())
-        return asyncio.run(Helper(cfg).run())
+        return asyncio.run(Helper(cfg, '--ahead' in sys.argv[2:]).run())
     except Exception as e:  # noqa: BLE001
         print('crash %s: %s' % (type(e).__name__, str(e)[:120]), flush=True)
         logging.exception('crash')
