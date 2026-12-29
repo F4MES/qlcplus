@@ -20,7 +20,13 @@
     prop     the line turns about the middle of the floor
     climb    TRACK_APP_CLIMB_R731, a build: all seven on the pillar, a little under his CENTER COLUMN aim, and up it in steps that come closer and
              closer; the top on the drop, where it bursts out over the floor and goes on as the flower: one course
+    orbit    TRACK_APP_BALL_R733, a build: three lamps on the disco ball, and the light goes round it, quicker and quicker (trackballrun.h)
     hop      two teams on a spot each; by turns one of them hops to a new place in the dark while the other one shines
+
+    blink    TRACK_APP_HOP_R733: the hop on every kick: two or three teams, the next one lit on each, the others on their way to a new place in the
+             dark. It has a state (trackhop.h), so trackheads.cpp asks that, and here it has no places
+
+    net      TRACK_APP_NET_R733: the laser bars' beams lie across the room, the heads' along it, over everybody: seven slow beams under the ceiling
 
   Here is only WHERE each head looks at a moment, and how much of the light the engine gives it that it may show: never more. When they
   play, how fast and how big is the engine's (trackengine.cpp, r729...), and trackheads.cpp turns the heads.
@@ -37,8 +43,10 @@
 #include <cmath>
 #include <cstring>
 
+#include "trackballrun.h"                // TRACK_APP_BALL_R733
 #include "trackfigures.h"
 #include "trackparty.h"                  // TRACK_APP_PARTY_R731: where in the room their middle is
+#include "trackshowseen.h"               // TRACK_APP_SHELF_R733: past the wine shelf and the pillars
 
 #define TRACK_SHOW_TURN   6.283185307179586
 #define TRACK_SHOW_X      7.1        // the middle of the free floor, metres
@@ -49,6 +57,7 @@
 #define TRACK_SHOW_LOW    1.7        // climb: metres up the pillar, in its middle (0.2 more on its side: over people's heads). His own aim at it: 2.3
 #define TRACK_SHOW_TOP    3.0
 #define TRACK_SHOW_OPENS  2.2        // beats of a burst out on the drop
+#define TRACK_SHOW_WHIPS  400.0      // flower: so many degrees of turning are as dear as a place that is never seen
 #define TRACK_SHOW_END    530.0      // degrees of pan: as far as a picture may go (the other way: 10)
 
 struct TrackShowPlace
@@ -59,16 +68,18 @@ struct TrackShowPlace
 
 struct TrackShow
 {
-    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Count };
+    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Blink, Orbit, Net, Count };
     int id = None;
     int who[TRACK_FIG_HEADS] = { 0, 1, 2, 3, 4, 5, 6 };      // which of the seven places each head has (trackShowShare())
     int spot = TrackParty::Middle;   // TRACK_APP_PARTY_R731: where in the room it stands (trackShowParty())
+    TrackOrbit orbit;                // TRACK_APP_BALL_R733
     double way = 1.0;                // how much of its way it goes: smaller at low ENERGY, the picture as wide as ever
+    TrackShowSeen seen;              // TRACK_APP_SHELF_R733: the heads that do not see their place (trackShowSees())
 };
 
 inline const char *trackShowName(int id)
 {
-    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb" };
+    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb", "blink", "orbit", "net" };
     return id > TrackShow::None && id < TrackShow::Count ? names[id] : "";
 }
 inline int trackShowOf(const char *name)
@@ -80,7 +91,7 @@ inline int trackShowOf(const char *name)
 }
 
 /** One that goes to a drop: a build's */
-inline bool trackShowLands(int id) { return id == TrackShow::March || id == TrackShow::Climb; }
+inline bool trackShowLands(int id) { return id == TrackShow::March || id == TrackShow::Climb || id == TrackShow::Orbit; }
 
 /** TRACK_APP_PARTY_R731: the pictures that have a place by the DJ and one at the back as well: where, and how much of their size is left there. False:
  *  it stands where it always did */
@@ -121,6 +132,12 @@ inline double trackShowRound(int id) { return id == TrackShow::Flower ? 8.0 : (i
 
 inline double trackShowSoft(double u) { return trackFigSmooth(u); }
 inline double trackShowMix(double a, double b, double u) { return a + (b - a) * u; }
+
+/** TRACK_APP_BALL_R733: the disco ball */
+inline TrackShowPlace trackShowBall(double light)
+{
+    return TrackShowPlace{ trackAimRoom().ballX * TRACK_AIM_WIDE, trackAimRoom().ballY * TRACK_AIM_LONG, trackAimRoom().ballHigh, light };
+}
 
 /** The flower's petal `k`, open: metres */
 inline void trackShowPetal(const TrackShow &s, int k, double *x, double *y)
@@ -170,6 +187,22 @@ inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
         const double go = 1.6 * w * std::sin(a + k * 0.5);
         return TrackShowPlace{ k < 4 ? TRACK_AIM_WIDE : 0.0, y[k] + go * (k < 4 ? 1.0 : -1.0), 2.4, 1.0 };
     }
+    case TrackShow::Net:                 // TRACK_APP_NET_R733
+    {
+        // which wall (0 the DJ's, 1 the back one, 2 the right one), the middle of its way along it, and how far to each side: past the wine shelf where
+        // it hangs, past the pillars, never lower than 2.4 m (as the horizon)
+        static const struct { int wall; double mid, side, z; } way[7] = {
+            { 2, 2.4, 1.4, 2.45 },       // 132: over the front
+            { 0, 2.8, 1.3, 2.60 },       // 96
+            { 0, 7.6, 1.6, 2.60 },       // 41
+            { 2, 8.8, 1.0, 2.45 },       // 23: down the room to the right
+            { 1, 6.6, 0.7, 2.45 },       // 59
+            { 1, 6.2, 0.6, 2.45 },       // 179
+            { 0, 5.9, 1.9, 2.60 } };     // 1
+        const auto &l = way[i >= 0 && i < TRACK_FIG_HEADS ? i : 0];
+        const double at = l.mid + l.side * (0.4 + 0.6 * w) * std::sin(a + 0.9 * i), z = l.z + 0.12 * (1.0 - std::cos(2.0 * a + i));
+        return l.wall == 2 ? TrackShowPlace{ TRACK_AIM_WIDE, at, z, 1.0 } : TrackShowPlace{ at, l.wall == 0 ? 0.0 : TRACK_AIM_LONG, z, 1.0 };
+    }
     case TrackShow::Ring:
     {
         const double at = (k / 7.0 + 0.25 * w * std::sin(a)) * turn, r = 2.5 + 0.45 * w * std::cos(2.0 * a);
@@ -203,6 +236,11 @@ inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
         const double c = b / 8.0, u = (0.5 + 0.5 * w) * (c < 0.5 ? trackShowSoft(c / 0.5) : 1.0 - trackShowSoft((c - 0.5) / 0.46));
         double px = 0.0, py = 0.0;
         trackShowPetal(s, k, &px, &py);
+        if (i >= 0 && i < TRACK_FIG_HEADS && s.seen.still[i])      // TRACK_APP_SHELF_R733
+        {
+            px = s.seen.petal[i][0];
+            py = s.seen.petal[i][1];
+        }
         return TrackShowPlace{ trackShowMix(TRACK_AIM_LINE * TRACK_AIM_WIDE + TRACK_AIM_COLUMN_X, px, u),
                                trackShowMix(TRACK_AIM_COLUMN_Y, py, u), trackShowMix(1.7, person, u), 1.0 };
     }
@@ -211,8 +249,24 @@ inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
         const double u = b < TRACK_SHOW_LANDS ? 0.0 : (0.5 + 0.5 * w) * trackShowSoft((b - TRACK_SHOW_LANDS) / TRACK_SHOW_OPENS);
         double px = 0.0, py = 0.0;
         trackShowPetal(s, k, &px, &py);
+        if (i >= 0 && i < TRACK_FIG_HEADS && s.seen.still[i])      // TRACK_APP_SHELF_R733
+        {
+            px = s.seen.petal[i][0];
+            py = s.seen.petal[i][1];
+        }
         return TrackShowPlace{ trackShowMix(TRACK_AIM_LINE * TRACK_AIM_WIDE + TRACK_AIM_COLUMN_X, px, u), trackShowMix(TRACK_AIM_COLUMN_Y, py, u),
                                trackShowMix(TRACK_SHOW_LOW + (TRACK_SHOW_TOP - TRACK_SHOW_LOW) * trackShowClimbed(b), person, u), 1.0 };
+    }
+    case TrackShow::Orbit:               // TRACK_APP_BALL_R733
+    {
+        const double left = TRACK_SHOW_LANDS - b, light = trackOrbitLight(s.orbit, trackOrbitPlace(i), left);
+        TrackShowPlace p{ 0.0, 0.0, person, 1.0 };
+        trackOrbitFloor(s.orbit, i, left, &p.x, &p.y, &p.light);
+        if (trackOrbitPlace(i) < 0)
+            return p;
+        const TrackShowPlace ball = trackShowBall(light);
+        const double u = left > 0.0 ? 0.0 : trackShowSoft((-left - TRACK_ORBIT_HIT - 0.1) / (TRACK_ORBIT_OUT - TRACK_ORBIT_HIT - 0.4));
+        return u <= 0.0 ? ball : TrackShowPlace{ trackShowMix(ball.x, p.x, u), trackShowMix(ball.y, p.y, u), trackShowMix(ball.z, p.z, u), light };
     }
     case TrackShow::Prop:
     {
@@ -238,6 +292,20 @@ inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
     TrackPartyFrame f;
     if (s.spot != TrackParty::Middle && s.id != TrackShow::Flower && s.id != TrackShow::Climb && trackShowParty(s.id, s.spot, &f))
         trackPartyMove(f, &p.x, &p.y);
+    if (i >= 0 && i < TRACK_FIG_HEADS && s.seen.on[i])       // TRACK_APP_SHELF_R733
+    {
+        const std::vector<TrackShowSeen::Spot> &hop = s.seen.way[i][0];
+        bool goes = false;
+        const int m = s.id == TrackShow::Hop ? trackShowHop(s.who[i] < 4 ? 1 : 0, b, &goes) : -1;
+        if (m >= 0 && size_t(m) < hop.size())
+        {
+            p.x = hop[size_t(m)].x;
+            p.y = hop[size_t(m)].y;
+        }
+        else if (m < 0)
+            trackShowSeenMove(s.seen, i, TRACK_SEEN_STEPS * (trackShowLands(s.id) ? b / s.seen.round : b / s.seen.round - std::floor(b / s.seen.round)),
+                              s.way, &p.x, &p.y);
+    }
     return p;
 }
 
@@ -348,7 +416,9 @@ inline void trackShowShare(TrackShow *s)
     const int H = TRACK_FIG_HEADS;
     for (int i = 0; i < H; i++)
         s->who[i] = i;
-    if (s->id == TrackShow::None || s->id == TrackShow::One || s->id == TrackShow::Ball || s->id == TrackShow::Hop)
+    if (s->id == TrackShow::Net)             // TRACK_APP_NET_R733: a way of its own for each
+        return;
+    if (s->id == TrackShow::None || s->id == TrackShow::One || s->id == TrackShow::Ball || s->id == TrackShow::Hop || s->id == TrackShow::Blink || s->id == TrackShow::Orbit)
         return;                      // (all on one place; his own lamps; the hop: the four to the left and the three over the bar side, who are
                                      // there in 0.4 s from any place of theirs to the next - 179 and 1 needed 1.3 with the other team)
     if (s->id == TrackShow::Climb)       // the flower's: it goes on as that
@@ -376,9 +446,11 @@ inline void trackShowShare(TrackShow *s)
                 const bool dark = p.light < 0.02 || (s->id == TrackShow::March && f * beats / n >= 31.0 && f * beats / n < 32.0);
                 if (dark == false && trackAimSeesRoom(dmx, p.x / TRACK_AIM_WIDE, p.y / TRACK_AIM_LONG) == false)
                     c += 1.0 / n;
+                if (s->id == TrackShow::Horizon && i == 0 && p.x < 1.0)
+                    c += 1.0 / n;                            // (TRACK_APP_SHELF_R733: 132 along its own wall, behind the shelf: there is nobody there)
                 const double dx = p.x - (h->x + h->dx) * TRACK_AIM_WIDE, dy = p.y - (h->y + h->dy) * TRACK_AIM_LONG, d = std::hypot(dx, dy);
-                if (d < 0.8)
-                    c += (0.8 - d) * 3.0 / n;
+                if (d < 1.3)                                 // (TRACK_APP_SHELF_R733: was 0.8 and 3.0; closer by the pan has to whip)
+                    c += (1.3 - d) * 2.4 / n;
                 const double b = trackAimDeg(std::atan2(dy, dx));
                 if (f > 0)
                 {
@@ -388,6 +460,8 @@ inline void trackShowShare(TrackShow *s)
                 }
                 was = b;
             }
+            if (s->id == TrackShow::Flower)
+                c += (hi - lo) / TRACK_SHOW_WHIPS;           // (TRACK_APP_SHELF_R733: from the pillar and back in half a round: who has the least to turn)
             cost[i][k] = c + (hi - lo > 330.0 ? 2.0 : 0.0) + (std::fabs(turn) > 180.0 ? 2.0 : 0.0);
         }
     }
@@ -406,6 +480,67 @@ inline void trackShowShare(TrackShow *s)
         }
     } while (std::next_permutation(id, id + H));
     s->way = way;
+}
+
+/** TRACK_APP_SHELF_R733: who does not see his place, and where he goes instead. After trackShowShare(), once a picture. Where they meet or stand still - one,
+ *  two, the snake, the hop - at every moment; in a picture on the move only a head that is without its place more than two fifths of the time */
+inline void trackShowSees(TrackShow *s)
+{
+    const double way = s->way;
+    s->seen = TrackShowSeen();
+    TrackShowSeen seen;
+    const bool strict = s->id == TrackShow::One || s->id == TrackShow::Two || s->id == TrackShow::Snake;
+    const bool moves = strict || s->id == TrackShow::Ring || s->id == TrackShow::Line || s->id == TrackShow::March || s->id == TrackShow::Prop || s->id == TrackShow::Ball;
+    seen.round = trackShowLands(s->id) ? TRACK_SHOW_LANDS + 8.0 : trackShowRound(s->id);
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        const int dmx = trackFigRow(i);
+        if (s->id == TrackShow::Flower || s->id == TrackShow::Climb)
+        {
+            double x = 0.0, y = 0.0;
+            trackShowPetal(*s, s->who[i], &x, &y);
+            seen.still[i] = trackSeenNearest(dmx, &x, &y) == false;
+            seen.petal[i][0] = x;
+            seen.petal[i][1] = y;
+        }
+        else if (s->id == TrackShow::Hop)
+        {
+            const int team = s->who[i] < 4 ? 1 : 0;
+            seen.way[i][0].assign(8, TrackShowSeen::Spot{ 0.0f, 0.0f, 0.0f });
+            for (int k = 0; k < 4; k++)                      // its team's places, each in the moment it stands there
+            {
+                const double b = 4.0 * k + (team == 1 ? 1.0 : 3.0);
+                bool goes = false;
+                TrackShowPlace p = trackShowAt(*s, i, b);
+                seen.on[i] = (trackSeenNearest(dmx, &p.x, &p.y) == false) || seen.on[i];
+                seen.way[i][0][size_t(trackShowHop(team, b, &goes))] = TrackShowSeen::Spot{ float(p.x), float(p.y), 0.0f };
+            }
+        }
+        else if (moves && std::fabs(trackShowAt(*s, i, 0.0).z - TRACK_AIM_PERSON) < 0.005)
+            for (int k = 0; k < TRACK_SEEN_WAYS; k++)
+            {
+                int hidden = 0;
+                s->way = 0.55 + 0.225 * k;
+                const auto at = [&](int f, double *x, double *y) {
+                    const TrackShowPlace p = trackShowAt(*s, i, seen.round * f / TRACK_SEEN_STEPS);
+                    *x = p.x;
+                    *y = p.y;
+                };
+                for (int f = 0; f < TRACK_SEEN_STEPS; f++)
+                {
+                    double x = 0.0, y = 0.0;
+                    at(f, &x, &y);
+                    hidden += trackSeen(dmx, x, y) && trackSeenUnder(x, y) == false ? 0 : 1;
+                }
+                if (hidden > (strict ? 0 : 2 * TRACK_SEEN_STEPS / 5))
+                {
+                    trackShowSeenWay(dmx, trackShowLands(s->id) == false, at, &seen.way[i][k]);
+                    seen.on[i] = true;
+                }
+            }
+    }
+    s->way = way;
+    s->seen = seen;
 }
 
 /** What the motors are asked for, of what they can (1 = just; TRACK_FIG_PAN, _TILT), when a beat of the picture takes `seconds`. The

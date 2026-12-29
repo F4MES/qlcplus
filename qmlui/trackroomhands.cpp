@@ -381,6 +381,42 @@ void TrackRoomHands::snake(const QVariantMap &m)
         circle(place(0), 20.0 * m_k, 2.5 * m_k, 0.9);
 }
 
+/** TRACK_APP_THUNDER_R733: a jagged line down on a place, another one for every seed */
+void TrackRoomHands::bolt(const QPointF &p, double seed, double size, double alpha)
+{
+    QPointF before = p + QPointF(0.45, -1.0) * size;
+    for (int i = 1; i <= 4; i++)
+    {
+        const double side = std::sin(seed * 12.9 + 78.2 * i), t = i / 4.0;
+        const QPointF next = i == 4 ? p : p + QPointF(0.45 * (1.0 - t) + 0.26 * side, t - 1.0) * size;
+        stroke(before, next, (2.0 + 0.6 * i) * m_k, alpha);
+        before = next;
+    }
+}
+
+/** TRACK_APP_THUNDER_R733: where it strikes, the thunder that rolls out from there, and what gathers under his finger */
+void TrackRoomHands::thunder(const QVariantMap &m)
+{
+    const QVariantList all = m.value(QStringLiteral("strikes")).toList();
+    for (qsizetype i = 0; i + 4 < all.count(); i += 5)
+    {
+        const QPointF p = at(QPointF(all.at(i).toDouble(), all.at(i + 1).toDouble()));
+        const double light = qBound(0.0, all.at(i + 2).toDouble(), 1.0), rolls = qMax(0.0, all.at(i + 3).toDouble());
+        if (light > 0.03)
+            bolt(p, all.at(i + 4).toDouble(), 0.16 * height(), light);
+        if (rolls > 0.01 && rolls < 1.1)
+            circle(p, rolls * height(), 3.0 * m_k, 0.55 * (1.0 - rolls / 1.1));
+    }
+    const QString state = word(m, "state");
+    if (state == QLatin1String("storm"))
+        return;
+    const double full = qBound(0.0, number(m, "full"), 1.0);
+    const QPointF p = at(m, "x", "y");
+    circle(p, (34.0 - 18.0 * full) * m_k, (2.0 + 2.0 * full) * m_k, 0.5 + 0.5 * full);
+    if (state == QLatin1String("wait"))
+        circle(p, 24.0 * m_k, 2.5 * m_k, 0.9);
+}
+
 /** HARP and LASER lie on the same 48 */
 void TrackRoomHands::beams(const QVariantMap &harp, const QVariantMap &laser)
 {
@@ -449,6 +485,8 @@ void TrackRoomHands::rest()
         }
         circle(before, 11.0 * m_k, 2.5 * m_k, 0.6);
     }
+    else if (m_key == QLatin1String("THUNDER"))             // TRACK_APP_THUNDER_R733
+        bolt(c, 3.0, 0.16 * height(), 0.5);
     else if (m_key == QLatin1String("ROULETTE"))
     {
         for (const QPointF &p : std::as_const(m_ring))
@@ -485,7 +523,7 @@ void TrackRoomHands::out(const Burst &b)
         return;
     const QPointF p = at(b.at);
     // a pinch and a fire go through the whole room, a ball on a wall is a small one
-    if (b.what == QLatin1String("TWO FINGERS") || b.what == QLatin1String("FIRE") || b.what == QLatin1String("PILLAR") || b.what == QLatin1String("SNAKE") || b.what == QLatin1String("MIDNIGHT"))
+    if (b.what == QLatin1String("TWO FINGERS") || b.what == QLatin1String("FIRE") || b.what == QLatin1String("PILLAR") || b.what == QLatin1String("SNAKE") || b.what == QLatin1String("THUNDER") || b.what == QLatin1String("MIDNIGHT"))
         circle(p, t * 0.99 * height(), (5.0 * (1.0 - t) + 0.4) * m_k, 1.0 - t);
     else if (b.what == QLatin1String("ROULETTE"))
         circle(p, (24.0 + 108.0 * t) * m_k, (4.0 * (1.0 - t) + 0.4) * m_k, 1.0 - t);
@@ -516,6 +554,8 @@ void TrackRoomHands::paint()
         pillar(of("PILLAR"));
     if (m_hands.contains(QStringLiteral("SNAKE")))           // TRACK_APP_SNAKE_R727
         snake(of("SNAKE"));
+    if (m_hands.contains(QStringLiteral("THUNDER")))         // TRACK_APP_THUNDER_R733
+        thunder(of("THUNDER"));
     if (m_hands.contains(QStringLiteral("BOUNCE")))
         bounce(of("BOUNCE"));
     if (m_hands.contains(QStringLiteral("FIRE")))

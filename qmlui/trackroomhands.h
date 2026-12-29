@@ -114,6 +114,8 @@ private:
     void spin(const QVariantMap &m);
     void pillar(const QVariantMap &m);       // TRACK_APP_PILLAR_R717
     void snake(const QVariantMap &m);        // TRACK_APP_SNAKE_R727
+    void thunder(const QVariantMap &m);      // TRACK_APP_THUNDER_R733
+    void bolt(const QPointF &p, double seed, double size, double alpha);
     void beams(const QVariantMap &harp, const QVariantMap &laser);
     void rest();
     void out(const Burst &b);
