@@ -2151,6 +2151,55 @@ Rectangle
         title: qsTr("SYSTEM")
         sub: qsTr("The night's files and the show file.")
 
+        // ------------------------------------------------- TRACK_APP_LIVE_R732: LIVE TUNING
+        // Tobias 12-29 ("naar jeg staar derinde i weekenden og gerne vil lave rettelser"): numbers of the light from outside while the
+        // show runs (trackliveapp.h). It stays as he left it. PREVIOUS BUILD: back on the build before this one, two taps, SHOW OFF
+        Sect { title: qsTr("CORRECTIONS"); visible: liveRow.visible }
+        SetRow
+        {
+            id: liveRow
+            objectName: "liveRow"
+            readonly property var live: setupRoot.trackApp && trackAppCtl && trackAppCtl.live ? trackAppCtl.live : null
+            visible: live !== null
+            name: qsTr("LIVE TUNING")
+            helpName: "liveNote"
+            help: live ? live.note : ""
+            SureTile
+            {
+                objectName: "liveNormal"
+                visible: liveRow.live && liveRow.live.on && liveRow.live.count > 0 ? true : false
+                width: 190
+                text: qsTr("BACK TO NORMAL")
+                onConfirmed: if (liveRow.live) liveRow.live.backToNormal()
+            }
+            OnOff
+            {
+                objectName: "liveOn"
+                active: liveRow.live ? liveRow.live.on === true : false
+                onTapped: if (liveRow.live) liveRow.live.setOn(!liveRow.live.on)
+            }
+        }
+        SetRow
+        {
+            id: backRow
+            objectName: "backRow"
+            readonly property string was: setupRoot.trackApp && trackAppCtl && trackAppCtl.previousBuild ? trackAppCtl.previousBuild : ""
+            readonly property int st: setupRoot.trackApp && trackAppCtl ? trackAppCtl.updateStep : 0
+            readonly property bool showOn: trackManager ? trackManager.autoRun === true : false
+            visible: was !== ""
+            name: qsTr("PREVIOUS BUILD")
+            helpName: "backNote"
+            help: qsTr("TRACK starts again on build %1, the one before this one. The light is out while it starts. UPDATE brings this one back.").arg(was)
+            SureTile
+            {
+                objectName: "backTile"
+                width: 190
+                enabled: backRow.st !== 1
+                text: backRow.st === 3 || backRow.showOn ? qsTr("SHOW OFF FIRST") : backRow.st === 2 ? qsTr("DID NOT START") : qsTr("GO BACK")
+                onConfirmed: trackAppCtl.goBack(backRow.showOn)
+            }
+        }
+
         Sect { title: qsTr("SEND AND SAVE") }
         // R440_SEND: everything from tonight in one zip, for Claude
         SetRow
