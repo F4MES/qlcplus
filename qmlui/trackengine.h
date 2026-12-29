@@ -45,13 +45,16 @@
 #include <QElapsedTimer>
 #include "trackstagepolicy.h"
 #include "tracklive.h"   // TRACK_APP_LIVE_R732
+#include "trackballrun.h"                // TRACK_APP_BALL_R733
 #include "trackbars.h"   // TRACK_APP_BARS_R728
 #include "trackcalm.h"   // TRACK_APP_CALMDROP_R732
 #include "trackbarways.h"   // TRACK_APP_BARWAYS_R731
 #include "trackkickwave.h"   // TRACK_APP_KICKWAVE_R731
+#include "trackturns.h"      // TRACK_APP_TURNS_R733
 #include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
 #include "trackbarsink.h"   // TRACK_APP_BARS_R731
 #include "trackbarkick.h"   // TRACK_APP_BARS_R731
+class TrackThrough;                      // TRACK_APP_SMOOTH_R733 (tracksmooth.h)
 #include "trackcasambi.h"                // TRACK_APP_BRIDGE_R730
 #include "barcoverage.h" // C20261020: actual per-bar eye counts
 #include "showphrases.h"
@@ -2569,6 +2572,28 @@ protected:
     bool r730Strobes(const QString &key, int beat, bool isBuild) const;
     double r730ShowSpeed(int id) const;
     int r730ShowWeight(int id, int weight) const;
+    /* TRACK_APP_BALL_R733: the disco ball as a place the heads use (trackballrun.h, trackballengine.h) */
+    struct R733Ball
+    {
+        int drop = -1;                   // the drop the build round the ball runs to
+        TrackOrbit orbit;
+        bool breath = false;             // this beat (its last one, or the song is silent): the room is black, and the heads are never out
+        int hit = -1, lamps = 0;         // the glint that comes, or the last one; its lamps
+        int before = -1;                 // ... the one before that
+        int looked = 0;                  // the beats up to here have been looked at
+        QString track;
+    };
+    R733Ball m_r733Ball;
+    bool r733BallKnown() const;          // his three, the ball, and nobody else's room
+    bool r733BallRuns(int beat) const;   // the light goes round it on this beat
+    bool r733BallBuild(int drop, int left, int before, qreal fader, bool next, bool mayBe) const;       // is this build its
+    bool r733BallSpot(int drop) const;   // the three on it in the last bar before this drop
+    void r733BallStart(int drop, int left, qreal fader);
+    double r733BallLevel(const QString &key, int beat, qreal fader) const;   // what the heads give then (under 0: the engine's)
+    qreal r733BallUnder(const QString &key) const;           // the strobe lamps and the Minis are thinner under it
+    void r733BallBeat(int beat, int secStart, int secEnd, const QString &nextState, bool isDrop, bool isBuild, bool isBreak, qreal fader, bool quiet, bool hold,
+                      bool stays);       // the glints
+    int r733Accent(int beat, int secStart, int secEnd, const QString &nextState) const;        // 0: none on it; 1 .. 3
     void qualityBeat();
     void qualitySignal(const QString &tag);
     void qualityFinish(const QString &reason);
@@ -3508,6 +3533,15 @@ public:
     bool controlWhite() const;
     Q_INVOKABLE void setControlWhite(bool on);
     Q_INVOKABLE void controlWhiteKey(int phase);
+    /* TRACK_APP_GAMES_R733: PONG, BOMB and DUEL for two phones (trackcontrolgames.h). `who`: a phone's name (trackphoneguest.cpp) */
+    Q_INVOKABLE QStringList controlGames() const;            // what can be played here
+    Q_INVOKABLE QVariantMap controlGame() const;             // the one that is open or runs, as a page draws it ({}: none)
+    Q_INVOKABLE QVariantMap controlGuest() const;            // the QR code of its guests' page
+    Q_INVOKABLE void controlGameOpen(const QString &name);   // "": it is over
+    Q_INVOKABLE void controlGameGo();
+    int controlGameSit(const QString &who);                  // its end: 0 the DJ's, 1 the back, -1 both are taken
+    void controlGameDo(const QString &who, qreal x, int act);
+    void controlGameLeave(const QString &who);
     // TRACK_APP_CONTROL2_R713 (all of it in trackcontrol2.cpp)
     void controlBy(int hand, int late);                      // whose the next calls are (0 the page, 1 a button, 2 a phone), played so many ms ago
     void controlLetGo();                                     // every finger of that hand is off
@@ -4036,8 +4070,37 @@ public:
         int lands = 0;                   // TRACK_APP_CLIMB_R731: the last build's
         bool still = false;              // TRACK_APP_DRAMA_R732: "one", standing on its place before a big drop ...
         int before = 0;                  // ... and what `last` was: that one is no round of it
+        // TRACK_APP_HOP_R733: the beat it was drawn for; the hop on the kick: its teams, the kicks so far, and the beat that was counted
+        int line = 0, teams = 2, kicks = 0, kicked = -1;
     };
     R729Show m_r729;
+    /* TRACK_APP_COLOURS_R733: the colours go together, also on the way from one to the next (trackcolours.h) */
+    mutable QHash<quint32, bool> m_r730Muddy;    // programmes asked about: does a lit lamp fade slowly through a third colour?
+    QSet<quint32> m_r730White;           // an animation laser's pictures that write white and do not say so
+    QHash<QString, quint32> m_r730Hues;  // ... and the scenes that put the room's colour on the wheel
+    QString m_r730Ball;                  // the colour the disco ball is lit in
+    bool r730Muddy(const TrackFuncInfo &info) const;
+    bool r730Storm() const;              // a storm in white is on
+    void r730Whites();
+    void r730Start(const QString &group, Function *func);
+    void r730NoTail(const QString &slot, quint32 fid);
+    void r730Wheel();
+    void r730BallColour();
+    bool r730WhiteAlone(const QSet<QString> &castSet, const QString &accentGroup, const QString &accentColour) const;
+    /* TRACK_APP_TEAMS_R733: two, prop and hop with the colours on AUTO: the room's colour on one team, the look's partner on the other */
+    QString m_r730Other;                 // what the second team wears now (empty: one colour)
+    QString r730Partner(const QString &key) const;
+    quint32 r730Teams(const QString &key, const QString &colour);
+    /* TRACK_APP_COLOURRUN_R733: the room's new colour runs from the DJ through the room in a bar (trackrun.h) */
+    class TrackRun *m_r730Run = nullptr;
+    int m_r730RunBeats = -1, m_r730RunBeat = -1;                 // the beats it has had (-1: none runs), and the last of them
+    qint64 m_r730RunMs = -100000;        // the engine's last beat: nothing runs where the show has just begun
+    void r730RunBeat(int beat, const QString &was, bool may, bool lands);
+    bool r730RunStart(const QString &was);
+    void r730RunStop();
+    int r733ColourTurn(int beat, int secStart, int secEnd) const;            // the middle of a section: does the music turn here?
+    void r733Beside(QStringList &pool, bool cuts) const;
+    bool m_r733Whole = false;            // a stab in the partner's colour shows it whole, not a mix of the two
     /* TRACK_APP_DRAMA_R732: the seven heads alone (trackdrama.h): the last bar before some big drops, and some breaks */
     struct R730Drama
     {
@@ -4046,6 +4109,7 @@ public:
         qint64 last = -1;                // when the last one played
         bool gathers = false;            // this beat: the beams come together ...
         bool dark = false;               // ... and every other lamp is out
+        bool ball = false;               // TRACK_APP_BALL_R733: his three on the disco ball, the other four ...
         bool pillar = false;             // ... on the pillar, as he aims them there himself; else on the floor before the DJ
         bool alone = false, was = false; // the heads have this break; the one before it was theirs
         int sec = -1;                    // the break that has been drawn for
@@ -4053,10 +4117,49 @@ public:
         QString track;
     };
     R730Drama m_r730d;
+    /* TRACK_APP_SMOOTH_R733: a look that changes inside a section does it where the music turns, and comes through the room (tracksmooth.h) */
+    QVector<int> m_r733Cuts;             // the bar lines of this section where the music turns, in order
+    QString m_r733For;                   // the section (and ENERGY) they are of
+    int m_r733Sec = -1, m_r733End = -1;
+    bool m_r733On = false;               // ... and this song has the curves to say so
+    void r733Section(int beat, int secStart, int secEnd);
+    bool r733Cut(int beat) const { return m_r733On && m_r733Cuts.contains(beat); }       // the music turns on this bar
+    int r733Last(int beat) const;        // the last turn (or the section's start) up to this beat ...
+    int r733Next(int beat) const;        // ... and the next one after it (or the section's end)
+    int r733Count(int beat) const;       // how many there have been
+    TrackThrough *m_r733Through = nullptr;
+    QHash<QString, QString> m_r733Look;  // group -> what it does, but for its colour
+    QStringList m_r733Groups;            // TrackThrough::gain()'s order ...
+    QVector<double> m_r733Was;           // ... and his faders as the run began
+    bool m_r733Armed = false;            // this beat's look may come through the room
+    double m_r733Span = 4.0;
+    QString m_r733Said, m_r733Colour;    // (the room's colour a beat ago)
+    int m_r733Show = 0;                  // the heads' own programme a beat ago
+    QVector<double> r733Faders() const;
+    bool r733Free() const;               // nothing has the room that comes at once
+    void r733Begin(int beat, int secStart, int secEnd, bool sectionChanged);
+    void r733Heads();
+    void r733Drawn(const QSet<QString> &castSet, const QSet<QString> &darkGroups, bool stays);
+    void r733Strobes(QStringList &priority, int effects, qreal fader) const;   // from 95 % ENERGY the strobe lamps are in every drop
+    void r733Watch();                    // between two beats: his faders, his hand
+    void r733Stop();
     void r730dDrop(int beat, bool isBuild, bool isDrop, const QString &nextState, int beatsToNext, qreal fader, bool hold, bool quiet, bool next);
     void r730dEnd(const QString &why);
     void r730dBreak(int beat, int secStart, int secEnd, bool isBreak, qreal fader, bool hold, bool quiet, bool next);
     void r730dMask(QSet<QString> &darkGroups, const QSet<QString> &castSet, const QString &hit);
+    /* TRACK_APP_THUNDER_R733: the storm in some of the very biggest drops (trackstorm.h) */
+    struct R733Storm
+    {
+        int at = -1, till = -1;          // the drop it is drawn for, and its last beat (-1: none)
+        int decided = -1;                // the drop the die has been thrown for ...
+        bool was = false;                // ... it got one: not the next one too
+        bool on = false;                 // CONTROL's lamps have it (from six beats before the drop)
+        QString track;
+    };
+    R733Storm m_r733;
+    void r733Storm(int beat, bool isBuild, bool isDrop, const QString &nextState, int beatsToNext, int secEnd, qreal fader, bool hold, bool quiet, bool next);
+    void r733End(const QString &why);
+    int r733Till(int at, int secEnd) const;
     void r730Place(int id, int secStart, int secEnd, int start, int back);
     void r730Opens(int beat, int beatInBar, int secStart, int secEnd, qreal fader);      // TRACK_APP_CLIMB_R731: the climb is out: it goes on as the flower
     /* TRACK_APP_SNAKEWAKE_R731: the snake wakes the strobe lamps (trackwake.h) */
@@ -4108,6 +4211,22 @@ public:
     bool m_r730Flag = false;             // the song's own flag here is a break's (it may play as a groove): the strobe lamps have its stabs and hits
     bool r730WaveOn(const QString &key) const { return m_r730Wave.lag.contains(key); }
     bool r730WaveLags(const QString &key, QVector<qreal> *lag) const;
+    /* TRACK_APP_TURNS_R733: the heads run with the bars' kick-chase, or take turns with them (trackturns.h, trackturnsengine.h) */
+    struct R733Turns
+    {
+        int mode = TrackTurns::None;
+        int from = 0, until = 0, sec = -1, last = -1;        // the duel's beats; the end of the last one
+        int part = -1;                   // the kick-chase on the bars that has been thrown for
+        QString track;
+    };
+    R733Turns m_r733Turns;
+    bool r733Turn(int beat, int secStart, int secEnd) const;
+    void r733TurnsPlan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar,
+                       const QString &nextState, qreal fader, bool quiet, bool hold, bool stays, bool next);
+    void r733TurnsEnd(const QString &why);
+    bool m_r733Roof = false;             // TRACK_APP_NET_R733: the bars lie lit across the room
+    bool r733Roof(const QSet<QString> &castSet) const;
+    qreal r733TurnsAt(const QString &group, qreal pump) const;
     void r730WavePlan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar,
                       const QString &nextState, qreal fader, bool quiet, bool hold, bool stays, bool next);
     bool r730WaveDraw(int beat, int start, int secStart, int secEnd, int kind, const QString &nextState, qreal fader);
@@ -4666,7 +4785,7 @@ private:
         int tier = -1, effects = 0, breakExtra = 0, buildStyle = 0;
         bool barsLead = false, drawAlone = false, grooveStrobes = false, floorRound = false;
         int show = -1;                   // TRACK_APP_HEADSHOWS_R729: the heads' programme (0 none of them; -1 not known)
-        int wave = -1;                   // TRACK_APP_KICKWAVE_R731: 1 its kicks rolled, 0 they did not
+        int wave = -1;                   // TRACK_APP_KICKWAVE_R731: 1 its kicks rolled, 0 they did not (R733: 2 with the bars, 3 against them)
         int spot = -1;                   // TRACK_APP_PARTY_R731: ... and where in the room
     };
     // TRACK_APP_SECONDDROP_R732: the drops of this track as they have played here, and what the first one looked like

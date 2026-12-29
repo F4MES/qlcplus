@@ -1795,6 +1795,8 @@ void TrackControl::aims2(qint64 now, QSet<int> *chosen)
             if (usable(t))
                 close << qMakePair(trackAimAway(t.dmx, m_spot.x, m_spot.y) + (trackAimSees(t.dmx, m_spot.x, m_spot.y) ? 0.0 : 10.0), t.fixture);
         std::sort(close.begin(), close.end());
+        while (close.count() > 1 && close.last().first >= 10.0 && close.first().first < 10.0)
+            close.removeLast();              // TRACK_APP_SHELF_R733: nobody shines at it through the wine shelf or a pillar
         for (int k = 0; k < close.count() && k < CONTROL_SPOT_HEADS; k++)
             m_spot.heads << close.at(k).second;
         if (m_turns.isEmpty())
@@ -1946,7 +1948,7 @@ bool TrackControl::zoom2(const Zoom &z, int turn, Beam *b) const
         for (int i = 0; i < TRACK_FIG_HEADS; i++)
             if (trackFigRow(i) == z.dmx)
             {
-                const TrackFigPlace p = trackLineAt(*m_way, trackLineOn(*m_way, lineRound(), i));
+                const TrackFigPlace p = trackLineGoes(*m_way, lineRound(), i);       // (TRACK_APP_SHELF_R733)
                 b->zoom = trackBeamFor(trackAimAwayRoom(z.dmx, p.x, p.y / TRACK_AIM_ASPECT), trackAimHigh(z.dmx), TRACK_BEAM_LINE);
                 return true;
             }

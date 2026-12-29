@@ -57,6 +57,7 @@
 struct TrackLine;                        // trackline.h
 struct TrackHandLight;                   // trackhands.h
 class TrackHand;
+class TrackGame;                         // trackgame.h
 class TrackEngine;
 class Scene;
 
@@ -188,6 +189,17 @@ public:
     QVariantList handRing() const;
     QList<QStringList> midiTargets3() const;
 
+    /* ---- the GAMES for two phones (TRACK_APP_GAMES_R733: trackcontrolgames.h) ---- */
+    QStringList games() const;                           // PONG, BOMB, DUEL: what can be played here
+    void gameOpen(const QString &name);                  // the QR code is up, both ends are free; "": away with it, or the game is over on the 1
+    void gameGo();                                       // it begins now, whoever is there
+    bool gameRuns() const;
+    QVariantMap gameMarks() const;                       // for the desk, his phone and the guests' page
+    int gameSits(const QString &who);
+    void gameDoes(const QString &who, qreal x, int act); // where his finger is (under 0: nowhere); act 0 nothing, 1 he throws or hits, `x` then his time
+    void gameLeaves(const QString &who);
+    void gameFinger(int id, int phase, qreal x, qreal y);        // the desk's room
+
     /* ---- page 3, NEXT: the strip beside the room (TRACK_APP_NEXT_R714: all of it in trackcontrol4.cpp; tracknext.h) ---- */
     void pullStrip(int phase, qreal y);                  // 0 down, 1 move, 2 up, 3 taken away; y along the room
     void pullFader(qreal v);                             // a controller's: a cross-fader
@@ -243,6 +255,7 @@ public:
     qreal rest(const QString &group) const { return m_rest.value(group, 1.0); }    // ... and how far the engine's flashed look is down
     bool barsHeld() const { return m_barsMine.isEmpty() == false; }      // TRACK_APP_BARS_R728: CONTROL has the bars' mirrors
     void barsLow(const QString &group);                  // TRACK_APP_FIX_R716: ENERGY came down past 60 %, and these bars may not stand where they do
+    void storm(int from, int till, bool stands);         // TRACK_APP_THUNDER_R733: the engine draws one: from the drop's first beat to that one (-1: over)
     void turning(QSet<quint32> *heads) const;            // the heads his finger turns (and the ball's): the engine's easing keeps off them
 
 private:
@@ -521,7 +534,26 @@ private:
     bool runs3() const;
     bool plays3() const;
     void giveBack3();
-    void stop3();
+    /* TRACK_APP_THUNDER_R733 (trackcontrolstorm.h) */
+    void stormMade();
+    void stormStage();                   // what the song does now
+    void stormBeat();
+    bool stormBars() const;              // the bars stand at home for it
+    bool stormy() const;                 // THUNDER or the engine's STORM is on
+    void thunderTapped(const QString &key);
+    void hopTapped(const QString &key);          // TRACK_APP_HOP_R733
+    struct Storm { int from = -1, till = -1; bool stands = false; };
+    Storm m_storm;                       // the engine's: from which beat of the track to which (-1: none)
+    void stop3(bool own = true);         // own false: but for what has a clock of its own (R730)
+    TrackGame *game() const;             // the one that is open or runs
+    bool gameReady() const;
+    bool gameStays(const QString &why) const;
+    void gameHues(TrackGame *p) const;
+    void gameWatch();
+    QString gameHue(int side) const;
+    QString m_game;                      // its name ("": none)
+    qint64 m_gameMs = -1, m_gameFull = -1;       // open since; both ends have somebody since
+    QHash<int, qreal> m_gameDown;        // a finger on the desk -> where it came down
     void rig3();
     void prepare3();
     QString told3() const;

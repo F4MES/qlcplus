@@ -103,6 +103,7 @@ bool TrackControl::countReady() const
 
 void TrackControl::countTell()
 {
+    gameWatch();                             // TRACK_APP_GAMES_R733: while only its code is up there may be no frame either
     // five times a second (closingTick()): with no deck no beat says that the key can be played, or not any more
     if (tracked() || e->m_showOnNow == false || e->m_fullAuto == false)
         m_trackedMs = e->m_clock.elapsed();      // TRACK_APP_CONTROLSTART_R719

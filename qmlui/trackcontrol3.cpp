@@ -53,6 +53,10 @@
 #include "trackbeam.h"
 #include "trackhandaim.h"
 #include "tracksnake.h"                  // TRACK_APP_SNAKE_R727
+#include "trackhophand.h"                // TRACK_APP_HOP_R733
+#include "trackthunder.h"                // TRACK_APP_THUNDER_R733
+#include "trackpong.h"                   // TRACK_APP_GAMES_R733
+#include "trackgames.h"
 #define CONTROL_AIMS3 1
 #else
 #define CONTROL_AIMS3 0
@@ -95,7 +99,7 @@ struct TrackControl::Hands
 
 namespace
 {
-const char *const handOrder[] = { "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "PILLAR", "SNAKE", "HARP", "LASER" };      // the mockup's, PILLAR (R717) and SNAKE (R727)
+const char *const handOrder[] = { "ROULETTE", "FIRE", "BOUNCE", "SWING", "SPIN", "PILLAR", "SNAKE", "HARP", "LASER", "THUNDER", "HOP", "GAMES" };      // the mockup's, PILLAR (R717), SNAKE (R727) and THUNDER (R733)
 const qreal beamLong = 0.085;            // a laser bar is this long, of the room's length (trackcontrol.cpp's barLong)
 
 QVariantMap marksMap(const TrackHandMarks &m)
@@ -151,12 +155,19 @@ TrackControl::Hands *TrackControl::hands()
 #endif
 #if CONTROL_AIMS3
         set.add(new TrackSnake);                 // TRACK_APP_SNAKE_R727
+        stormMade();                             // TRACK_APP_THUNDER_R733
+        set.add(new TrackHopHand);               // TRACK_APP_HOP_R733
+        set.add(new TrackPong);                  // TRACK_APP_GAMES_R733
+        set.add(new TrackBomb);
+        set.add(new TrackDuel);
         set.stage.sees = [this](const TrackHandVec &p) {
             int n = 0;
             for (const TrackHandLamp &l : m_hands->set.stage.lamps)
                 n += l.kind == TrackHandLamp::Heads && l.on && l.known && trackAimSees(l.dmx, p.u / TRACK_HAND_WIDE, p.v) ? 1 : 0;
             return n;
         };
+        set.stage.seesOne = [](const TrackHandLamp &l, const TrackHandVec &p) {      // TRACK_APP_SHELF_R733
+            return l.known == false || trackAimSees(l.dmx, p.u / TRACK_HAND_WIDE, p.v); };
 #endif
         // dice of their own: the engine's are never drawn
         set.stage.seed = unsigned(e->m_clock.elapsed() & 0x7FFFFFFF) + 1u;
@@ -264,6 +275,9 @@ void TrackControl::clock3(qint64 now)
     s.still = stalled(now);
     s.end = m_toNext > 0 && m_next.isEmpty() == false ? 4.0 * m_bar + m_inBar + m_toNext : 1e9;
     s.drop = isDropNext() ? s.end : 1e9;         // TRACK_APP_LANDDROP_R726
+    stormStage();                                // TRACK_APP_THUNDER_R733
+    if (TrackHopHand *hop = static_cast<TrackHopHand *>(m_hands->set.play("HOP")))
+        hop->every = e->m_speed < -1 ? 4 : e->m_speed < 0 ? 2 : 1;               // TRACK_APP_HOP_R733: SPEED
     h->set.clock(grid(now), qreal(now) / 1000.0);
     const bool moving = h->set.lives();
     for (int i = 0; i < m_lamps.count() && size_t(i) < s.lamps.size(); i++)
@@ -343,7 +357,7 @@ QStringList TrackControl::handKeys(bool tonight) const
     for (const char *name : handOrder)
     {
         const bool more = std::string(name) == "BOUNCE" || std::string(name) == "SPIN", beams = std::string(name) == "HARP" || std::string(name) == "LASER";
-        if (std::string(name) == "SNAKE" && CONTROL_AIMS3 == 0)
+        if ((std::string(name) == "SNAKE" || std::string(name) == "THUNDER" || std::string(name) == "HOP" || std::string(name) == "GAMES") && CONTROL_AIMS3 == 0)
             continue;                            // (TRACK_APP_SNAKE_R727: it is made of the heads' aims)
         if ((more == false || CONTROL_HANDS2) && (beams ? bars : heads))
             out << QLatin1String(name);
@@ -353,6 +367,20 @@ QStringList TrackControl::handKeys(bool tonight) const
 
 QString TrackControl::handKey() const { return m_hands.isNull() ? QString() : QString::fromStdString(m_hands->set.chosen); }
 
+void TrackControl::hopTapped(const QString &key)
+{
+#if CONTROL_AIMS3
+    TrackHopHand *p = static_cast<TrackHopHand *>(m_hands->set.play("HOP"));     // TRACK_APP_HOP_R733
+    if (key == QLatin1String("HOP") && m_hands->set.chosen == "HOP" && p != nullptr && p->runs() == false && handBegins(p))
+    {
+        p->go(m_hands->set.begins(p));
+        m_hands->set.said(p);
+    }
+#else
+    Q_UNUSED(key)
+#endif
+}
+
 void TrackControl::handChoose(const QString &key)
 {
     // only the choice: what runs goes on
@@ -361,6 +389,14 @@ void TrackControl::handChoose(const QString &key)
     hands()->set.choose(key.toStdString());
     if (ready() && m_awake == false)
         prepare();
+    if (key == QLatin1String("THUNDER") || key == QLatin1String("HOP"))
+    {
+        clock3(e->m_clock.elapsed());
+        thunderTapped(key);                      // TRACK_APP_THUNDER_R733: (a phone's tap on the key says it this way)
+        hopTapped(key);                          // TRACK_APP_HOP_R733
+        said3();
+        frame();
+    }
     tell(false);
 }
 
@@ -368,8 +404,12 @@ void TrackControl::handTap(const QString &key)
 {
     if (e->m_doc == nullptr || lamps() == false || handKeys(false).contains(key) == false)
         return;
+    if (key == QLatin1String("GAMES"))
+        return gameOpen(QString());              // TRACK_APP_GAMES_R733: (the page opens a card of its own; here it is only over)
     clock3(e->m_clock.elapsed());
     m_hands->set.tap(key.toStdString());
+    thunderTapped(key);                          // TRACK_APP_THUNDER_R733: it needs no finger in the room to begin
+    hopTapped(key);                              // TRACK_APP_HOP_R733: nor does this
     said3();
     frame();
     tell(false);
@@ -379,9 +419,10 @@ bool TrackControl::handBegins(TrackHand *play)
 {
     // may it begin? Then the light is lent, and what else had the same lamps under a finger of his lets go of them
     const qint64 now = e->m_clock.elapsed();
-    if (play == nullptr || ready() == false || (stalled(now) && play->tool() == false))
+    const bool own = play != nullptr && play->ownClock();        // TRACK_APP_GAMES_R733: it asks for no deck
+    if (play == nullptr || (own ? gameReady() : ready()) == false || (stalled(now) && play->tool() == false && own == false))
         return false;
-    if (handKeys(true).contains(play->key() ? QLatin1String(play->name()) : QLatin1String("SWING")) == false)
+    if (handKeys(true).contains(own ? QLatin1String("GAMES") : play->key() ? QLatin1String(play->name()) : QLatin1String("SWING")) == false)
         return false;                            // (TWO FINGERS has no key: the heads, as SWING)
     wake();
     if (m_awake == false)
@@ -408,6 +449,8 @@ void TrackControl::handFinger(const QString &key, int finger, int phase, qreal x
 {
     if (e->m_doc == nullptr || std::isfinite(x) == false || std::isfinite(y) == false || phase < 0 || phase > 3 || lamps() == false)
         return;
+    if (key == QLatin1String("GAMES"))
+        return gameFinger(100 * m_hand + qBound(0, finger, 89), phase, x, y);            // TRACK_APP_GAMES_R733
     handMoves(key, 100 * m_hand + qBound(0, finger, 89), phase, x, y);
 }
 
@@ -585,7 +628,31 @@ bool TrackControl::hand3(const QString &what, bool down)
             set.said(p);
         }
     }
+    else if (what == QLatin1String("hand-hop"))
+    {
+        TrackHopHand *p = static_cast<TrackHopHand *>(set.play("HOP"));          // TRACK_APP_HOP_R733
+        if (set.state(p) != 0)
+            set.give("HOP");
+        else if (handBegins(p))
+        {
+            p->go(set.begins(p));
+            set.said(p);
+        }
+    }
+    else if (what == QLatin1String("hand-thunder"))
+    {
+        TrackThunder *p = static_cast<TrackThunder *>(set.play("THUNDER"));      // TRACK_APP_THUNDER_R733
+        if (set.state(p) != 0)
+            set.give("THUNDER");
+        else if (handBegins(p))
+        {
+            p->go(set.begins(p));
+            set.said(p);
+        }
+    }
 #endif
+    else if (what == QLatin1String("hand-games"))              // TRACK_APP_GAMES_R733: PONG, and it is over
+        gameOpen(m_game.isEmpty() ? QStringLiteral("PONG") : QString());
     else if (what == QLatin1String("hand-two-go"))
     {
         if (m_hands->heard.contains(HAND_KNOB_TWO))
@@ -686,6 +753,12 @@ QList<QStringList> TrackControl::midiTargets3() const
         add("hand-pillar-reach", "PILLAR REACH", 0);
         if (keys.contains(QLatin1String("SNAKE")))
             add("hand-snake", "SNAKE", 1);       // TRACK_APP_SNAKE_R727
+        if (keys.contains(QLatin1String("THUNDER")))
+            add("hand-thunder", "THUNDER", 1);   // TRACK_APP_THUNDER_R733
+        if (keys.contains(QLatin1String("HOP")))
+            add("hand-hop", "HOP", 1);           // TRACK_APP_HOP_R733
+        if (keys.contains(QLatin1String("GAMES")))
+            add("hand-games", "GAMES", 1);       // TRACK_APP_GAMES_R733
 #if CONTROL_HANDS2
         const std::vector<TrackHandTarget> &more = trackHandsMoreTargets();
         for (const TrackHandTarget &t : more)
@@ -724,10 +797,22 @@ void TrackControl::going3(QVariantList *out) const
     add("TWO FINGERS");
     for (const char *name : handOrder)
         add(name);
+    if (gameRuns())                              // TRACK_APP_GAMES_R733: one key, whichever it is
+    {
+        QVariantMap m;
+        m.insert(QStringLiteral("what"), QStringLiteral("GAMES"));
+        m.insert(QStringLiteral("state"), m_hands->set.state(game()));
+        *out << m;
+    }
 }
 
 bool TrackControl::end3(const QString &name)
 {
+    if (name == QLatin1String("GAMES"))          // TRACK_APP_GAMES_R733
+    {
+        gameOpen(QString());
+        return true;
+    }
     if (m_hands.isNull() || m_hands->set.play(name.toStdString()) == nullptr)
         return false;
     clock3(e->m_clock.elapsed());
@@ -764,12 +849,12 @@ void TrackControl::giveBack3()
     said3();
 }
 
-void TrackControl::stop3()
+void TrackControl::stop3(bool own)
 {
     // SHOW OFF, LAST TRACK, ENERGY 0, another track: all of it, at once. A finger that is still down begins nothing before it is lifted
     if (m_hands.isNull())
         return;
-    m_hands->set.stop();
+    m_hands->set.stop(true, own);                // (TRACK_APP_GAMES_R733)
     m_hands->heard.clear();
     m_hands->rise.clear();
     m_hands->logged.clear();
@@ -797,7 +882,7 @@ QVariantMap TrackControl::handMarks() const
         return out;
     TrackHandSet &set = m_hands->set;
     for (const std::unique_ptr<TrackHand> &p : set.plays)
-        if (p->runs() || (p->lives() && std::string(p->name()) == "HARP"))
+        if ((p->runs() && std::string(p->name()) != "STORM") || (p->lives() && std::string(p->name()) == "HARP"))       // (STORM: the engine's, not his)
         {
             TrackHandMarks m;
             p->marks(set.look(p.get()), &m);
@@ -859,6 +944,7 @@ void TrackControl::top3(bool turned)
 void TrackControl::beat3()
 {
     // the beat is drawn: what falls on it falls here
+    stormBeat();                                 // TRACK_APP_THUNDER_R733: the engine's own begins or ends
     if (m_hands.isNull())
         return;
     const bool turned = m_hands->turned;
@@ -901,7 +987,7 @@ void TrackControl::frame3(qint64 now)
         {
             // the deck stands still: no 1 will come. Only LASER needs none
             const bool was = runs3();
-            h->set.stop(false);
+            h->set.stop(false, false);
             if (was)
                 tell(false);
         }
@@ -932,6 +1018,7 @@ void TrackControl::frame3(qint64 now)
         else
             h->rise.remove(p.dmx);
     }
+    gameWatch();                                 // TRACK_APP_GAMES_R733
     if (h->set.lives() == false)
         return;
     // the light of this frame: the heads turn by it (aims3), then it is drawn (compose3)
@@ -952,7 +1039,7 @@ void TrackControl::frame3(qint64 now)
 }
 
 bool TrackControl::hushed3() const { return m_hands.isNull() == false && m_hands->shown && m_hands->set.hushed; }          // TRACK_APP_ONTOP_R717
-bool TrackControl::barsTaken3() const { return m_hands.isNull() == false && (m_hands->set.play("LASER")->lives() || m_hands->set.play("HARP")->lives()); }
+bool TrackControl::barsTaken3() const { return m_hands.isNull() == false && (m_hands->set.play("LASER")->lives() || m_hands->set.play("HARP")->lives() || gameRuns()); }
 
 bool TrackControl::laserOver3(bool *down) const
 {
@@ -1016,7 +1103,7 @@ void TrackControl::compose3()
             continue;
         p.l = l;
         p.eyes = 0xFF;
-        p.white = m_white && f.heat == false && f.l > f.glow + 1e-6;     // TRACK_APP_WHITE_R718
+        p.white = f.pale || (m_white && f.heat == false && f.l > f.glow + 1e-6);     // TRACK_APP_WHITE_R718 (pale: TRACK_APP_THUNDER_R733)
         paint3(p, f);
     }
 }
@@ -1058,6 +1145,11 @@ void TrackControl::paint3(Lamp &p, const TrackHandLight &f)
             case TrackBeamRed: code = barCode(p, QStringLiteral("red")); break;
             case TrackBeamOrange: code = orangeCode(p); break;       // (TRACK_APP_WHITE_R718)
             case TrackBeamWhite: code = barCode(p, QStringLiteral("white")); break;
+#if CONTROL_AIMS3
+            case TrackBeamThunder: code = barCode(p, QStringLiteral("blue")); break;     // TRACK_APP_THUNDER_R733
+#endif
+            case TrackBeamPlayerA: code = barCode(p, gameHue(0)); break;             // TRACK_APP_GAMES_R733
+            case TrackBeamPlayerB: code = barCode(p, gameHue(1)); break;
             default: code = barCode(p, room); break;
             }
             any = any || f.eyes[eye] != TrackBeamOff;
@@ -1070,9 +1162,10 @@ void TrackControl::paint3(Lamp &p, const TrackHandLight &f)
         }
         return;
     }
-    const QString name = f.colour.from == TrackHandColour::Other ? other : room;
+    const bool player = f.colour.from == TrackHandColour::PlayerA || f.colour.from == TrackHandColour::PlayerB;      // TRACK_APP_GAMES_R733: (always mixed here: a poured colour leaves it alone)
+    const QString name = player ? gameHue(f.colour.from == TrackHandColour::PlayerA ? 0 : 1) : f.colour.from == TrackHandColour::Other ? other : room;
     const qreal white = f.colour.white;
-    if (f.colour.from != TrackHandColour::Own && white < 0.004)
+    if (f.colour.from != TrackHandColour::Own && player == false && white < 0.004)
     {
         p.colour = name;
         if (name.startsWith(QLatin1Char('#')) && p.kind != Heads)
@@ -1263,14 +1356,14 @@ quint32 TrackControl::mixScene(const Lamp &lamp, const QString &colour)
 bool TrackControl::sees3(const Lamp &lamp, const TrackHandLight &light) const
 {
 #if CONTROL_AIMS3
-    // a pillar in the way: that head stays dark, where at least two others see the place
+    // a pillar or the wine shelf in the way: that head stays dark, where any other sees the place (TRACK_APP_SHELF_R733: was two)
     const double x = light.at.u / TRACK_HAND_WIDE, y = light.at.v;
     if (trackAimKnows(lamp.dmx) == false || trackAimSees(lamp.dmx, x, y))
         return true;
     int others = 0;
     for (const Lamp &p : m_lamps)
         others += p.kind == Heads && lampOn(p) && trackAimKnows(p.dmx) && trackAimSees(p.dmx, x, y) ? 1 : 0;
-    return others < 2;
+    return others < 1;
 #else
     Q_UNUSED(lamp);
     Q_UNUSED(light);
@@ -1319,6 +1412,7 @@ void TrackControl::aims3(QSet<int> *chosen)
             {
                 double x = f.at.u / TRACK_HAND_WIDE, y = f.at.v;
                 trackAimIn(&x, &y);
+                trackSeenOff(&x, &y);        // TRACK_APP_SHELF_R733: his finger on the shelf: its nearer side
                 ax = x - h->x - h->dx;
                 ay = (y - h->y - h->dy) * TRACK_AIM_ASPECT;
             }
@@ -1334,7 +1428,7 @@ void TrackControl::aims3(QSet<int> *chosen)
         }
         a.quick = qBound(1.0, f.quick, 200.0);
         a.zoom = f.pool > 0.0 ? trackBeamFor(f.way >= 0.0 ? f.way : qMin(way, 1.5), h->high, f.pool) : -1.0;
-        t.open = (fire != nullptr && fire->lives()) || (pillar != nullptr && pillar->lives()) || (snake != nullptr && snake->lives()) ? CONTROL_HANDS_OPEN_BANG : CONTROL_HANDS_OPEN;
+        t.open = (fire != nullptr && fire->lives()) || (pillar != nullptr && pillar->lives()) || (snake != nullptr && snake->lives()) ? CONTROL_HANDS_OPEN_BANG : stormy() ? 0.0 : CONTROL_HANDS_OPEN;      // (stormy: TRACK_APP_THUNDER_R733: little light on the way home)
         m_aims.insert(i, a);
         m_atFinger.remove(t.fixture);
         chosen->insert(i);
@@ -1350,6 +1444,10 @@ bool TrackControl::bars3() const
     if (m_hands.isNull())
         return false;
     const TrackHandStage &s = m_hands->set.stage;
+    if (stormBars())
+        return true;                             // TRACK_APP_THUNDER_R733
+    if (game() != nullptr && game()->holds(s))
+        return true;                             // TRACK_APP_GAMES_R733: at home, never moved, while they play
     return static_cast<const TrackLaser *>(m_hands->set.play("LASER"))->holds(s)
         || static_cast<const TrackHarp *>(m_hands->set.play("HARP"))->holds(s);
 }
@@ -1376,3 +1474,6 @@ void TrackEngine::controlFinger(const QString &key, int finger, int phase, qreal
 void TrackEngine::controlFingerPath(const QString &key, int finger, const QVariantList &points) { m_control->handPath(key, finger, points); }
 void TrackEngine::controlTwo(int phase, qreal x1, qreal y1, qreal x2, qreal y2) { m_control->handTwo(phase, x1, y1, x2, y2); }
 bool TrackEngine::controlHandKnob(const QString &what, qreal v) { return m_control->handKnob(what, v); }
+
+#include "trackcontrolstorm.h"            // TRACK_APP_THUNDER_R733
+#include "trackcontrolgames.h"           // TRACK_APP_GAMES_R733
