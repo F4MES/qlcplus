@@ -1272,7 +1272,8 @@ public:
         {
             if (s.lamps[i].kind != TrackHandLamp::Heads || s.lamps[i].on == false || share(i) < 0.0)
                 continue;
-            trackHandAim(f[i], at(i), TWO_POOL + (TWO_POOL_POINT - TWO_POOL) * w, m_state == Turn ? 40.0 : 12.0);
+            trackHandAim(f[i], at(i, &s), TWO_POOL + (TWO_POOL_POINT - TWO_POOL) * w, m_state == Turn ? 40.0 : 12.0);
+            f[i].clear = m_state != Turn;    // TRACK_APP_SHELF_R733: one that sees nothing of the row, or not the point, stays dark: the others have it
             f[i].l = m_state == Pinched ? (trackHandFrac(s.b * 8.0) < 0.5 ? 1.0 : 0.55) : w > 0.6 ? 1.0 : pump;
             f[i].colour = trackHandRoom(w * w);
         }
@@ -1287,13 +1288,13 @@ public:
         for (size_t i = 0; i < s.lamps.size(); i++)
             if (m_state != Burst && share(i) >= 0.0)
             {
-                heads.push_back(at(i).u / TRACK_HAND_WIDE);
-                heads.push_back(at(i).v);
+                heads.push_back(at(i, &s).u / TRACK_HAND_WIDE);
+                heads.push_back(at(i, &s).v);
             }
         m->lists["heads"] = heads;
     }
     State state() const { return m_state; }
-    TrackHandVec at(size_t i) const
+    TrackHandVec at(size_t i, const TrackHandStage *s = nullptr) const
     {
         TrackHandVec p = m_mid;
         if (m_state != Pinched)
@@ -1301,6 +1302,17 @@ public:
             p.u = m_a.u + (m_c.u - m_a.u) * share(i);
             p.v = m_a.v + (m_c.v - m_a.v) * share(i);
         }
+        // TRACK_APP_SHELF_R733: one that does not see its place there past the wine shelf or a pillar has the nearest one in the row that it sees
+        if ((m_state == Hand || m_state == StayTo1) && s != nullptr && s->seesOne && s->seesOne(s->lamps[i], p) == false)
+            for (int k = 2; k <= 41; k++)
+            {
+                const double t = share(i) + (k % 2 ? -0.05 : 0.05) * (k / 2);
+                const TrackHandVec q = trackHandPlace(m_a.u + (m_c.u - m_a.u) * t, m_a.v + (m_c.v - m_a.v) * t);
+                if (t < 0.0 || t > 1.0 || s->seesOne(s->lamps[i], q) == false)
+                    continue;
+                p = q;
+                break;
+            }
         static const double booth[] = TWO_BOOTH;                 // seven beams are not for the DJ's eyes
         if (p.u > booth[0] * TRACK_HAND_WIDE && p.u < booth[1] * TRACK_HAND_WIDE)
             p.v = std::max(p.v, booth[2]);

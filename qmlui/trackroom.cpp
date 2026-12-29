@@ -1048,7 +1048,8 @@ void TrackRoomPainter::paint(const QVector<TrackRoomLamp> &lamps, const TrackRoo
         const TrackRoomLight &v = lit(i);
         if (l.kind != TrackRoomLamp::Bar || v.level < 0.012f)
             continue;
-        const bool shelf = l.x < 0.5, beside = l.y > walls.shelf[2] && l.y < walls.shelf[3];
+        const bool shelf = l.x < 0.5, beside = l.y > walls.shelf[2] && l.y < walls.shelf[3]
+                                                 && l.height > -0.03f;       // (TRACK_APP_SHELF_R733: over 3 degrees down it goes under the shelf)
         const double x0 = PX(l.x), wall = PX(shelf ? 0.97 : (beside ? walls.shelf[1] : 0.005));
         const double x1 = l.reach >= 1.0f ? wall : x0 + (wall > x0 ? 1.0 : -1.0) * qMin(qAbs(wall - x0), double(l.reach) * W);
         const double part = qAbs(wall - x0) > 0.0 ? qAbs(x1 - x0) / qAbs(wall - x0) : 1.0;

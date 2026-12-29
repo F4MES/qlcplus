@@ -78,6 +78,9 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("show.flower", 0.00, 4.00, 1.0)       // program: soejlen aabner (blomsten), i drops
     TL_NUM("show.prop", 0.00, 4.00, 1.0)         // program: propellen, i drops
     TL_NUM("show.hop", 0.00, 4.00, 1.0)          // program: hoppet, i drops
+    TL_NUM("show.blink", 0.00, 4.00, 1.0)        // program: hoppet paa hvert kick, fra 70 % ENERGY
+    TL_NUM("look.turn", 0.50, 2.00, 1.0)         // looket skifter for tit / for sjaeldent midt i en sektion (hoejere = kun ved de store skift i musikken)
+    TL_ONOFF("look.smooth")                      // et nyt look midt i en sektion loeber gennem rummet: 0 = det klipper
     TL_NUM("show.build", 0.00, 1.60, 1.0)        // builds hvor hovederne gaar mod DJ'en eller op ad soejlen: for tit / for sjaeldent (0 = fra)
     TL_NUM("heads.pillar", 0.00, 2.00, 1.0)      // op ad soejlen i builds: for tit / for sjaeldent (0 = altid linjen mod DJ'en)
     TL_ONOFF("heads.place")                      // midten af billederne flytter rundt i rummet: 0 = altid midt paa gulvet
@@ -89,6 +92,9 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("show.net", 0.00, 4.00, 1.0)          // program: nettet over folks hoveder
     // ---- the drama
     TL_NUM("drama.still", 0.00, 2.00, 1.0)       // sidste takt foer et stort drop hvor alt doer undtagen hovederne: for tit / for sjaeldent (0 = fra)
+    TL_NUM("ball.build", 0.00, 3.00, 1.0)        // diskokuglen i builds, lyset loeber rundt om den: for tit / for sjaeldent (0 = fra)
+    TL_NUM("ball.spot", 0.00, 4.00, 1.0)         // tre hoveder paa diskokuglen lige foer et stort drop: for tit / for sjaeldent (0 = fra)
+    TL_NUM("ball.glint", 0.00, 3.00, 1.0)        // smaa blink paa diskokuglen: for tit / for sjaeldent (0 = fra)
     TL_NUM("drama.alone", 0.00, 2.00, 1.0)       // breaks kun med hovederne: for tit / for sjaeldent (0 = fra)
     TL_ONOFF("drama.calm")                       // en lampetype hviler naar droppet bliver tyndere: 0 = fra
     TL_NUM("drama.second", 0.00, 1.25, 1.0)      // andet drop er en stoerre udgave af det foerste: 0 = fra

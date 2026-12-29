@@ -276,6 +276,14 @@ bool TrackPhone::carryHands(Phone &phone, quint32 number, int late, const QStrin
         return it != phone.holds.constEnd() && it.value().press == press.toUInt();
     };
 
+    if (what == QLatin1String("game") || what == QLatin1String("gamego"))         // TRACK_APP_GAMES_R733: "game|PONG" its code is up, "game|" over, "gamego" it begins
+    {
+        if (late <= WishLate && what == QLatin1String("game"))
+            m_engine->controlGameOpen(a.value(0));
+        else if (late <= WishLate)
+            m_engine->controlGameGo();
+        return true;
+    }
     if (what == QLatin1String("geo"))                            // (the answer is placesHands(): line())
         return true;
     if (what == QLatin1String("key"))                            // "key|SWING|" chosen, "key||SWING" none chosen and SWING ends, "key|-|SWING" SWING ends
@@ -430,6 +438,16 @@ QString TrackPhone::stateHands() const
                         : QStringLiteral(",\"nl\":[") + word("hue") + QLatin1Char(',') + word("other") + QLatin1Char(',') + list("types") + QLatin1Char(',') + word("nowHue") + QLatin1Char(',')
                               + word("nowOther") + QLatin1Char(',') + list("nowTypes") + QLatin1Char(']');
 #endif
+    // TRACK_APP_GAMES_R733: "gs" what can be played, "gm" what is open or runs: its name, does it run, the guests' key and code
+    s += QStringLiteral(",\"gs\":") + quoted(e->controlGames());
+    const QVariantMap game = e->controlGame();
+    if (game.isEmpty() == false)
+    {
+        const QVariantMap guest = e->controlGuest();
+        s += QStringLiteral(",\"gm\":[") + quoted(game.value(QStringLiteral("name")).toString()) + (game.value(QStringLiteral("state")).toString() == QLatin1String("open") ? QStringLiteral(",0,") : QStringLiteral(",1,"))
+           + quoted(guest.value(QStringLiteral("key")).toString()) + QLatin1Char(',') + QString::number(guest.value(QStringLiteral("size")).toInt()) + QLatin1Char(',')
+           + quoted(guest.value(QStringLiteral("bits")).toString()) + QLatin1Char(']');
+    }
     return s;
 }
 
@@ -508,6 +526,13 @@ QString TrackPhone::movingHands() const
             sign = QStringLiteral("K");
             v << state << digits("lit", 1.0);
             many(m.value(QStringLiteral("way")));
+        }
+        else if (name == QLatin1String("THUNDER"))               // TRACK_APP_THUNDER_R733
+        {
+            sign = QStringLiteral("W");
+            v << state;
+            n(m, "x"); n(m, "y"); n(m, "full");
+            many(m.value(QStringLiteral("strikes")));
         }
         else if (name == QLatin1String("BOUNCE"))
         {

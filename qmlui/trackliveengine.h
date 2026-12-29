@@ -81,6 +81,8 @@ qreal TrackEngine::r730Pump(const QString &group, qreal light) const
 // may this lamp type strobe in this burst? One answer for the whole burst
 bool TrackEngine::r730Strobes(const QString &key, int beat, bool isBuild) const
 {
+    if (key == m_r712Group && m_r729.id == TrackShow::Orbit && r729On() && m_hitStrobeNow == false && hitBurstNow(beat) == false)
+        return false;                    // TRACK_APP_BALL_R733: the run round the ball, and its landing, are no strobe
     if (TrackLive::any() == false || m_hitStrobeNow || hitBurstNow(beat))
         return true;                     // (his DROP HIT is his)
     const auto it = m_groups.constFind(key);
@@ -94,7 +96,7 @@ bool TrackEngine::r730Strobes(const QString &key, int beat, bool isBuild) const
 // the heads' programmes that go round by themselves may go quicker or slower; what lands on a beat (the hop, the flower, the propeller, a build's) may not
 double TrackEngine::r730ShowSpeed(int id) const
 {
-    return id == TrackShow::One || id == TrackShow::Horizon || id == TrackShow::Ring || id == TrackShow::Snake || id == TrackShow::Two || id == TrackShow::Line
+    return id == TrackShow::One || id == TrackShow::Horizon || id == TrackShow::Ring || id == TrackShow::Snake || id == TrackShow::Two || id == TrackShow::Line || id == TrackShow::Net
          ? LIVE("heads.speed") : 1.0;
 }
 

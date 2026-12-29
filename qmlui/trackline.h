@@ -20,6 +20,7 @@
 #define TRACKLINE_H
 
 #include "trackfigures.h"
+#include "trackshowseen.h"
 
 #define TRACK_LINE_POINTS  96
 #define TRACK_LINE_LEAST   (2.1 * TRACK_FIG_METRE)           // shorter than this is no line (the mockup's 0.13 of the depth)
@@ -34,6 +35,7 @@ struct TrackLine
     int beats;                       // a round: 4, 8 or 16
     double phase[TRACK_FIG_HEADS];   // each head's place on it, in rounds (TRACK_FIG's own numbers, left to right)
     double from;                     // the round it begins at
+    TrackShowSeen seen;              // TRACK_APP_SHELF_R733: the heads that do not see all of it past the wine shelf and the pillars
 };
 
 /** Where on the line (0 .. 1, on a closed one it goes round) head `i` is after `round` rounds; i < 0: the first of them */
@@ -68,6 +70,18 @@ inline TrackFigPlace trackLineAt(const TrackLine &l, double on)
     return TrackFigPlace{ l.x[a] + (l.x[b] - l.x[a]) * t, l.y[a] + (l.y[b] - l.y[a]) * t };
 }
 
+/** TRACK_APP_SHELF_R733: where head `i` looks after `round` rounds: on the line, and where it does not see that, beside it where it does */
+inline TrackFigPlace trackLineGoes(const TrackLine &l, double round, int i)
+{
+    TrackFigPlace p = trackLineAt(l, trackLineOn(l, round, i));
+    if (i < 0 || i >= TRACK_FIG_HEADS || l.seen.on[i] == false)
+        return p;
+    double x = p.x * TRACK_AIM_WIDE, y = p.y * TRACK_AIM_WIDE;
+    const double u = round / l.seen.round;
+    trackShowSeenMove(l.seen, i, TRACK_SEEN_STEPS * (u - std::floor(u)), 1.0, &x, &y);
+    return TrackFigPlace{ x / TRACK_AIM_WIDE, y / TRACK_AIM_WIDE };
+}
+
 /** Point i of the line on the map: what the page draws */
 inline void trackLineMap(const TrackLine &l, int i, double *x, double *y)
 {
@@ -95,8 +109,7 @@ inline bool trackLineSide(const TrackLine &l, int i, int dmx, double round, doub
     const double at = trackLineOn(l, round, i), p = i < 0 ? 0.0 : l.phase[i];
     const double from = l.closed ? (l.back ? p : at) : 0.0;
     double b = trackLineBearing(*h, l, at, 0.0, true);
-    const double here = b;
-    double lo = b, hi = b;
+    double here = b, lo = b, hi = b;
     for (int dir = -1; dir <= 1; dir += 2)
     {
         b = here;
@@ -109,7 +122,17 @@ inline bool trackLineSide(const TrackLine &l, int i, int dmx, double round, doub
             hi = b > hi ? b : hi;
         }
     }
-    const TrackFigPlace now = trackLineAt(l, at);
+    if (i >= 0 && i < TRACK_FIG_HEADS && l.seen.on[i])       // TRACK_APP_SHELF_R733: its own way, once round
+        for (int k = 0; k <= 144; k++)
+        {
+            const TrackFigPlace q = trackLineGoes(l, round + l.seen.round * k / 144.0, i);
+            const double g = trackAimDeg(std::atan2(q.y - (h->y + h->dy) * TRACK_AIM_ASPECT, q.x - h->x - h->dx));
+            b = k == 0 ? g : b + trackAimWrap(g - b);
+            lo = k == 0 || b < lo ? b : lo;
+            hi = k == 0 || b > hi ? b : hi;
+            here = k == 0 ? b : here;
+        }
+    const TrackFigPlace now = trackLineGoes(l, round, i);
     const double way = std::hypot(now.x - h->x - h->dx, now.y - (h->y + h->dy) * TRACK_AIM_ASPECT);
     const double range = trackAimRange(*h), pNow = panNow / 65536.0 * TRACK_AIM_PAN, tNow = (tiltNow / 256.0 - 128.0) * range / 256.0;
     const double off = trackAimDeg(std::atan(way / trackAimDeep(*h))), turn = h->turn + h->dTurn;
@@ -151,12 +174,12 @@ inline double trackLineSpeed(const TrackLine &l, const int *heads, double second
         const double rounds = l.back ? 2.0 : 1.0;
         if (trackLineSide(l, i, heads[i], 0.0, 32768.0, 32768.0, &pan, &tilt) == false)
             continue;
-        trackFigTo(heads[i], trackLineAt(l, trackLineOn(l, 0.0, i)), &pan, &tilt, pan, tilt);
+        trackFigTo(heads[i], trackLineGoes(l, 0.0, i), &pan, &tilt, pan, tilt);
         double v[240];
         for (int k = 1; k <= n; k++)
         {
             const int p0 = pan, t0 = tilt;
-            trackFigTo(heads[i], trackLineAt(l, trackLineOn(l, rounds * k / n, i)), &pan, &tilt, p0, t0);
+            trackFigTo(heads[i], trackLineGoes(l, rounds * k / n, i), &pan, &tilt, p0, t0);
             const double dt = seconds * rounds / n;
             const double a = std::fabs(double(pan - p0)) / 256.0 / dt / TRACK_FIG_PAN, b = std::fabs(double(tilt - t0)) / 256.0 / dt / TRACK_FIG_TILT;
             v[count++] = a > b ? a : b;
@@ -321,6 +344,29 @@ inline bool trackLineMake(TrackLine *l, const double *xy, int count, double draw
             l->phase[order[k]] = (k - have + 1) * TRACK_LINE_FOLLOW;
         l->from = 0.5;                                       // his finger is at its end
     }
+    // TRACK_APP_SHELF_R733: who does not see all of it
+    l->seen = TrackShowSeen();
+    TrackShowSeen seen;
+    seen.round = l->back ? 2.0 : 1.0;
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        if (heads[i] <= 0)
+            continue;
+        const auto place = [&](int f, double *mx, double *my) {
+            const TrackFigPlace p = trackLineAt(*l, trackLineOn(*l, seen.round * f / TRACK_SEEN_STEPS, i));
+            *mx = p.x * TRACK_AIM_WIDE;
+            *my = p.y * TRACK_AIM_WIDE;
+        };
+        for (int f = 0; f < TRACK_SEEN_STEPS && seen.on[i] == false; f++)
+        {
+            double mx = 0.0, my = 0.0;
+            place(f, &mx, &my);
+            seen.on[i] = trackSeen(heads[i], mx, my) == false || trackSeenUnder(mx, my);
+        }
+        if (seen.on[i])
+            trackShowSeenWay(heads[i], true, place, &seen.way[i][TRACK_SEEN_WAYS - 1]);
+    }
+    l->seen = seen;
     // as long as he drew, and no faster than the motors
     l->beats = drawn < 1.7 ? 4 : drawn < 5.0 ? 8 : 16;
     while (l->beats < 16 && trackLineSpeed(*l, heads, l->beats * beatMs / 1000.0) > 1.0)

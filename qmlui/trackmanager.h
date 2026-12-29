@@ -335,6 +335,9 @@ public:
     /** R459_RM_API: the phone remote - one line "<command>|<args>" from the
      *  page; the answer is the page's state ("TRACKSTATE|{json}") */
     Q_INVOKABLE QString remoteCommand(const QString &line);
+    /* TRACK_APP_GAMES_R733: a guest's phone (trackphoneguest.cpp, trackguest.h): what it may open here, and the one door its lines come through */
+    Q_INVOKABLE QString guestAt(const QString &path, const QString &query, const QString &from);
+    Q_INVOKABLE QString guestLine(const QString &key, const QString &line);
     QString remoteState();
     /* R486_MI_API: MIDI LEARN - any controller, input only (track_runtime/midimap.inc.cpp) */
     bool midiLearn() const;
