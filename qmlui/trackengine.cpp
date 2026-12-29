@@ -1202,6 +1202,8 @@ void TrackEngine::slotPulseTimer()
             continue;
         }
         const TrackGroup &g = m_groups.value(key);
+        if (r734Has(key))
+            r734Eyes();                  // TRACK_APP_DUET_R734
         qreal f = pulseFactor(key);
         for (int i = 0; i < g.parts.count(); i++)
         {
@@ -6087,6 +6089,7 @@ void TrackEngine::r597Beat(int beat, int bar, int beatInBar, bool isDrop, bool i
     }
     // 1 / 3: the programme - only the classic drop (a form has the strobe lamps for itself: 0 = DF_CLASSIC), never his amok
     m_r597ProgOn = m_r597Drop && m_r597Prog != 0 && m_formNow == 0 && m_hitAmokFrom < 0 && m_faderReal >= 0.90 - 1e-9
+                && r734Has(m_r536Key) == false                                   // TRACK_APP_DUET_R734: they have a figure of their own
                 && (m_r707Live && m_r712Room.contains(m_r536Key)) == false;      // TRACK_APP_SOLO_R707
     m_r597Shown = m_r597ProgOn && m_r597ShownBeat >= beat - 1;   // (the cast loop sets it on the first beat itself)
     m_r597AnsQ = -1;
@@ -7337,7 +7340,8 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
     const int die = int((dice >> 3) % 100u);
     b.lift = isBreak && (does == K::Stands || does == K::Runs) && die < 60;
     b.figure = b.prog ? int(T::OddEven) : what % 1000;         // (where the show has none for these bars)
-    b.pump = isBreak == false && (does == K::Pumps || (does == K::Chases && b.figure != T::Gap && (b.figure == T::OddEven || die < 65)));
+    b.pump = isBreak == false && (does == K::Pumps || (isDrop && m_r734.open && does != K::Kick && does != K::Chases && LIVE("duet.together") > 0.0)      // TRACK_APP_DUET_R734: a drop's bars play the kick the heads play
+                                  || (does == K::Chases && b.figure != T::Gap && (b.figure == T::OddEven || die < 65)));
     r730Colours(b, dice * 2654435761u, fader);
 }
 
@@ -7541,7 +7545,7 @@ void TrackEngine::r728Plan(const QSet<QString> &castSet, int beat, int beatInBar
         b.unit = unit;
         m_r728.insert(key, b);
         // TRACK_APP_BARS_R731
-        if (castSet.contains(key))
+        if (castSet.contains(key) && r734Rests(key) == false)    // (TRACK_APP_DUET_R734: dark, it counts for nothing)
         {
             m_r730Kick = m_r730Kick || runs;
             if (runs && b.base)
@@ -12819,6 +12823,7 @@ QStringList TrackEngine::cast() const
 {
     QStringList list = (m_cast - m_r730d.out).values();        // TRACK_APP_DRAMA_R732: the lamps the heads' own moment holds dark are not on
     list.removeAll(m_r730hRest);         // TRACK_APP_CALMDROP_R732: dark while the song is thinner
+    list.removeAll(m_r734.rests);        // TRACK_APP_DUET_R734: the other one's turn
     list.sort();
     return list;
 }
@@ -12908,6 +12913,8 @@ void TrackEngine::setBlackout(bool on)
         m_control->blackout(on);        // ... what he plays in CONTROL is lit over it
     r497TapEdge(on);                    // R497_A3_TAPS_LEARN: his tap learned; the ghost holes stop at once
     m_r519BoMs = on ? m_clock.elapsed() : -1;   // R519_FIXA_TAP_EDGE: a tap pauses the room features, held ends them
+    if (on)
+        r734Off(QStringLiteral("blackout"));     // TRACK_APP_HITSTORM_R734: CONTROL's lamps are lit over BLACKOUT, his hit is not
     if (on)
         stopEcho();
     if (on && m_testTimer.isActive())   // a test under BLACKOUT tests nothing (runde 202)
@@ -16161,7 +16168,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // the back wall forwards, the drop lands on everything at once (r507_suck.inc.cpp)
     r507SuckBeat(beat, isDrop, isBuild, nextState, beatsToNext, fader, hold, isCalm, still, forceNext);
     r730dDrop(beat, isBuild, isDrop, nextState, beatsToNext, fader, hold, isCalm || still, forceNext);       // TRACK_APP_DRAMA_R732
-    r733Storm(beat, isBuild, isDrop, nextState, beatsToNext, isDrop ? beat + beatsToNext : 0, fader, hold, isCalm || still, forceNext);      // TRACK_APP_THUNDER_R733
+    if (r734Storm(beat, beatInBar, isDrop, nextState, beatsToNext, isCalm || still, forceNext) == false)     // TRACK_APP_HITSTORM_R734: his DROP HIT's
+        r733Storm(beat, isBuild, isDrop, nextState, beatsToNext, isDrop ? beat + beatsToNext : 0, fader, hold, isCalm || still, forceNext);      // TRACK_APP_THUNDER_R733
     // R507_WAVE_BEAT_CALL (runde 507, WAVE): the kick wave - does it roll on this beat's hit (r507_wave.inc.cpp)
     r507WaveBeat(beat, isDrop, beatInBar, fader, hold, isCalm, still, forceNext || (r709Back & 4) != 0);     // TRACK_APP_HANDBACK_R709
     // R509_COLOUR_HOOK_BEAT (runde 509, COLOUR): the white kick - a subtle tint of the wash on the hardest
@@ -18367,6 +18375,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                       .arg(m_r536Active ? QStringLiteral("stabs") : (m_mixing ? QStringLiteral("mix")
                            : (r665Break ? QStringLiteral("-") : QStringLiteral("low")))));
     }
+    r734Beat(beat, beatInBar, secStart, secEnd, isDrop, isBreak || state == QStringLiteral("break"), isBuild, dropBar, beatsToNext, nextState, fader, hold, isCalm || still || silent, forceNext);     // TRACK_APP_DUET_R734
     r597Beat(beat, bar, beatInBar, isDrop, isBuild, dropBar, hold || isCalm || still);   // TRACK_APP_MUSIC_R597
     r587StrobeCaps(true);                // TRACK_APP_STROBECAP_R587: every beat, written again (a new show file too)
     r645WashWatchArm();                  // TRACK_APP_WASHWATCH_R645: the wash watch's timer (once)
@@ -18385,6 +18394,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     m_r584Live = isDrop && breakStabs() && m_r584Map.isEmpty() == false && m_faderReal >= R536_FADER - 1e-9
                  && landBurstNow() == false && dropBar >= 2 && hold == false && isCalm == false && still == false
                  && m_mixing == false && m_blackout == false && m_flash == false && m_r536Key.isEmpty() == false
+                 && (m_r734.open && m_r734.live && m_r734.both == false && m_r734.duty == 1) == false             // TRACK_APP_DUET_R734: the bars have it
                  && m_groupOff.contains(m_r536Key) == false;
     // R678: an additional riff only takes the row on its own beats. Keep
     // R651 live for the heads, the bars and the other break accents.
@@ -18713,6 +18723,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             && (m_forceOn && hold == false && isCalm == false
                 && (beat >= m_forceFrom || state == m_forceSection)) == false)
             castSet.insert(base);
+        r734Cast(castSet, eligible, state, hold);        // TRACK_APP_DUET_R734: the bars and the strobe lamps take turns
         // TRACK_APP_SOLO_R707: SOLO wins over all of them; the plan for the next section is drawn from the engine's own lamps
         r707Mask(castSet);
         r707Give();
@@ -20536,6 +20547,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
               hold || djLoopOn() || (m_loopPasses > 0 && beat <= m_loopFrom));
     if (m_r730hRest.isEmpty() == false)
         darkGroups.insert(m_r730hRest);
+    if (m_r734.rests.isEmpty() == false)         // TRACK_APP_DUET_R734
+        darkGroups.insert(m_r734.rests);
     /* ---- the blink: one dark beat right before a drop, then everything
      *      lands on the one. The base stays - the room never goes black. ---- */
     if (preDrop && beatsToNext == 1 && energy > 0.5 && isCalm == false && hold == false)
@@ -21330,6 +21343,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (isDrop == false)
         m_r732Stop = false;              // TRACK_APP_BARS_R732
     r730BarsPlan(castSet, beat, isBuild, nextState, fader, isCalm || still, hold);      // TRACK_APP_BARS_R731
+    r734Plan(castSet, darkGroups, beat, secStart, fader, hold, forceNext);              // TRACK_APP_DUET_R734
     if (hold == false && m_r730PairPart != (quint32(secStart) * 2654435761u ^ quint32(m_motionCursor)))
     {
         m_r730PairPart = quint32(secStart) * 2654435761u ^ quint32(m_motionCursor);      // TRACK_APP_BARS_R731: a pair a part
@@ -21344,8 +21358,10 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     m_r730Flag = state == QStringLiteral("break");                           // TRACK_APP_KICKWAVE_R731
     r730WavePlan(castSet, beat, beatInBar, secStart, secEnd, isDrop, isBreak, isBuild, dropBar, nextState, fader, isCalm || still, hold,
                  loopRepeat || m_mixing, forceNext);                          // TRACK_APP_KICKWAVE_R731
+    r734Join();                          // TRACK_APP_DUET_R734
     r733TurnsPlan(castSet, beat, beatInBar, secStart, secEnd, isDrop, isBreak, isBuild, dropBar, nextState, fader, isCalm || still, hold,
                   loopRepeat || m_mixing, forceNext);                         // TRACK_APP_TURNS_R733
+    r734Beside();                        // TRACK_APP_DUET_R734
     if (state == QStringLiteral("break"))                           // TRACK_APP_SNAKEWAKE_R731: a break that plays as a groove: its strobe lamps have
         m_r730Snake.drawn = false;                                  // the break's own (stabs, hits)
     r730SnakeBeat(castSet, fader, isCalm || still);
@@ -22808,7 +22824,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // lit lamp's peak in a drop, of full, at 45 / 55 / 65 / 75 / 85 / 95 / 100 %: 0.16 0.19 0.20 0.28 0.32 0.39 0.45 - flat
         // across the slider's busiest stretch, then half as bright again in one step. It climbs from 55 % now (0.53
         // there, where the lamp stands anyway) to the same 0.80 at 75 %. As many lamps, the same walk
-        if (g.strobes && isDrop && fader >= 0.55 && mv.pulse >= 0.50 && darkGroups.contains(key) == false)
+        if (g.strobes && isDrop && fader >= 0.55 && (mv.pulse >= 0.50 || r734Has(key)) && darkGroups.contains(key) == false)
             groupLevel = qMax(groupLevel, (fader >= 0.75 ? 0.80 + 0.20 * qBound(0.0, (fader - 0.75) / 0.25, 1.0)
                                                          : 0.53 + 0.27 * (fader - 0.55) / 0.20) * duck);
         // run() puts MASTER and the trim on for us now, so the colour scene
@@ -23203,7 +23219,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (key == m_r712Group)
             m_r729Held = r729Kept;
         // TRACK_APP_KICKWAVE_R731: every lamp lit and on its own part, so that each can be late by itself (the bars: r728Takes)
-        const bool r730Whole = r730WaveOn(key) && g.lasers == false && r729Whole == false && r507WaveTakes(key) == false && dropFormNative(key) == false;
+        const bool r730Whole = r730WaveOn(key) && g.lasers == false && r729Whole == false && r507WaveTakes(key) == false && (dropFormNative(key) == false || r734Has(key));
         const quint32 r730WaveKept = r730Whole ? mf : Function::invalidId();
         if (r730Whole)
             mf = Function::invalidId();
@@ -23281,6 +23297,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
         else if (!r675Glow && g.lasers && g.patternDevice == false)
             splitScene = r514GradColour(key, colour, splitScene, mf, beat, secStart, isDrop, fader, hold, isCalm || still);
+        if (r734Has(key) && mf == Function::invalidId())
+            splitScene = r734Colour(key, colour, splitScene);        // TRACK_APP_DUET_R734
         if (key == m_r712Group)              // TRACK_APP_TEAMS_R733
         {
             const quint32 teams = r729On() && mf == Function::invalidId() && (r729Whole || splitScene == Function::invalidId()) && r675Glow == false && isCalm == false && still == false
@@ -23599,6 +23617,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         }
         if (r730WaveOn(key) && g.lasers == false && mf == Function::invalidId())
         {
+            if (r734Has(key))
+                mv.formMask = 0;         // TRACK_APP_DUET_R734: (a drop's form that has done with them)
             mv.pattern = ENGINE_PAT_STATIC;
             mv.rhythm = 0;
             mv.stepBeats = mv.subSteps = mv.width = 1;
@@ -24695,8 +24715,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         if (r730WaysOwn(key))                    // TRACK_APP_BARWAYS_R731
             mn = (mn.isEmpty() ? QString() : mn + " ") + r730WaysName(key);
         moveNames << (mn.isEmpty() ? key : QString("%1 %2").arg(key).arg(mn));
-        if (r730WaveOn(key))                     // TRACK_APP_KICKWAVE_R731
+        if (r734Has(key))                        // TRACK_APP_DUET_R734
+            moveNames.last() = QStringLiteral("%1 (%2)").arg(key, QString::fromLatin1(TrackDuet::name(m_r734.figure)));
+        else if (r730WaveOn(key))                // TRACK_APP_KICKWAVE_R731
             moveNames.last() += QStringLiteral(" (wave)");
+        if (r734Rests(key))
+            moveNames.last() = key + QStringLiteral(" rests");
     }
     m_lastMoves = moveNames.join(" + ");
 
@@ -32866,6 +32890,8 @@ void TrackEngine::stopAll()
     m_r732Stop = false;                  // TRACK_APP_BARS_R732
     m_r730d.out.clear();
     m_r730hRest.clear();
+    m_r734.rests.clear();                // TRACK_APP_DUET_R734
+    m_r734.takes = m_r734.swells = m_r734.open = false;
     m_r728Drawn = 0;
     m_r724Part = -1;
     m_r651HitAt = -1;
@@ -36995,16 +37021,18 @@ int TrackEngine::hitKind() const
 int TrackEngine::hitLast() const
 {
     if (m_hitLast <= 0)
-        m_hitLast = qBound(1, QSettings().value(QStringLiteral("trackengine/hit-last"), 1).toInt(), 3);
+        m_hitLast = qBound(1, QSettings().value(QStringLiteral("trackengine/hit-last"), 1).toInt(), 4);
     return m_hitLast;
 }
 
 void TrackEngine::setHitKind(int kind)
 {
-    kind = qBound(0, kind, 3);
+    kind = qBound(0, kind, 4);
     if (kind == m_hitKind)
         return;
     m_hitKind = kind;
+    if (kind != 4 && m_r733.landed == false)
+        r734Off(QStringLiteral("disarmed"));     // TRACK_APP_HITSTORM_R734
     if (kind > 0)
     {
         m_hitLast = kind;
@@ -37666,9 +37694,9 @@ void TrackEngine::hitStep(int beat, bool isDrop, const QString &nextState, int b
         m_hitAmokOwed = true;
         m_hitOwedLeft = 36;              // the kick wait is 8 bars at most
     }
-    if (kind == 2)
-        hitBurst(beat, beat);            // STROBE: from the landing
-    else
+    if (kind == 2 || (kind == 4 && m_r733.landed == false))
+        hitBurst(beat, beat);            // STROBE: from the landing. (TRACK_APP_HITSTORM_R734: and a THUNDER that cannot have the lamps: SOLO, CONTROL ...)
+    else if (kind != 4)
     {
         // FLASH and DARK's BANG: the landing in white, the whole rig but the lasers
         hitWhite(true);
@@ -37689,7 +37717,7 @@ void TrackEngine::hitStep(int beat, bool isDrop, const QString &nextState, int b
     }
     m_hitKind = 0;
     logSignal(QStringLiteral("sig:drop-hit:%1").arg(kind == 1 ? QStringLiteral("flash")
-                                                   : (kind == 2 ? QStringLiteral("strobe") : QStringLiteral("dark-bang"))));
+                                                   : (kind == 2 ? QStringLiteral("strobe") : (kind == 4 ? QStringLiteral("thunder") : QStringLiteral("dark-bang")))));
     if (arrives)
         logSignal(QStringLiteral("sig:drop-hit-amok:%1").arg(m_hitAmokFull / 4));
     emit hitChanged();
@@ -37713,6 +37741,7 @@ void TrackEngine::hitCast(int beat, QSet<QString> &castSet)
 void TrackEngine::hitReset()
 {
     // the show stops: nothing armed, the room not left black, no flash left on
+    r734Off(QStringLiteral("off"));      // TRACK_APP_HITSTORM_R734
     m_hitStrobeUntil = -1;
     m_hitAdded.clear();                  // R449_HIT_NOT_DROP
     m_hitStrobeNow = false;
@@ -37859,7 +37888,7 @@ QString TrackEngine::r730hPick(const QSet<QString> &castSet, const QString &base
     {
         const TrackGroup &g = m_groups.value(key);
         if (castSet.contains(key) == false || key == base || key == m_compositionBase || key == built || m_groupOff.contains(key)
-            || (g.heads && smallWash(key) == false))
+            || (g.heads && smallWash(key) == false) || (m_r734.live && (g.strobes || g.lasers)))         // TRACK_APP_DUET_R734: one of them rests already
             continue;
         const int rank = (key == m_r730hLast ? 10 : 0) + r730hKind(g.strobes, g.lasers || g.patternDevice);
         if (rank < least)
@@ -49364,7 +49393,10 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
     for (int b = start; b < start + 16; b++)
         kicked += r501KickAt(b, false) == 1 ? 1 : 0;
     const bool lively = fader >= 0.70 - 1e-9 && (kind == 1 || kind == 3) && kicked >= 13;
-    const int share = alone ? 100 : kind == 0 ? 54 : kind == 3 ? (lively ? 66 + int(12.0 * top) : 58) : lively ? 52 + int(14.0 * top) : 47;
+    // TRACK_APP_DUET_R734: a kick-chase on the bars or the strobe lamps: the heads run with it, so they do not hop; a walk of the strobe lamps: they hop on its kick
+    const bool runs = (kind == 1 || kind == 3) && r734Chased();
+    const bool walks = lively && runs == false && m_r734.takes && m_r734.lit && m_r734.barsLit == false && LIVE("duet.together") > 0.0;
+    const int share = walks ? 84 : alone ? 100 : kind == 0 ? 54 : kind == 3 ? (lively ? 66 + int(12.0 * top) : 58) : lively ? 52 + int(14.0 * top) : 47;
     if (length <= 0 || back == 0 || (back < 0 && forced == 0 && int((dice >> 3) % 100u) >= share * LIVE("heads.shows")))
     {
         r729End();
@@ -49412,14 +49444,14 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
         put(S::Snake, late / 4);
         put(S::Two, late / 4);
         put(S::Line, 8 + late / 4);
-        if (lively)
-            put(S::Blink, 50 + int(40.0 * top));             // TRACK_APP_HOP_R733
+        if (lively && runs == false)
+            put(S::Blink, (50 + int(40.0 * top)) * (walks ? 2 : 1));             // TRACK_APP_HOP_R733
     }
     else
     {
-        put(S::Hop, fader < 0.35 ? 26 : lively ? 30 : 65);
-        if (lively)
-            put(S::Blink, 55 + int(35.0 * top));             // TRACK_APP_HOP_R733
+        put(S::Hop, runs ? 0 : fader < 0.35 ? 26 : lively ? 30 : 65);
+        if (lively && runs == false)
+            put(S::Blink, (55 + int(35.0 * top)) * (walks ? 2 : 1));             // TRACK_APP_HOP_R733
         put(S::Flower, 13);
         put(S::Prop, 13);
     }
@@ -49519,6 +49551,9 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
         r729End();
         s.kind = -1;                     // whatever comes is drawn anew
     }
+    // TRACK_APP_DUET_R734: a kick-chase begins on the bars or the strobe lamps while they hop: the hop ends on the bar, they run with it
+    if ((s.id == TrackShow::Hop || s.id == TrackShow::Blink) && beatInBar == 0 && hold == false && stays == false && savedActive() == false && r734Chased())
+        r729End();
     const double speed = m_speed < -1 ? 4.0 : m_speed < 0 ? 2.0 : m_speed > 0 ? 0.5 : 1.0;
     if (s.id != 0 && trackShowLands(s.id) == false && std::fabs(s.base * speed - s.stretch) > 1e-6)
     {
@@ -49871,7 +49906,7 @@ void TrackEngine::r733Begin(int beat, int secStart, int secEnd, bool sectionChan
         r733Stop();                      // a section's line, a drop, a jump: at once
     r733Watch();
     const qreal span = qMin(m_faderNow < 0.45 ? 8.0 : 4.0, qreal(m_r733End - beat));
-    if (r733Cut(beat) == false || sectionChanged || beat != m_lastBeat + 1 || m_hold || m_forceNext || m_mixing || m_beatMs <= 0.0 || span < 4.0
+    if ((r733Cut(beat) == false && m_r734.next != beat) || sectionChanged || beat != m_lastBeat + 1 || m_hold || m_forceNext || m_mixing || m_beatMs <= 0.0 || span < 4.0
         || LIVE("look.smooth") < 0.5 || r733Free() == false)
         return;
     // every lamp stands as it was from this moment; which of them really change is known when the look is drawn (r733Drawn())
@@ -49965,7 +50000,7 @@ void TrackEngine::r733Drawn(const QSet<QString> &castSet, const QSet<QString> &d
             if (key == m_r712Group && r729On())
                 s = QStringLiteral("on/show%1").arg(m_r729.id);
             if (r730WaveOn(key))
-                s += QStringLiteral("/wave");
+                s += r734Has(key) ? QStringLiteral("/duet%1.%2").arg(m_r734.figure).arg(m_r734.colours) : QStringLiteral("/wave");       // TRACK_APP_DUET_R734
         }
         look.insert(key, s);
         pattern = pattern || (g.patternDevice && lit);
@@ -50755,6 +50790,14 @@ qreal TrackEngine::r730WaveAt(const QString &group, int index, qreal pump)
     const qint64 now = m_clock.elapsed();
     line.note(now, pump);
     const auto it = m_r730Wave.lag.constFind(group);
+    if (m_r734.takes && m_startScene == false && m_lastStage == 0 && m_flash == false && heldFull(group) == false && m_flashHeld.contains(group) == false
+        && m_padFlash.contains(group) == false)          // TRACK_APP_DUET_R734: the strobe lamps' own figure, and the heads that swell nearest to it
+    {
+        if (group == m_r734.strobes && it != m_r730Wave.lag.constEnd())
+            return r734Lamp(index, pump);
+        if (m_r734.swells && group == m_r712Group && it == m_r730Wave.lag.constEnd())
+            return pump * r734Head(index);
+    }
     if (it == m_r730Wave.lag.constEnd() || index < 0 || index >= it->count() || m_beatMs <= 0.0 || m_flash || heldFull(group) || m_flashHeld.contains(group)
         || m_padFlash.contains(group) || (m_landSixteenths && blink16Now() && g.strobes))
         return r733TurnsAt(group, pump);         // TRACK_APP_TURNS_R733
@@ -59387,6 +59430,20 @@ TrackEngine::R706Draw TrackEngine::r706Make(const QString &section, int at, qrea
             }
         }
     }
+    if (isDrop && m_fullAuto && LIVE("duet.apart") >= 0.5 && fader >= ENGINE_STROBE_ON - 1e-9)       // TRACK_APP_DUET_R734: a drop's landing has them both
+    {
+        const QString strobes = dropFormStrobes();
+        bool laser = false;
+        foreach (const QString &key, set)
+            laser = laser || m_groups.value(key).patternDevice;
+        if (laser == false && bars.isEmpty() == false && tasteOut(section, bars) == false)
+            set.insert(bars);
+        if (laser == false && strobes.isEmpty() == false && eligible.contains(strobes) && tasteOut(section, strobes) == false)
+        {
+            set.insert(strobes);
+            d.strobes = true;
+        }
+    }
     foreach (const QString &key, m_groupOrder)
         if (set.contains(key))
             d.set << key;
@@ -65178,3 +65235,4 @@ void TrackEngine::r626HazeClose(bool showOn)
 #include "trackstorm.h"                 // TRACK_APP_THUNDER_R733
 #include "trackballengine.h"            // TRACK_APP_BALL_R733
 #include "trackturnsengine.h"           // TRACK_APP_TURNS_R733 (after trackstorm.h: it asks for it)
+#include "trackduetengine.h"            // TRACK_APP_DUET_R734

@@ -17,6 +17,10 @@
 #ifndef TRACKGAMES_H
 #define TRACKGAMES_H
 
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include "trackgame.h"
 
 #define GAME_FIRE           0xFF9628u    // the bomb ...
@@ -82,7 +86,7 @@ protected:
         else if (m_state == Fly && m_b >= m_t1)
             lies(s, m_to, m_t1, m_plan.empty() ? -1 : int(m_plan.back().head));
     }
-    void drops(TrackHandStage &s) override
+    void songDrops(TrackHandStage &s) override
     {
         if (m_state == Hold || m_state == Fly)
             bang(s);                                         // (a drop is a drop, also one that came sooner than he thought)

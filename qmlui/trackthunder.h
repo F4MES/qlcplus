@@ -16,17 +16,29 @@
   out through the room in about two beats, and pumps with the kick.
   Never more than THUNDER_FLASHES glimpses in any one second, his own taps too. What strikes by itself strikes on a kick that is there.
 
+  TRACK_APP_HITSTORM_R734: STORM as his DROP HIT's fourth (hits()): a strike on every bar's 1 that has a kick, every other one big, and the drop's
+  own big hits as well; from the middle on two a bar, all of the first ones big. A big one: every strobe lamp, a beat of sixteenths. Tobias 12-29:
+  "skal altid vaere hvid, medmindre der er valgt en farve manuelt": all of it in the lightning's cold white, a breath of deep blue between the kicks;
+  in his own colours where he has picked some. The room's colour is back on the 1 it ends on, not before.
+
   A TrackHand (trackhands.h). Plain C++17 / C++20, no Qt.
 */
 
 #ifndef TRACKTHUNDER_H
 #define TRACKTHUNDER_H
 
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include <utility>
 #include "trackhandset.h"
 #include "trackhandaim.h"
 
 /* ---- what the rig may want turned ---- */
 #define THUNDER_FLASHES     3        // glimpses in any one second, at most
+#define THUNDER_FLASHES_HIT 5        // ... in his DROP HIT's (TRACK_APP_HITSTORM_R734; STROBE is eight and a half for four bars): nothing moves off its beat
+#define THUNDER_BANG        2        // ... the drop's own sixteenths on the strobe lamps, beats; a big strike's: one
 #define THUNDER_ICE         0xE2EEFFu            // the lightning: cold white (as on a screen) ...
 #define THUNDER_BLUE        0x3468FFu            // ... the thunder ...
 #define THUNDER_DEEP        0x1C3ABEu            // ... and the clouds
@@ -40,6 +52,7 @@
 #define THUNDER_STORM_CLOUD 1.0      // the engine's: a drop
 #define THUNDER_RUNS        5.0      // the thunder, metres a beat ...
 #define THUNDER_WIDE        2.0      // ... so wide, and a little more each beat
+#define THUNDER_GROUND      0.03     // his DROP HIT's: the deep blue between the kicks
 #define THUNDER_PAN         150.0    // what a head in the dark is reckoned to do, degrees a second (CONTROL's own: 180 and 110, it brakes) ...
 #define THUNDER_TILT        90.0
 #define THUNDER_LONGEST     6.0      // ... and no head is out for longer than so many beats before the drop
@@ -79,6 +92,7 @@ public:
         m_gone.clear();
         m_from = -1e9;
         m_till = 1e9;
+        m_wild = false;
     }
     /** its bars stand at home, their mirrors still (not where the engine plays them under it) */
     bool holds(const TrackHandStage &s) const { return m_on && s.barsPlay == false && barsOut(s) == false; }
@@ -101,7 +115,7 @@ public:
             w = s.dice() * 6.283;
     }
     /** the engine's: from this beat (the drop) to that one. `stands`: the heads are lit on the pillar already */
-    void storm(TrackHandStage &s, double from, double till, bool stands)
+    void storm(TrackHandStage &s, double from, double till, bool stands, bool wild = false)
     {
         stop();
         go(s);
@@ -109,6 +123,14 @@ public:
         m_till = till;
         m_stands = stands;
         m_landed = false;
+        m_wild = wild;
+    }
+    /** TRACK_APP_HITSTORM_R734: it is his DROP HIT's, and the drop is there */
+    void hits(double from)
+    {
+        m_wild = true;
+        if (m_landed == false)
+            m_from = from;
     }
     double from() const { return m_from; }
     void till(double b) { m_till = b; }
@@ -227,7 +249,13 @@ public:
             m_kick = s.kick;
             m_lastKick = m_kick ? beat : m_lastKick;
             m_fired = 0;
-            plans(s, beat);
+            if (m_wild)
+            {
+                own(s);                                      // (the next one may be two beats away)
+                plansHit(s, beat);
+            }
+            else
+                plans(s, beat);
         }
         own(s);
         glimpses(s);
@@ -244,9 +272,10 @@ public:
         const double eases = trackHandClamp((s.b - m_lastKick - 1.0) / 2.0);             // no kick: it comes up softly over two beats, never on the beat
         const bool over = s.top && m_engine == false;        // ON TOP: the room plays on, only the lightning lies over it
         trackHandOut(s, f, 0.0);
-        const bool own = m_engine || s.tiles;
-        const TrackHandColour cloud = own ? trackHandRoom() : trackHandOwn(THUNDER_DEEP), thunder = own ? trackHandRoom() : trackHandOwn(THUNDER_BLUE);
-        const int rolls = own ? int(TrackBeamRoom) : int(TrackBeamThunder), forks = own ? int(TrackBeamOther) : int(TrackBeamWhite);
+        const bool white = m_wild && s.tiles == false, own = (m_engine && white == false) || s.tiles;            // (white: TRACK_APP_HITSTORM_R734)
+        const TrackHandColour cloud = own ? trackHandRoom() : trackHandOwn(white ? THUNDER_ICE : THUNDER_DEEP);
+        const TrackHandColour thunder = own ? trackHandRoom() : trackHandOwn(white ? THUNDER_ICE : THUNDER_BLUE);
+        const int rolls = own ? int(TrackBeamRoom) : white ? int(TrackBeamWhite) : int(TrackBeamThunder), forks = own ? int(TrackBeamOther) : int(TrackBeamWhite);
         const double top = m_engine ? THUNDER_STORM_CLOUD : THUNDER_CLOUD, low = (m_engine ? 0.35 : THUNDER_CLOUD_LOW) * m_dim;
         const bool finger = m_id >= 0 || m_go >= 0.0;
         const std::vector<int> close = finger ? nearest(s, m_at, m_go >= 0.0 && m_go - s.b < 4.0 ? 9 : 3) : std::vector<int>();
@@ -268,10 +297,16 @@ public:
                 if (m_engine && gives(s, int(i)))
                 {
                     l = TrackHandLight();                    // it is the engine's again: one by one, before the storm is over
+                    l.m = white ? 0.0 : 1.0;                 // (the white one's: on its way in the dark, lit in the room's colour on the 1)
                     continue;
                 }
                 const bool strikes = head(s, l, int(i), cloud, thunder, own, m_kick ? top * pumps : low * eases, r,
                                           std::find(close.begin(), close.end(), int(i)) != close.end());
+                if (white && l.l < THUNDER_GROUND && strikes == false && l.lit == false && planned(int(i)) == false)
+                {
+                    l.l = THUNDER_GROUND;
+                    l.colour = trackHandOwn(THUNDER_DEEP);
+                }
                 l.glow = strikes ? 0.0 : l.l;
                 if (over && l.aim == TrackHandLight::NoAim)
                     l = TrackHandLight();
@@ -279,6 +314,8 @@ public:
             }
             // the strobe lamps and the Minis
             trackHandRaise(l, r * (p.kind == TrackHandLamp::Strobes ? 0.8 : 0.9), thunder);
+            if (white && m_kick && s.b >= m_till - 3.0)
+                trackHandRaise(l, 0.55 * pumps, thunder);    // (its heads and bars go back in the dark: the beat stays)
             for (const Glow &g : m_glows)
                 if (g.lamp == int(i) && s.b >= g.at && over == false)
                 {
@@ -295,7 +332,16 @@ public:
                 l.pale = own == false && p.kind == TrackHandLamp::Strobes;
                 l.glow = 0.0;
             }
+            if (m_wild && p.kind == TrackHandLamp::Strobes)
+                for (const Strike &h : m_strikes)
+                    if (h.big && s.b >= h.at - 1e-6 && s.b - h.at < (h.column ? double(THUNDER_BANG) : 1.0))
+                    {
+                        l.l = trackHandFrac((s.b - h.at) * 4.0 + 1e-6) < 0.5 ? 1.0 : 0.0;            // the sixteenths, half of each
+                        l.colour = own ? trackHandOther() : trackHandOwn(THUNDER_ICE);
+                        l.pale = own == false;               // (the lamp's own W: in a strike only)
+                    }
         }
+        leaves(s, f);
         if (m_engine)
             for (TrackHandLight &l : f)
                 l.glow = l.l;                                // CONTROL's WHITE is for what HE plays
@@ -356,6 +402,7 @@ private:
     struct Glow { double at = 0.0, light = 0.0; int lamp = 0; };
 
     const bool m_engine;
+    bool m_wild = false;                 // TRACK_APP_HITSTORM_R734
     bool m_on = false, m_kick = false, m_drop = false, m_black = false, m_stands = false, m_landed = false;
     int m_part = Groove, m_id = -1, m_side = 0, m_walk = 0, m_fired = 0, m_calm = 0;
     double m_since = 0.0, m_sec = -1e9, m_beat = -1.0, m_rest = 0.0, m_down = 0.0, m_go = -1.0, m_gathers = 0.0;
@@ -366,6 +413,7 @@ private:
     std::vector<Glow> m_glows;
     /* the next one of its own: the heads go there in the dark first */
     double m_plan = -1.0;
+    bool m_planBig = false;
     TrackHandVec m_planAt;
     std::vector<int> m_planHeads;
 
@@ -391,7 +439,7 @@ private:
             int n = 0;
             for (double c : all)
                 n += c >= a - 1e-6 && (c - a) * beat < 1.0 ? 1 : 0;
-            if (n > THUNDER_FLASHES)
+            if (n > (m_wild ? THUNDER_FLASHES_HIT : THUNDER_FLASHES))
                 return false;
         }
         return true;
@@ -420,7 +468,7 @@ private:
                 h.light.push_back(light[i]);
             }
         }
-        h.heads = big ? nearest(s, p, 9) : m_plan >= 0.0 && his == false ? m_planHeads : nearest(s, p, 3);
+        h.heads = big && (m_wild == false || m_plan < 0.0) ? nearest(s, p, 9) : m_plan >= 0.0 && his == false ? m_planHeads : nearest(s, p, 3);
         if (column)
         {
             h.heads.clear();
@@ -486,6 +534,12 @@ private:
             if (now == false)
                 return;
         }
+        m_planAt = place(s);
+        m_plan = beat + to;
+        m_planHeads = nearest(s, m_planAt, 3);
+    }
+    TrackHandVec place(TrackHandStage &s)
+    {
         // from the DJ to the back wall, and to and fro across
         const double v = s.part == Drop ? 0.16 + 0.70 * (m_walk % 6) / 5.0 : 0.15 + 0.72 * s.dice();
         m_walk++;
@@ -505,9 +559,46 @@ private:
                 best = p;
             }
         }
+        return best;
+    }
+    /** TRACK_APP_HITSTORM_R734: his hit's: the 1, and in the bar one of the drop's own big hits; from the middle on always a second one */
+    bool second() const { return m_beat - m_from >= 0.5 * (m_till - m_from) - 1e-6; }
+    void plansHit(TrackHandStage &s, double beat)
+    {
+        if (m_plan >= 0.0 || s.kicks == nullptr || s.part != Drop || beat < m_from - 1e-6)
+            return;
+        const int in = int(beat - 4.0 * std::floor(beat / 4.0));
+        int to = -1;
+        if (in == 0)
+        {
+            for (int k = 3; k >= 2 && s.bigs != nullptr; k--)
+                if (s.bigs(k) >= 2 && s.kicks(k) != 0)
+                    to = k;
+            if (to < 0 && second() && s.kicks(2) != 0)
+                to = 2;
+        }
+        else if (in >= 2 && s.kicks(4 - in) != 0)
+            to = 4 - in;
+        // not on a new section's 1 (but where the drop goes on), nor in the last bit
+        if (to < 0 || s.end - beat < to - 0.01 || (s.end - beat < to + 0.01 && s.drop > 1e8) || beat + to > m_till - 3.0)
+            return;
+        m_planAt = place(s);
         m_plan = beat + to;
-        m_planAt = best;
-        m_planHeads = nearest(s, best, 3);
+        m_planBig = in == 0 ? s.bigs != nullptr && s.bigs(to) >= 2 : (second() || int(std::floor((m_plan - m_from) / 4.0 + 0.5)) % 2 == 0);
+        // (those that stand in the last one's light still are not asked)
+        m_planHeads.clear();
+        for (int i : nearest(s, m_planAt, 9))
+            if (m_planHeads.size() < 3 && (m_strikes.empty() || m_plan - m_strikes.back().at > 2.5 || m_strikes.back().column
+                || std::find(m_strikes.back().heads.begin(), m_strikes.back().heads.end(), i) == m_strikes.back().heads.end()))
+                m_planHeads.push_back(i);
+    }
+    bool planned(int i) const { return m_plan >= 0.0 && std::find(m_planHeads.begin(), m_planHeads.end(), i) != m_planHeads.end(); }
+    /** a position he holds keeps the heads: they are lit where they stand */
+    void leaves(const TrackHandStage &s, TrackHandFrame &f) const
+    {
+        for (size_t i = 0; m_wild && s.held && i < f.size(); i++)
+            if (s.lamps[i].kind == TrackHandLamp::Heads)
+                f[i].aim = TrackHandLight::NoAim;
     }
     void own(TrackHandStage &s)
     {
@@ -519,7 +610,7 @@ private:
             m_plan = -1.0;                                   // no kick after all (the DJ's loop, a jump), or his finger
             return;
         }
-        strike(s, s.b, m_planAt, false, false);
+        strike(s, s.b, m_planAt, m_wild && m_planBig, false);
     }
     void glimpses(TrackHandStage &s)
     {
@@ -631,7 +722,7 @@ private:
         to.u = trackHandClamp(p.u + (0.13 * std::sin(t + a)) * (m_engine ? 1.4 : 1.0) + (p.u < 0.5 * TRACK_HAND_WIDE ? 0.05 : -0.05), 0.07, TRACK_HAND_WIDE - 0.07);
         to.v = trackHandClamp(p.v + 0.10 + 0.13 * std::cos(0.83 * t + 1.7 * a) * (m_engine ? 1.3 : 1.0), 0.12, 0.90);
         trackHandAim(l, to, m_engine ? 1.8 : THUNDER_POOL_WIDE, 3.0);
-        l.l = std::max(light, r) * there(p, to);
+        l.l = std::max(light, r) * (m_wild && s.held ? 1.0 : there(p, to));
         l.colour = r > light ? thunder : cloud;
         return false;
     }
@@ -718,7 +809,7 @@ private:
         for (size_t i = 0; i < f.size(); i++)
         {
             const TrackHandLamp &p = s.lamps[i];
-            if (p.kind != TrackHandLamp::Heads || p.on == false || p.columnPan < 0)
+            if (p.kind != TrackHandLamp::Heads || p.on == false || p.columnPan < 0 || (m_wild && s.held))
                 continue;
             // each as late as its way there allows
             double need = 1.0;

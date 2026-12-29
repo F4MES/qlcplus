@@ -22,6 +22,10 @@
 #ifndef TRACKPONG_H
 #define TRACKPONG_H
 
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include "trackgame.h"
 
 #define PONG_POINTS         0.22     // a point on a strobe lamp
@@ -56,7 +60,7 @@ protected:
         else if (m_state == Fly && m_b >= m_t1)
             lands(s);
     }
-    void drops(TrackHandStage &s) override
+    void songDrops(TrackHandStage &s) override
     {
         // the ball lands on it (beats()): a bang in its colour, and the game goes on
         if (m_state == Lost || m_state == Wave || m_state == End)

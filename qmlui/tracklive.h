@@ -90,6 +90,12 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("turns.kicks", 0.00, 2.20, 1.0)       // hovederne loeber med kicket sammen med barerne: for tit / for sjaeldent (0 = fra)
     TL_NUM("turns.duel", 0.00, 2.20, 1.0)        // hoveder mod barer, to slag hver: for tit / for sjaeldent (0 = fra)
     TL_NUM("show.net", 0.00, 4.00, 1.0)          // program: nettet over folks hoveder
+    // ---- the laser bars and the strobe lamps take turns beside the heads (trackduet.h)
+    TL_NUM("duet.landing", 0.00, 4.00, 1.0)      // droppets start hvor baade barer og strober lyser: for lang / for kort (0 = de skiftes fra foerste slag)
+    TL_NUM("duet.strobes", 0.00, 2.00, 1.0)      // strobe-lamperne har for meget / for lidt af droppet (0 = barerne har det hele, 2 = stroberne)
+    TL_ONOFF("duet.apart")                       // barer og strober skiftes: 0 = begge paa en gang, som foer
+    TL_NUM("strobe.run", 0.00, 4.00, 1.0)        // kick-chasen paa strobe-lamperne: for tit / for sjaeldent (0 = fra)
+    TL_ONOFF("duet.together")                    // hovederne foelger barernes og strobernes figur: 0 = som foer
     // ---- the drama
     TL_NUM("drama.still", 0.00, 2.00, 1.0)       // sidste takt foer et stort drop hvor alt doer undtagen hovederne: for tit / for sjaeldent (0 = fra)
     TL_NUM("ball.build", 0.00, 3.00, 1.0)        // diskokuglen i builds, lyset loeber rundt om den: for tit / for sjaeldent (0 = fra)

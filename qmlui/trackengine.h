@@ -51,6 +51,7 @@
 #include "trackbarways.h"   // TRACK_APP_BARWAYS_R731
 #include "trackkickwave.h"   // TRACK_APP_KICKWAVE_R731
 #include "trackturns.h"      // TRACK_APP_TURNS_R733
+#include "trackduet.h"       // TRACK_APP_DUET_R734
 #include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
 #include "trackbarsink.h"   // TRACK_APP_BARS_R731
 #include "trackbarkick.h"   // TRACK_APP_BARS_R731
@@ -574,7 +575,7 @@ class TrackEngine : public QObject
     Q_PROPERTY(bool controlWhite READ controlWhite WRITE setControlWhite NOTIFY controlChanged)
     /** R443_PLAN_LANE: the plan lane on the track (PLAN beside MARKERS) */
     Q_PROPERTY(bool planLane READ planLane WRITE setPlanLane NOTIFY planLaneChanged)
-    /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG on the next drop */
+    /** R445_DROP_HIT: 0 off, 1 FLASH, 2 STROBE, 3 DARK -> BANG, 4 THUNDER (TRACK_APP_HITSTORM_R734) on the next drop */
     Q_PROPERTY(int hitKind READ hitKind WRITE setHitKind NOTIFY hitChanged)
     Q_PROPERTY(int hitLast READ hitLast NOTIFY hitChanged)
     Q_PROPERTY(QVariantList palette READ palette NOTIFY tableChanged)
@@ -4155,8 +4156,11 @@ public:
         bool was = false;                // ... it got one: not the next one too
         bool on = false;                 // CONTROL's lamps have it (from six beats before the drop)
         QString track;
+        bool his = false, landed = false, quiet = false;         // TRACK_APP_HITSTORM_R734: his DROP HIT's; the drop is there; CALM was on already
     };
     R733Storm m_r733;
+    bool r734Storm(int beat, int beatInBar, bool isDrop, const QString &nextState, int beatsToNext, bool quiet, bool next);
+    void r734Off(const QString &why);    // at once, not on the next beat
     void r733Storm(int beat, bool isBuild, bool isDrop, const QString &nextState, int beatsToNext, int secEnd, qreal fader, bool hold, bool quiet, bool next);
     void r733End(const QString &why);
     int r733Till(int at, int secEnd) const;
@@ -4217,9 +4221,52 @@ public:
         int mode = TrackTurns::None;
         int from = 0, until = 0, sec = -1, last = -1;        // the duel's beats; the end of the last one
         int part = -1;                   // the kick-chase on the bars that has been thrown for
+        bool wants = false;              // ... and the heads go with it
         QString track;
     };
     R733Turns m_r733Turns;
+    /* TRACK_APP_DUET_R734: the laser bars and the strobe lamps take turns beside the heads (trackduet.h, trackduetengine.h) */
+    struct R734Duet
+    {
+        QString track, bars, strobes;
+        int beat = -1, kind = -1, sec = -1;      // the last beat; 0 a break, 1 a groove, 2 a build, 3 a drop
+        bool open = false, live = false; // it may run; both of them are on stage
+        int duty = 0, from = 0;          // whose turn it is (1 the bars, 2 the strobe lamps), and since when
+        int row = 0;                     // how many times running he has had it
+        int land = 0, next = -1;         // everything plays up to this beat; the next beat one of them leaves on
+        bool lands = false, changed = false, fresh = false, both = true;
+        QString rests;                   // the one that is dark
+        double done[2] = { 0.0, 0.0 };   // beats of the drops each has had, for the shares
+        int countBeat = -1, pin = 0;
+        int figure = 0, last = 0, line = -1, colours = 0;        // the strobe lamps' (TrackDuet)
+        bool takes = false, lit = false, barsLit = false, turned = false, two = false, swells = false, swellDraw = false, kick = false;
+        int run = 0;                     // kicks so far, and when the last two were
+        qint64 kickMs = -1, wasMs = -1;
+        QString rowFor, wears;           // where they hang; the two colours of the scene below
+        QVector<int> depth, order, now;
+        QVector<double> metres, comes;
+        int shown = 0;
+        quint32 scene = quint32(-1);
+        QVector<QList<SceneValue> > codes[2];
+    };
+    R734Duet m_r734;
+    bool r734Open(int beat, qreal fader) const;
+    int r734Pin(int beat, int secEnd) const;
+    void r734Turn(int duty, int beat, bool land);
+    void r734Beat(int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar, int beatsToNext,
+                  const QString &nextState, qreal fader, bool hold, bool quiet, bool next);
+    void r734Cast(QSet<QString> &castSet, const QStringList &eligible, const QString &state, bool hold);
+    void r734Plan(const QSet<QString> &castSet, const QSet<QString> &darkGroups, int beat, int secStart, qreal fader, bool hold, bool next);
+    void r734Join();
+    void r734Beside();
+    bool r734Runs() const;
+    bool r734Chased() const;             // ... or the bars have one
+    bool r734Rests(const QString &key) const { return key.isEmpty() == false && key == m_r734.rests; }
+    bool r734Has(const QString &key) const { return m_r734.takes && key == m_r734.strobes; }
+    double r734Lamp(int index, qreal pump) const;
+    double r734Head(int index) const;
+    quint32 r734Colour(const QString &key, const QString &colour, quint32 splitScene);
+    void r734Eyes();
     bool r733Turn(int beat, int secStart, int secEnd) const;
     void r733TurnsPlan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar,
                        const QString &nextState, qreal fader, bool quiet, bool hold, bool stays, bool next);

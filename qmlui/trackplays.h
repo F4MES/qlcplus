@@ -14,6 +14,12 @@
 #ifndef TRACKPLAYS_H
 #define TRACKPLAYS_H
 
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include <utility>
+#include <cstdlib>
 #include "trackhands.h"
 
 /* ---- SWING ---- */

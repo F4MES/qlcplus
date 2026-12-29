@@ -22,6 +22,9 @@
 #ifndef TRACKSMOOTH_H
 #define TRACKSMOOTH_H
 
+
+#include <utility>
+#include <cstdlib>
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QMutex>

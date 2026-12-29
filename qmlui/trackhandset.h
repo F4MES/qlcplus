@@ -12,6 +12,11 @@
 #ifndef TRACKHANDSET_H
 #define TRACKHANDSET_H
 
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include <string>
 #include <memory>
 
 #include "trackhands.h"

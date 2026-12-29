@@ -2965,6 +2965,7 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("hitKind:1"), QStringLiteral("DROP HIT FLASH"), MidiButton);      // TRACK_APP_TIDY_R707: as on the page
     add(QStringLiteral("hitKind:2"), QStringLiteral("DROP HIT STROBE"), MidiButton);
     add(QStringLiteral("hitKind:3"), QStringLiteral("DROP HIT DARK"), MidiButton);
+    add(QStringLiteral("hitKind:4"), QStringLiteral("DROP HIT THUNDER"), MidiButton);    // TRACK_APP_HITSTORM_R734
     add(QStringLiteral("allAuto"), QStringLiteral("ALL AUTO"), MidiButton);
     if (m_engine != nullptr)                     // TRACK_APP_SOLO_R707: SOLO's tiles, the lamp types this rig has
         for (const QString &type : m_engine->soloTypes())
@@ -3533,7 +3534,7 @@ void TrackManager::midiTap(const QString &target)
     else if (target == QLatin1String("dropHit"))
         e->setHitKind(e->hitKind() > 0 ? 0 : e->hitLast());
     else if (target.startsWith(QLatin1String("hitKind:")))
-        e->setHitKind(qBound(1, target.mid(8).toInt(), 3));
+        e->setHitKind(qBound(1, target.mid(8).toInt(), 4));
     else if (target == QLatin1String("allAuto"))
         allAuto();
     else if (target.startsWith(QLatin1String("solo:")))      // TRACK_APP_SOLO_R707
@@ -5054,7 +5055,7 @@ QString TrackManager::remoteCommand(const QString &line)
     {
         if (remoteArg(a, 1, &n) == false)
             return bad;
-        e->setHitKind(qBound(0, n, 3));
+        e->setHitKind(qBound(0, n, 4));
     }
     else if (cmd == QStringLiteral("flash"))
     {

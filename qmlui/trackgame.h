@@ -218,7 +218,7 @@ public:
     {
         (void)held;
         if (m_drop >= 0.0 && std::fabs(s.b - m_drop) < 0.6 && m_state != Off)
-            drops(s);
+            songDrops(s);
         m_drop = -1.0;
         return true;
     }
@@ -314,7 +314,7 @@ protected:
     virtual void starts(TrackHandStage &s) = 0;              // the heads go to their places; it is on at m_go
     virtual void plays1(TrackHandStage &s) = 0;              // every frame
     virtual void again(TrackHandStage &s) { (void)s; }       // after a point that was not the last one
-    virtual void drops(TrackHandStage &s) { (void)s; }       // the song's drop falls now
+    virtual void songDrops(TrackHandStage &s) { (void)s; }       // the song's drop falls now
     virtual int goal() const { return 1; }
     virtual void bats(const TrackHandStage &s) { (void)s; }
     virtual void lamps(const TrackHandStage &s, TrackHandFrame &f) const { (void)s; (void)f; }         // the strobe lamps, and what lies over all

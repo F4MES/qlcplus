@@ -67,7 +67,7 @@ void TrackEngine::r733End(const QString &why)
         m_control->storm(-1, -1, false);
     }
     m_r733.at = m_r733.till = -1;
-    m_r733.on = false;
+    m_r733.on = m_r733.his = m_r733.landed = false;
 }
 
 void TrackEngine::r733Storm(int beat, bool isBuild, bool isDrop, const QString &nextState, int beatsToNext, int secEnd, qreal fader, bool hold, bool quiet, bool next)
@@ -152,6 +152,110 @@ void TrackEngine::r733Storm(int beat, bool isBuild, bool isDrop, const QString &
     if (m_r730d.at == at && m_r730d.gathers == false)
         m_r730d.pillar = m_r712Heads->pillarAims();          // the seven heads alone before it: then where the lightning strikes, too
     crumb(QStringLiteral("r733 a storm on %1: drawn at %2").arg(at).arg(beat));
+}
+
+/* =====================================================================
+ * TRACK_APP_HITSTORM_R734 (Tobias 12-29: "tilfoej ogsaa som opgave at thunder skal tilfoejes som en drop effekt"): THUNDER, DROP HIT's fourth.
+ * Armed, the next drop is the storm, whatever ENERGY says and however small the drop is: for as long as his hit's amok is at the full (hitAmok(),
+ * 8 to 12 bars), at 100 %, wilder than the engine's own (TrackThunder's m_wild); then the drop glides back as after the other three. It lands where
+ * they land. CALM, NEXT, UNDO, a saved look, SOLO, BLACKOUT, AUTO off or a play in CONTROL after the landing: the room is his again, the amok goes
+ * on under it. Where one of them has the room as the drop lands (not CALM), it is STROBE's burst instead: hitStep(). A position he holds keeps the heads.
+ *   sig:storm-hit:<beat>, sig:storm-end:<beat>:<why>
+ * ===================================================================== */
+
+void TrackEngine::r734Off(const QString &why)
+{
+    if (m_r733.his == false)
+        return;
+    r733End(why);
+    if (m_control != nullptr)
+        m_control->stormOff();
+}
+
+bool TrackEngine::r734Storm(int beat, int beatInBar, bool isDrop, const QString &nextState, int beatsToNext, bool quiet, bool next)
+{
+    // true: the storm is his hit's now, the engine draws none
+    R733Storm &d = m_r733;
+    const bool armed = m_hitKind == 4;
+    if (m_control == nullptr || (armed == false && d.his == false))
+        return false;
+    const bool taken = m_fullAuto == false || m_startScene || m_lastStage >= 2 || m_blackout || m_r707On || savedActive() || m_control->stormMay() == false;
+    const bool waits = m_dropLand > 0 && m_lookState != QStringLiteral("drop");          // (a drop that waits for its kick: tick() has it as a build)
+    if (d.track != m_trackTitle)
+    {
+        r733End(QStringLiteral("track"));
+        d.track = m_trackTitle;
+        d.decided = -1;
+    }
+    if (d.his && d.landed)
+    {
+        const int left = m_hitAmokFrom < 0 ? 0 : m_hitAmokFull - m_hitAmokPlayed;        // (as played: a DJ's loop counts)
+        QString why;
+        if (isDrop == false)
+            why = QStringLiteral("flag");
+        else if (left <= 0)
+            why = QStringLiteral("amok");
+        else if (taken || next || (quiet && d.quiet == false))
+            why = QStringLiteral("his");
+        if (why.isEmpty() == false)
+        {
+            r733End(why);
+            return true;
+        }
+        d.quiet = quiet;
+        d.till = beat + (nextState != QStringLiteral("drop") && beatsToNext > 0 ? qMin(left, beatsToNext) : left);
+        m_control->storm(d.at, d.till, false, 1);
+        return true;
+    }
+    if (armed && m_hitAmokFrom == beat && m_hitAmokPlayed == 0)
+    {
+        // the drop: ready since the last beats, or armed only now, or the kick came on another bar than the curves said
+        if (taken)
+        {
+            r733End(QStringLiteral("his"));
+            return true;
+        }
+        const bool stands = d.at == beat && m_r730d.at == beat && m_r730d.pillar;
+        d.at = d.decided = beat;
+        d.till = beat + m_hitAmokFull;
+        d.on = d.his = d.landed = d.was = true;
+        d.quiet = quiet;
+        m_control->storm(d.at, d.till, stands, 2);
+        logSignal(QStringLiteral("sig:storm-hit:%1").arg(beat));
+        return true;
+    }
+    if (isDrop && waits == false)
+    {
+        const bool was = d.his;          // armed inside a drop: for the next one
+        if (was)
+            r733End(QStringLiteral("flag"));
+        return was;
+    }
+    int at = -1;
+    if (waits)
+        at = d.at > beat ? d.at : beat + 4 - beatInBar;
+    else if (nextState == QStringLiteral("drop") && beatsToNext > 0 && beatsToNext <= TRACK_STORM_AHEAD)
+        at = r505DropLandAt(m_audKick, int(m_audLevel.count()), beat + beatsToNext);
+    if (d.at >= 0 && (at != d.at || taken))
+        r733End(at != d.at ? QStringLiteral("moved") : QStringLiteral("his"));
+    if (at < 0 || taken)
+        return true;
+    if (d.at < 0)
+    {
+        m_r730d.ball = m_r730d.ball && m_r730d.at != at;         // as in the engine's own: all seven on the pillar
+        if (m_r730d.at == at && m_r730d.gathers == false)
+            m_r730d.pillar = m_r712Heads->pillarAims();
+        crumb(QStringLiteral("r734 his storm on %1: from %2").arg(at).arg(beat));
+    }
+    d.at = at;
+    d.till = at + 4 * ENGINE_HIT_AMOK_BARS;
+    d.his = true;
+    if (at - beat <= TRACK_STORM_READY)
+    {
+        d.on = true;
+        m_control->storm(d.at, d.till, m_r730d.at == d.at && m_r730d.pillar, 1);
+    }
+    return true;
 }
 
 #endif // TRACKSTORM_H

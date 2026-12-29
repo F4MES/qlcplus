@@ -29,7 +29,7 @@ bool TrackEngine::r733Roof(const QSet<QString> &castSet) const
     if (m_r730d.alone || m_r730d.at >= 0)
         return false;
     for (auto it = m_r728.constBegin(); it != m_r728.constEnd(); ++it)
-        if (it->figure >= TrackBars::Roof && it->figure <= TrackBars::Roll && it->figure != TrackBars::Gap && it->prog == false && castSet.contains(it.key()) && m_groupOff.contains(it.key()) == false && it.key() != m_r730hRest)
+        if (it->figure >= TrackBars::Roof && it->figure <= TrackBars::Roll && it->figure != TrackBars::Gap && it->prog == false && castSet.contains(it.key()) && m_groupOff.contains(it.key()) == false && it.key() != m_r730hRest && r734Rests(it.key()) == false)
             return true;
     return false;
 }
@@ -51,13 +51,15 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
         t = R733Turns();
         t.track = m_trackTitle;
     }
-    const QString heads = m_r712Group, bars = dropFormBars();
+    // TRACK_APP_DUET_R734: `bars`: the row whose kick they run with - the strobe lamps while they have a kick-chase and the bars are dark
+    const bool lamps = r734Runs();
+    const QString heads = m_r712Group, bars = lamps ? m_r734.strobes : dropFormBars();
     const QByteArray show = trackShowName(m_r729.id);
     bool may = m_fullAuto && quiet == false && fader >= TRACK_TURNS_FROM - (t.mode != TrackTurns::None ? 0.03 : 1e-9) && isBreak == false && isBuild == false
             && m_startScene == false && m_lastStage == 0 && m_floorRound == false && m_labActive == false && m_slabActive == false && m_clabActive == false
             && m_testTimer.isActive() == false && m_r712Room.isEmpty() && heads.isEmpty() == false && bars.isEmpty() == false
             && castSet.contains(heads) && castSet.contains(bars) && m_groupOff.contains(heads) == false && r712Drives(heads)
-            && m_r730hRest != bars && m_r730hRest != heads                   // (TRACK_APP_DRAMA_R732: one of them rests: it is dark)
+            && r734Rests(bars) == false && m_r730hRest != bars && m_r730hRest != heads                   // (TRACK_APP_DRAMA_R732: one of them rests: it is dark)
             && m_r730Wave.on == false && r730WaveOn(heads) == false && m_r507WaveFor < 0 && m_r507WaveOn == false
             && dropFormOwns(heads) == false && dropFormNative(heads) == false && (m_r621Live && isDrop) == false
             && show != "hop" && show != "blink" && m_r729.id != TrackShow::Ball && trackShowLands(m_r729.id) == false && m_r729.still == false && m_r730d.at < 0
@@ -68,7 +70,8 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
 #endif
     const auto plan = m_r728.constFind(bars);
     const bool pictured = plan != m_r728.constEnd() && plan->figure > 0;
-    const bool chase = pictured && plan->prog == false && TrackBars::runs(plan->figure) && plan->figure != TrackBars::Step;
+    const bool chase = lamps || (pictured && plan->prog == false && TrackBars::runs(plan->figure) && plan->figure != TrackBars::Step);
+    const double steps = lamps ? TRACK_DUET_PACE : chase ? TrackBarKick::pace(plan->figure, m_faderNow) : 0.0;           // beats from one of the row to the next
     const auto join = [&]() {
         R730Wave &w = m_r730Wave;
         QVector<qreal> lag;
@@ -79,22 +82,25 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
             // beside which bar each head hangs: it has the kick when that bar has it
             const TrackGroup &g = m_groups.value(heads), &row = m_groups.value(bars);
             QVector<double> at;
-            for (quint32 fid : row.fixtures)
+            for (int s = 0; lamps && s < int(m_r734.depth.count()); s++)         // (a depth in the room at a time)
+                if (m_r734.depth.contains(s))
+                    at << m_r734.metres.value(int(m_r734.depth.indexOf(s)));
+            for (quint32 fid : lamps ? QList<quint32>() : row.fixtures)
             {
                 const Fixture *fxi = m_doc->fixture(fid);
                 for (int r = 0; r < r563UnplacedCount && fxi != nullptr; r++)
                     if (fxi->universe() == 0 && r563Unplaced[r].dmx == int(fxi->address()) + 1)
                         at << r563Unplaced[r].y * TRACK_AIM_LONG;
             }
-            if (at.count() != row.fixtures.count() || at.count() < 2)
+            if ((lamps == false && at.count() != row.fixtures.count()) || at.count() < 2)
                 return false;
-            const double pace = TrackBarKick::pace(plan->figure, m_faderNow);
             for (int i = 0; i < lag.count(); i++)
             {
                 qreal x = -1.0, y = -1.0;
                 if (hangsOf(g.fixtures.at(i), &x, &y) == false && roomOf(g.fixtures.at(i), &x, &y) == false)
                     return false;
-                lag[i] = pace * TrackTurns::beside(y * TRACK_AIM_LONG, at.constData(), int(at.count()));
+                // (TRACK_APP_DUET_R734: not on its first beat: a figure of the heads that begins with it goes to its place while they are dark, not in the swell)
+                lag[i] = m_curBeat <= t.from ? 0.0 : steps * TrackTurns::beside(y * TRACK_AIM_LONG, at.constData(), int(at.count()));
             }
             w.lag.insert(heads, lag);
             return true;
@@ -128,25 +134,31 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
     for (int b = beat; b < beat + 16; b++)
         kicks += r501KickAt(b, false) == 1 ? 1 : 0;
     // ---- the bars' kick-chase: each one is thrown for once, as it begins
-    const int part = chase == false ? -1 : plan->form ? m_formFrom * 2 + 1 : plan->part * 2;
+    const int part = chase == false ? -1 : lamps ? m_r734.line * 16 + 5 : plan->form ? m_formFrom * 2 + 1 : plan->part * 2;
     const bool begins = chase && part != t.part && keep == false;
     if (keep == false || chase == false)
         t.part = part;
-    if (may && begins)
+    if (chase == false)
+        t.wants = false;
+    if (begins)
     {
-        const bool was = t.mode == TrackTurns::Kicks;
-        const double chance = (0.40 + 0.25 * qBound(0.0, (fader - TRACK_TURNS_FROM) / (1.0 - TRACK_TURNS_FROM), 1.0)) * LIVE("turns.kicks");
-        const bool on = kicks >= 12 && (back >= 2 ? back == 2 : double((r728Dice(beat, secEnd, m_motionCursor, int(m_audKick.count()), 0xa54ff53au) >> 5) % 1000u) < 1000.0 * chance);
-        if (on)
+        // (TRACK_APP_DUET_R734: "skal det foelge hinanden meget bedre": all of them; it was 0.40 to 0.65)
+        const double less = 0.40 + 0.25 * qBound(0.0, (fader - TRACK_TURNS_FROM) / (1.0 - TRACK_TURNS_FROM), 1.0);
+        const double chance = (less + (1.0 - less) * LIVE("duet.together")) * LIVE("turns.kicks");
+        t.wants = (back >= 2 ? back == 2 : double((r728Dice(beat, secEnd, m_motionCursor, int(m_audKick.count()), 0xa54ff53au) >> 5) % 1000u) < 1000.0 * chance);
+        if (t.wants == false && t.mode == TrackTurns::Kicks)
+            r733TurnsEnd(QStringLiteral("part"));
+    }
+    {
+        // (TRACK_APP_DUET_R734: as soon as the heads are free for it - they may be in the last bar of something else as it begins)
+        if (may && t.wants && keep == false && kicks >= 12 && t.mode != TrackTurns::Kicks)
         {
             t.mode = TrackTurns::Kicks;
             t.from = beat;
             t.until = secEnd;
             if (m_testTrack == false)
-                logSignal(QStringLiteral("sig:turns:kicks@%1:%2").arg(beat).arg(TrackBarKick::pace(plan->figure, m_faderNow)));
+                logSignal(QStringLiteral("sig:turns:kicks@%1:%2").arg(beat).arg(steps));
         }
-        else if (was)
-            r733TurnsEnd(QStringLiteral("part"));
     }
     // ---- heads against bars
     const bool turn = r733Turn(beat, secStart, secEnd);
@@ -163,7 +175,7 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
         const int length = until - beat;
         int types = 0;
         foreach (const QString &key, castSet)
-            types += key == heads || key == bars || key == m_r730hRest || smallWash(key) || m_groups.value(key).parts.count() < 1 ? 0 : 1;
+            types += key == heads || key == bars || key == m_r730hRest || r734Rests(key) || smallWash(key) || m_groups.value(key).parts.count() < 1 ? 0 : 1;
         const double chance = (isDrop ? 0.24 + 0.14 * qBound(0.0, (fader - TRACK_TURNS_FROM) / 0.35, 1.0) : 0.20 + 0.10 * qBound(0.0, (fader - TRACK_TURNS_FROM) / 0.35, 1.0))
                             * LIVE("turns.duel");
         static const bool forced = qEnvironmentVariableIsSet("QLC_TRACK_DUEL");      // (the simulator's: wherever it can)
@@ -193,7 +205,7 @@ qreal TrackEngine::r733TurnsAt(const QString &group, qreal pump) const
     if (t.mode == TrackTurns::None || m_flash || heldFull(group) || m_flashHeld.contains(group) || m_padFlash.contains(group) || hitBurstNow(m_curBeat))
         return pump;
     if (t.mode == TrackTurns::Kicks)
-        return group == m_r712Group ? qMax(TRACK_TURNS_LOW, pump) : pump;
+        return group == m_r712Group && m_curBeat > t.from ? qMax(TRACK_TURNS_LOW, pump) : pump;
     const TrackGroup &g = m_groups.value(group);
     return TrackTurns::duel(group == m_r712Group, g.lasers && g.patternDevice == false && r730WaveOn(group), double(m_curBeat - t.from), pump);
 }

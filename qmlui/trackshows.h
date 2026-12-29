@@ -39,6 +39,8 @@
 #ifndef TRACKSHOWS_H
 #define TRACKSHOWS_H
 
+
+#include <vector>
 #include <algorithm>
 #include <cmath>
 #include <cstring>

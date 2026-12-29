@@ -185,6 +185,7 @@ struct TrackHandStage
     bool dark = false;                   // the engine has the room dark: the music stopped
     bool tiles = false;                  // he has picked the colours himself
     double energy = 0.0;                 // the slider, 0 .. 1
+    bool held = false;                   // TRACK_APP_HITSTORM_R734: he holds the heads in a position
     std::function<int(int)> kicks;       // is there a kick so many beats from now? (0: no)
     std::function<int(int)> bigs;        // ... one of the drop's own big hits: how big (0: none)
     std::function<int(const TrackHandVec &)> sees;               // how many of the heads that are on see this place (pillars); empty: nobody knows

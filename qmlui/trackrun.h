@@ -23,6 +23,8 @@
 #ifndef TRACKRUN_H
 #define TRACKRUN_H
 
+
+#include <utility>
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QMutex>

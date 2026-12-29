@@ -13,6 +13,10 @@
 #ifndef TRACKHOPHAND_H
 #define TRACKHOPHAND_H
 
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include "trackhands2.h"
 #include "trackhop.h"
 
