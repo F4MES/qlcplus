@@ -21,6 +21,8 @@
     climb    TRACK_APP_CLIMB_R731, a build: all seven on the pillar, a little under his CENTER COLUMN aim, and up it in steps that come closer and
              closer; the top on the drop, where it bursts out over the floor and goes on as the flower: one course
     orbit    TRACK_APP_BALL_R733, a build: three lamps on the disco ball, and the light goes round it, quicker and quicker (trackballrun.h)
+    round    TRACK_APP_ROUND_R740, a build: all seven on the pillar, one lit at a time, round it quicker and quicker; roundsoft: the same with nobody
+             out (trackpillarrun.h). On the drop both open as the climb does
     hop      two teams on a spot each; by turns one of them hops to a new place in the dark while the other one shines
 
     blink    TRACK_APP_HOP_R733: the hop on every kick: two or three teams, the next one lit on each, the others on their way to a new place in the
@@ -47,6 +49,7 @@
 
 #include "trackballrun.h"                // TRACK_APP_BALL_R733
 #include "trackfigures.h"
+#include "trackpillarrun.h"              // TRACK_APP_ROUND_R740
 #include "trackparty.h"                  // TRACK_APP_PARTY_R731: where in the room their middle is
 #include "trackshowseen.h"               // TRACK_APP_SHELF_R733: past the wine shelf and the pillars
 
@@ -70,11 +73,12 @@ struct TrackShowPlace
 
 struct TrackShow
 {
-    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Blink, Orbit, Net, Columns, Count };
+    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Blink, Orbit, Net, Columns, Round, RoundSoft, Count };
     int id = None;
     int who[TRACK_FIG_HEADS] = { 0, 1, 2, 3, 4, 5, 6 };      // which of the seven places each head has (trackShowShare())
     int spot = TrackParty::Middle;   // TRACK_APP_PARTY_R731: where in the room it stands (trackShowParty())
     TrackOrbit orbit;                // TRACK_APP_BALL_R733
+    TrackPillarRun round;            // TRACK_APP_ROUND_R740
     double way = 1.0;                // how much of its way it goes: smaller at low ENERGY, the picture as wide as ever
     TrackShowSeen seen;              // TRACK_APP_SHELF_R733: the heads that do not see their place (trackShowSees())
 };
@@ -83,7 +87,7 @@ struct TrackShow
 
 inline const char *trackShowName(int id)
 {
-    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb", "blink", "orbit", "net", "columns" };
+    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb", "blink", "orbit", "net", "columns", "round", "roundsoft" };
     return id > TrackShow::None && id < TrackShow::Count ? names[id] : "";
 }
 inline int trackShowOf(const char *name)
@@ -94,8 +98,12 @@ inline int trackShowOf(const char *name)
     return TrackShow::None;
 }
 
+/** TRACK_APP_ROUND_R740: the light goes round the pillar; ... and every build on it: they open into the flower */
+inline bool trackShowRounds(int id) { return id == TrackShow::Round || id == TrackShow::RoundSoft; }
+inline bool trackShowPillar(int id) { return id == TrackShow::Climb || trackShowRounds(id); }
+
 /** One that goes to a drop: a build's */
-inline bool trackShowLands(int id) { return id == TrackShow::March || id == TrackShow::Climb || id == TrackShow::Orbit; }
+inline bool trackShowLands(int id) { return id == TrackShow::March || trackShowPillar(id) || id == TrackShow::Orbit; }
 
 /** TRACK_APP_PARTY_R731: the pictures that have a place by the DJ and one at the back as well: where, and how much of their size is left there. False:
  *  it stands where it always did */
@@ -112,7 +120,7 @@ inline bool trackShowParty(int id, int spot, TrackPartyFrame *f)
         { TrackShow::Hop,    { 7.40, 6.50, 6.60, 3.60, 1.00, 0.65 }, { 7.40, 6.50, 7.00, 8.60, 1.00, 0.70 } } };
     for (const auto &row : table)
     {
-        if (row.id != id)
+        if (row.id != (trackShowRounds(id) ? int(TrackShow::Climb) : id))
             continue;
         if (spot != TrackParty::Middle && f != nullptr)
             *f = spot == TrackParty::Dj ? row.dj : row.back;
@@ -249,7 +257,11 @@ inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
                                trackShowMix(TRACK_AIM_COLUMN_Y, py, u), trackShowMix(1.7, person, u), 1.0 };
     }
     case TrackShow::Climb:               // TRACK_APP_CLIMB_R731
+    case TrackShow::Round:               // TRACK_APP_ROUND_R740
+    case TrackShow::RoundSoft:
     {
+        const double left = TRACK_SHOW_LANDS - b;
+        const double high = trackShowRounds(s.id) ? trackRoundHigh(s.round, left) : TRACK_SHOW_LOW + (TRACK_SHOW_TOP - TRACK_SHOW_LOW) * trackShowClimbed(b);
         const double u = b < TRACK_SHOW_LANDS ? 0.0 : (0.5 + 0.5 * w) * trackShowSoft((b - TRACK_SHOW_LANDS) / TRACK_SHOW_OPENS);
         double px = 0.0, py = 0.0;
         trackShowPetal(s, k, &px, &py);
@@ -259,7 +271,8 @@ inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
             py = s.seen.petal[i][1];
         }
         return TrackShowPlace{ trackShowMix(TRACK_AIM_LINE * TRACK_AIM_WIDE + TRACK_AIM_COLUMN_X, px, u), trackShowMix(TRACK_AIM_COLUMN_Y, py, u),
-                               trackShowMix(TRACK_SHOW_LOW + (TRACK_SHOW_TOP - TRACK_SHOW_LOW) * trackShowClimbed(b), person, u), 1.0 };
+                               trackShowMix(high, person, u),
+                               trackShowRounds(s.id) ? trackRoundLight(s.round, s.id == TrackShow::RoundSoft, i, left) : 1.0 };
     }
     case TrackShow::Orbit:               // TRACK_APP_BALL_R733
     {
@@ -296,7 +309,7 @@ inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
         return trackColumnAt(i);
     TrackShowPlace p = trackShowMiddle(s, i, b);
     TrackPartyFrame f;
-    if (s.spot != TrackParty::Middle && s.id != TrackShow::Flower && s.id != TrackShow::Climb && trackShowParty(s.id, s.spot, &f))
+    if (s.spot != TrackParty::Middle && s.id != TrackShow::Flower && trackShowPillar(s.id) == false && trackShowParty(s.id, s.spot, &f))
         trackPartyMove(f, &p.x, &p.y);
     if (i >= 0 && i < TRACK_FIG_HEADS && s.seen.on[i])       // TRACK_APP_SHELF_R733
     {
@@ -433,11 +446,12 @@ inline void trackShowShare(TrackShow *s)
     if (s->id == TrackShow::None || s->id == TrackShow::One || s->id == TrackShow::Ball || s->id == TrackShow::Hop || s->id == TrackShow::Blink || s->id == TrackShow::Orbit)
         return;                      // (all on one place; his own lamps; the hop: the four to the left and the three over the bar side, who are
                                      // there in 0.4 s from any place of theirs to the next - 179 and 1 needed 1.3 with the other team)
-    if (s->id == TrackShow::Climb)       // the flower's: it goes on as that
+    if (trackShowPillar(s->id))          // the flower's: it goes on as that
     {
+        const int id = s->id;
         s->id = TrackShow::Flower;
         trackShowShare(s);
-        s->id = TrackShow::Climb;
+        s->id = id;
         return;
     }
     const double way = s->way, beats = s->id == TrackShow::March ? TRACK_SHOW_LANDS + 8.0 : (s->id == TrackShow::Flower ? 16.0 : trackShowRound(s->id));
@@ -509,7 +523,7 @@ inline void trackShowSees(TrackShow *s)
     for (int i = 0; i < TRACK_FIG_HEADS; i++)
     {
         const int dmx = trackFigRow(i);
-        if (s->id == TrackShow::Flower || s->id == TrackShow::Climb)
+        if (s->id == TrackShow::Flower || trackShowPillar(s->id))
         {
             double x = 0.0, y = 0.0;
             trackShowPetal(*s, s->who[i], &x, &y);
