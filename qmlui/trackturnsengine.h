@@ -151,7 +151,7 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
     }
     {
         // (TRACK_APP_DUET_R734: as soon as the heads are free for it - they may be in the last bar of something else as it begins)
-        if (may && t.wants && keep == false && kicks >= 12 && t.mode != TrackTurns::Kicks)
+        if (may && t.wants && keep == false && kicks >= 12 && t.mode != TrackTurns::Kicks && r735With())
         {
             t.mode = TrackTurns::Kicks;
             t.from = beat;

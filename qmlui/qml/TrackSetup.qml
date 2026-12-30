@@ -1339,6 +1339,21 @@ Rectangle
             }
         }
 
+        // TRACK_APP_ENSEMBLE_R735 (Tobias 12-30): on until he turns it off, and then off until he turns it on, after a restart too
+        Sect { title: qsTr("TOGETHER") }
+        SetRow
+        {
+            objectName: "harmonyRow"
+            name: qsTr("HARMONY")
+            help: qsTr("Lamp types make room for each other")
+            OnOff
+            {
+                objectName: "harmonyTile"
+                active: trackEngine ? trackEngine.harmony === true : false
+                onTapped: if (trackEngine) trackEngine.harmony = !trackEngine.harmony
+            }
+        }
+
         Sect { title: qsTr("BREAKS AND CLOSING") }
         // ------------------------------------------------- R536_UI_ROW
         // Tobias 11-02 ("tilfoej en knap i advanced (default off), jeg kan slaa det til og fra paa"; mockup approved

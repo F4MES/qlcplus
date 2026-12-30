@@ -17,6 +17,8 @@
 #ifndef TRACKDUETENGINE_H
 #define TRACKDUETENGINE_H
 
+#include "trackensemble.h"          // TRACK_APP_ENSEMBLE_R735
+
 bool TrackEngine::r734Open(int beat, qreal fader) const
 {
     // nothing of his, and nothing bigger, has the room
@@ -205,16 +207,19 @@ void TrackEngine::r734Cast(QSet<QString> &castSet, const QStringList &eligible, 
     foreach (const QString &key, castSet)
         if (m_groups.value(key).patternDevice)
             return;                      // the animation laser has the lasers' place: as it was
+    const bool early = m_r735.open && TrackEnsemble::early(m_faderNow, m_r735.tune.low);        // TRACK_APP_ENSEMBLE_R735: no strobe lamps yet
     const auto may = [&](const QString &key) {
-        return key.isEmpty() == false && eligible.contains(key) && m_groupOff.contains(key) == false && tasteOut(state, key) == false; };
-    if (d.kind == 3 && hold == false)
+        return key.isEmpty() == false && eligible.contains(key) && m_groupOff.contains(key) == false && tasteOut(state, key) == false && (early == false || key != d.strobes); };
+    // TRACK_APP_ENSEMBLE_R735: a full groove has one of them beside the heads too; under 45 % ENERGY the bars
+    const bool groove = d.kind == 1 && m_r735.pair && castSet.contains(d.bars) == false && castSet.contains(d.strobes) == false;      // (one that is there stays)
+    if ((d.kind == 3 || groove) && hold == false)
     {
         if (may(d.bars))
             castSet.insert(d.bars);
-        if (may(d.strobes) && (d.pin != 1 || (m_formNow != DF_INVERTED && m_formNow != DF_INVRISE && m_formNow != DF_LASER)))
+        if (may(d.strobes) && (groove == false || m_faderNow >= 0.45 || may(d.bars) == false) && (d.pin != 1 || (m_formNow != DF_INVERTED && m_formNow != DF_INVRISE && m_formNow != DF_LASER)))
             castSet.insert(d.strobes);
     }
-    d.live = castSet.contains(d.bars) && castSet.contains(d.strobes);
+    d.live = early == false && castSet.contains(d.bars) && castSet.contains(d.strobes);
     if (d.live && d.both == false)
         d.rests = d.duty == 2 ? d.bars : d.strobes;
     if (d.kind == 3 && d.countBeat != d.beat && castSet.contains(d.bars) + castSet.contains(d.strobes) > 0 && d.both == false)

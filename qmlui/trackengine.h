@@ -634,6 +634,7 @@ class TrackEngine : public QObject
     Q_PROPERTY(bool stutter READ stutter WRITE setStutter NOTIFY liveChanged)
     /** R536_PROP: SETUP > ADVANCED > BREAK STABS (default off) */
     Q_PROPERTY(bool breakStabs READ breakStabs WRITE setBreakStabs NOTIFY liveChanged)
+    Q_PROPERTY(bool harmony READ harmony WRITE setHarmony NOTIFY liveChanged)
     Q_PROPERTY(int stutterRate READ stutterRate WRITE setStutterRate NOTIFY liveChanged)
     /** Two decks on air (from BLT): a transition. The colour holds and the
      *  engine stays at groove level until the outgoing track is gone. */
@@ -1462,6 +1463,8 @@ public:
     /** R536_DECL: break stabs - the strobes on the sharp sounds of a quiet break (r536 functions below) */
     bool breakStabs() const;
     void setBreakStabs(bool on);
+    bool harmony() const;                // TRACK_APP_ENSEMBLE_R735
+    void setHarmony(bool on);
     QString r536StrobeKey() const;
     void r536Section(int secStart, int secEnd);
     void r678BreakRiff(int secStart, int secEnd);
@@ -4250,6 +4253,57 @@ public:
         QVector<QList<SceneValue> > codes[2];
     };
     R734Duet m_r734;
+    /* TRACK_APP_ENSEMBLE_R735: one picture of the room, and everybody asks it (trackensemble.h, trackensembleengine.h) */
+    struct R735Room
+    {
+        QString track, said;
+        QVector<double> beats;           // how full the song is, beat for beat; its own full parts
+        double full = 1.0, music = -1.0;
+        int beat = -1, sec = -1, kind = -1;
+        bool on = true;                  // HARMONY, as the light has it: his switch, from the next bar
+        bool open = false, isFull = false, pair = false;         // this part: full, a row beside the heads
+        bool chase = false, alone = false;       // a kick-chase has the room; the strobe lamps are the only row
+        struct Tune { double all = 1.0, room = 1.0, with = 1.0, low = 0.40, lowBars = 1.0, give = 1.0, mini = 0.90, top = 0.95, walk = 1.0; } tune;      // LIVE TUNING's
+        QHash<QString, double> gain, raw, level; // what each lamp type has of its level, the level before that and after
+        QHash<QString, QVector<float> > seen;
+        struct Flow { QVector<float> last, top; QVector<double> sum; QVector<qint64> at; };
+        QHash<QString, Flow> flow;       // the light each lamp gave since the last beat, before his faders
+        qint64 flowFrom = -1;
+        int flowBeat = -1;
+        double light = -1.0, fill = 1.0; // what that came to over a bar or so, and how much the lit ones come up for it
+    };
+    R735Room m_r735;
+    mutable bool m_r735Asked = false, m_r735Wanted = true;
+    struct R735Ledger                    // TRACK_APP_LEVELSLOG_R735 (trackledger.h): the light's levels through the night, a row a bar
+    {
+        struct Lamp { int type, universe, address; };
+        QTimer *timer = nullptr;
+        QVector<Lamp> lamps;
+        QVector<int> count;
+        QVector<double> light, lit;
+        qint64 lampsAt = -1, tickAt = 0, since = 0, wrote = 0, barAt = -100000;
+        double ticks = 0.0;              // (each reading counts for the time it stood)
+        int beat = -1;
+        QString section, rows;
+        void clear() { lamps.clear(); ticks = 0.0; rows.clear(); }
+    };
+    R735Ledger m_r735Ledger;
+    int r735Type(const QString &key) const;
+    void r735LedgerOn(bool showOn);
+    void r735LedgerTick();
+    void r735LedgerBar(int beatInBar);
+    void r735LedgerRow();
+    void r735LedgerWrite();
+    double r735Music(int from, int to);
+    void r735Decide(int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar, qreal fader, bool hold, bool quiet, bool next);
+    bool r735With() const;
+    void r735Cast(QSet<QString> &castSet, const QStringList &eligible, const QString &state, qreal fader, bool hold);
+    void r735Rest(QSet<QString> &darkGroups, qreal fader) const;
+    bool r735Alone(const QString &key) const;
+    void r735Look(const QSet<QString> &castSet, const QSet<QString> &darkGroups, int beat, int beatInBar);
+    double r735Level(const QString &key, double level, qreal fader);
+    void r735Fill(int beat);
+    void r735Saw(const QString &group, int index, int count, double out);
     bool r734Open(int beat, qreal fader) const;
     int r734Pin(int beat, int secEnd) const;
     void r734Turn(int duty, int beat, bool land);

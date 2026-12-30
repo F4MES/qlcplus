@@ -36,7 +36,7 @@ bool TrackEngine::r733BallRuns(int beat) const
 
 bool TrackEngine::r733BallBuild(int drop, int left, int before, qreal fader, bool next, bool mayBe) const
 {
-    if (fader < TRACK_ORBIT_FROM - 1e-9 || left < 8 || r733BallKnown() == false || m_r507SuckFor >= 0 || m_r507SuckDrawn || m_r497CollapseFor == drop
+    if (fader < LIVE("ball.from") - 1e-9 || left < 8 || r733BallKnown() == false || m_r507SuckFor >= 0 || m_r507SuckDrawn || m_r497CollapseFor == drop
         || r730Runs() || TRACK_BALL_STORMS(drop))
         return false;
     if (mayBe == false)
@@ -64,6 +64,8 @@ void TrackEngine::r733BallStart(int drop, int left, qreal fader)
     b.orbit.bars = qBound(1, (left + 2) / 4, 8);
     int fast = fader >= TRACK_ORBIT_EIGHTH - 1e-9 ? 4 : fader >= TRACK_ORBIT_QUARTER - 1e-9 ? 3 : 2;
     fast = qBound(2, fast + (m_speed > 0 ? 1 : m_speed < 0 ? -1 : 0), 4);
+    fast = qBound(2, fast - int(qRound(std::log2(LIVE("ball.fast")))), 4);
+    b.orbit.glow = LIVE("ball.glow");
     while (fast > 2 && 2.0 / (1 << fast) * beatMs < TRACK_ORBIT_LEAST)
         fast--;
     b.orbit.fast = fast;
@@ -91,7 +93,7 @@ double TrackEngine::r733BallLevel(const QString &key, int beat, qreal fader) con
     const double gone = qBound(0.0, 1.0 - (m_r733Ball.drop - beat - 1) / (4.0 * m_r733Ball.orbit.bars), 1.0);
     if (m_r733Ball.breath && beat < m_r733Ball.drop - 1)
         return 0.10;                     // the song is silent for a beat: a ghost of it runs on
-    return (0.75 + 0.25 * gone) * (0.85 + 0.15 * qBound(0.0, (fader - TRACK_ORBIT_FROM) / 0.35, 1.0));
+    return qMin(1.0, LIVE("ball.light") * (0.75 + 0.25 * gone) * (0.85 + 0.15 * qBound(0.0, (fader - TRACK_ORBIT_FROM) / 0.35, 1.0)));
 }
 
 qreal TrackEngine::r733BallUnder(const QString &key) const

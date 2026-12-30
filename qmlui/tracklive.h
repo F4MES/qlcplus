@@ -95,11 +95,24 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("duet.strobes", 0.00, 2.00, 1.0)      // strobe-lamperne har for meget / for lidt af droppet (0 = barerne har det hele, 2 = stroberne)
     TL_ONOFF("duet.apart")                       // barer og strober skiftes: 0 = begge paa en gang, som foer
     TL_NUM("strobe.run", 0.00, 4.00, 1.0)        // kick-chasen paa strobe-lamperne: for tit / for sjaeldent (0 = fra)
+    TL_NUM("harmony.all", 0.00, 1.50, 1.0)       // lampegrupperne spiller sammen (HARMONY), det hele: for meget / for lidt (0 = som OFF)
+    TL_NUM("harmony.room", 0.00, 1.00, 1.0)      // saa langt gaar de andre ned under en kick-chase (0 = slet ikke)
+    TL_NUM("harmony.with", 0.00, 1.00, 1.0)      // saa mange af kick-chasene loeber hovederne med paa (0 = ingen, de gaar ned)
+    TL_NUM("harmony.low", 0.00, 0.60, 0.40)      // op til den ENERGY er der roligt: hoveder og lidt laser-barer
+    TL_NUM("harmony.lowbars", 0.40, 1.60, 1.0)   // laser-barernes lys dernede: for meget / for lidt
+    TL_NUM("harmony.give", 0.00, 2.00, 1.0)      // lys der gives hvor musikken er fyldt og rummet ikke er: for meget / for lidt (0 = fra)
+    TL_NUM("harmony.mini", 0.20, 1.50, 0.90)     // Mini 4 Eyes: det meste de maa have mod hovederne
+    TL_NUM("harmony.top", 0.50, 0.98, 0.95)      // fra den ENERGY slipper HARMONY (helt vaek ved 100 %)
+    TL_NUM("strobe.walk", 0.40, 1.50, 1.0)       // strobe-lamperne en ad gangen: lyset paa dem
     TL_ONOFF("duet.together")                    // hovederne foelger barernes og strobernes figur: 0 = som foer
     // ---- the drama
     TL_NUM("drama.still", 0.00, 2.00, 1.0)       // sidste takt foer et stort drop hvor alt doer undtagen hovederne: for tit / for sjaeldent (0 = fra)
     TL_NUM("ball.build", 0.00, 3.00, 1.0)        // diskokuglen i builds, lyset loeber rundt om den: for tit / for sjaeldent (0 = fra)
     TL_NUM("ball.spot", 0.00, 4.00, 1.0)         // tre hoveder paa diskokuglen lige foer et stort drop: for tit / for sjaeldent (0 = fra)
+    TL_NUM("ball.from", 0.40, 1.00, 0.65)        // diskokuglens build: fra hvilken ENERGY
+    TL_NUM("ball.light", 0.30, 1.50, 1.0)        // lampernes lys paa kuglen: for meget / for lidt
+    TL_NUM("ball.glow", 0.02, 0.50, 0.10)        // de to lamper der venter imens: deres gloed
+    TL_NUM("ball.fast", 0.50, 2.00, 1.0)         // det mindste trin rundt om kuglen: 0.5 = dobbelt saa hurtigt til sidst, 2 = halvt
     TL_NUM("ball.glint", 0.00, 3.00, 1.0)        // smaa blink paa diskokuglen: for tit / for sjaeldent (0 = fra)
     TL_NUM("drama.alone", 0.00, 2.00, 1.0)       // breaks kun med hovederne: for tit / for sjaeldent (0 = fra)
     TL_ONOFF("drama.calm")                       // en lampetype hviler naar droppet bliver tyndere: 0 = fra

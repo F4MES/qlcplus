@@ -40,6 +40,7 @@
 
 struct TrackOrbit
 {
+    double glow = TRACK_ORBIT_LOW;       // of the two that wait (LIVE TUNING: ball.glow)
     int bars = 8;                    // of the build (what there is of it when it begins)
     int fast = 2;                    // the quickest step: 2 = 1/2, 3 = 1/4, 4 = 1/8
     int tight = 0;                   // bars before the drop where the song's own roll begins (0: not known)
@@ -91,7 +92,7 @@ inline double trackOrbitLight(const TrackOrbit &o, int p, double left)
     const int now = ((int(n) * o.way + o.first) % 3 + 3) % 3, was = ((now - o.way) % 3 + 3) % 3;
     const double at = (u < 0.0 ? 0.0 : u) * step;
     const double lit = p == now ? (comes > 0.0 ? trackOrbitSoft(at / comes) : 1.0) : p == was && goes > 0.0 ? 1.0 - trackOrbitSoft(at / goes) : 0.0;
-    return TRACK_ORBIT_LOW + (1.0 - TRACK_ORBIT_LOW) * lit;
+    return o.glow + (1.0 - o.glow) * lit;
 }
 
 /** Where head `i` looks on the floor, metres, and its light: the four through the build, all seven after the drop. (Each place is one its lamp sees,

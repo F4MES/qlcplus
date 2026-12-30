@@ -52,6 +52,9 @@ struct TrackDuet
     /** The strobe lamps' part of the turns */
     static double share(double energy) { return 0.50 + 0.13 * std::min(1.0, std::max(0.0, (energy - 0.90) / 0.05)); }
 
+    /** What a lamp has while one or two of the row are lit at a time. His fader for the strobe lamps begins a night at a half, so the 60 % a whole row has at 60 %
+     *  ENERGY came out as 30 % (24 with MASTER at 80) on one lamp of six: it was not seen beside the heads. (The fader and MASTER are on top of this, and stay the ceiling) */
+    static double seen(double energy) { return 0.55 + 0.45 * std::min(1.0, std::max(0.0, (energy - 0.30) / 0.45)); }
     static int pingpong(int step, int n)
     {
         const int period = std::max(1, 2 * n - 2), k = ((step % period) + period) % period;
