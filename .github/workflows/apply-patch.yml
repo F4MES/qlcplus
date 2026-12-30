@@ -21,13 +21,13 @@ on:
     types: [opened]
 
 concurrency:
-  group: apply-patch
+  group: apply-patch-2
   cancel-in-progress: false
 
 jobs:
   apply:
     if: ${{ github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, '[patch]') }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       issues: write
