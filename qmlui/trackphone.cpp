@@ -233,6 +233,11 @@ void TrackPhone::letGo(const QString &key, const Hold &hold)
         white(3, 0);
         return;
     }
+    if (key == QLatin1String("slow"))            // TRACK_APP_SLOWMO_R742
+    {
+        m_engine->controlSlow(2, false);
+        return;
+    }
     m_engine->controlBy(PhoneHand, 0);
     if (key == QLatin1String("touch"))
         m_engine->controlTouch(3, hold.x, hold.y);
@@ -262,6 +267,11 @@ void TrackPhone::again(const QString &key, const Hold &hold)
     if (key == QLatin1String("crowd") || key == QLatin1String("roof") || key == QLatin1String("flip") || key == QLatin1String("black"))
     {
         stands(key, true, true);
+        return;
+    }
+    if (key == QLatin1String("slow"))            // TRACK_APP_SLOWMO_R742
+    {
+        m_engine->controlSlow(2, true);
         return;
     }
     if (key == QLatin1String("mid"))             // TRACK_APP_MIDNIGHT_R717: only the phone's own word makes a hold of it ("mid|1")
@@ -457,6 +467,19 @@ void TrackPhone::carryOut(Phone &phone, quint32 number, int late, const QString 
             phone.holds.remove(what);
             stands(what, on, false);
         }
+    }
+    else if (what == QLatin1String("slow"))      // TRACK_APP_SLOWMO_R742: held, on this phone or that one
+    {
+        if (on == false)
+        {
+            if (mine(what, 1))
+                letGo(what, phone.holds.take(what));
+            return;
+        }
+        if (late > HitLate)
+            return;
+        hold(what, true);
+        m_engine->controlSlow(2, true);
     }
     else if (what == QLatin1String("dark"))
     {
@@ -761,6 +784,7 @@ QString TrackPhone::state()
 #if TRACK_PHONE_WHITE
     s += QStringLiteral(",\"wh\":") + b(e->controlWhite());              // TRACK_APP_WHITE_R718. (Not there: no key)
 #endif
+    s += QStringLiteral(",\"sl\":") + b(e->controlSlowOn());             // TRACK_APP_SLOWMO_R742
     return s + QLatin1Char('}');
 }
 

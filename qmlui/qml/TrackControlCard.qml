@@ -222,8 +222,11 @@ Item
     readonly property rect atBlock: Qt.rect(keyX, cardH - pad - darkH - 2 * g - 2 * playH, keyW, 2 * playH + g)
     readonly property rect atDarkRow: Qt.rect(keyX, atBlock.y + atBlock.height + 18, keyW, darkH + g - 18)       // 18 away from what is played: hit too low it would be dark
     // TRACK_APP_WHITE_R718: DARK a bit under half of it, WHITE and ON TOP the same width. (TRACK_APP_ONTOP_R717, without WHITE: DARK two thirds, ON TOP one)
-    readonly property rect atDark: hasTop ? Qt.rect(atDarkRow.x, atDarkRow.y, Math.round(hasWhite ? (atDarkRow.width - 2 * cg) * 0.44 : (atDarkRow.width - cg) * 2 / 3), atDarkRow.height) : atDarkRow
-    readonly property rect atWhite: Qt.rect(atDark.x + atDark.width + cg, atDarkRow.y, hasWhite ? Math.max(0, Math.round((atDarkRow.width - atDark.width - 2 * cg) / 2)) : 0, atDarkRow.height)
+    readonly property rect atDarkAll: hasTop ? Qt.rect(atDarkRow.x, atDarkRow.y, Math.round(hasWhite ? (atDarkRow.width - 2 * cg) * 0.52 : (atDarkRow.width - cg) * 2 / 3), atDarkRow.height) : atDarkRow
+    // TRACK_APP_SLOWMO_R742: SLOW MO beside it, a finger apart from the dark that lands
+    readonly property rect atDark: Qt.rect(atDarkAll.x, atDarkAll.y, Math.round((atDarkAll.width - cg) * 0.56), atDarkAll.height)
+    readonly property rect atSlow: Qt.rect(atDark.x + atDark.width + cg, atDarkAll.y, atDarkAll.width - atDark.width - cg, atDarkAll.height)
+    readonly property rect atWhite: Qt.rect(atDarkAll.x + atDarkAll.width + cg, atDarkRow.y, hasWhite ? Math.max(0, Math.round((atDarkRow.width - atDarkAll.width - 2 * cg) / 2)) : 0, atDarkRow.height)
     readonly property real topX: hasWhite ? atWhite.x + atWhite.width + cg : atWhite.x
     readonly property rect atTop: Qt.rect(topX, atDarkRow.y, Math.max(0, atDarkRow.x + atDarkRow.width - topX), atDarkRow.height)
     readonly property real freeH: atBlock.y - g - pad               // over the block
@@ -752,6 +755,7 @@ Item
 
         // ------------------------------------------------ DARK TO THE 1
         TrackControlDark { host: control; x: control.atDark.x; y: control.atDark.y; width: control.atDark.width; height: control.atDark.height }
+        TrackControlSlow { host: control; x: control.atSlow.x; y: control.atSlow.y; width: control.atSlow.width; height: control.atSlow.height }     // TRACK_APP_SLOWMO_R742
         TrackControlWhite { host: control; visible: control.hasWhite; x: control.atWhite.x; y: control.atWhite.y; width: control.atWhite.width; height: control.atWhite.height }     // TRACK_APP_WHITE_R718
         TrackControlTop { host: control; visible: control.hasTop; x: control.atTop.x; y: control.atTop.y; width: control.atTop.width; height: control.atTop.height }     // TRACK_APP_ONTOP_R717
 

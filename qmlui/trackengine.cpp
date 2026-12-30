@@ -43,6 +43,7 @@
 #include "trackbarmirrors.h"             // TRACK_APP_BARWAYS_R731
 #include "trackdrama.h"                  // TRACK_APP_DRAMA_R732
 #include "tracksmooth.h"             // TRACK_APP_SMOOTH_R733: a new look comes through the room
+#include "trackslowmo.h"
 #include "trackheads.h"            // TRACK_APP_ROOMFIGURES_R712: the moving heads drawn in the room
 #include "trackrun.h"              // TRACK_APP_COLOURRUN_R733: a new colour runs through the room
 #include "trackmanager.h"          // the trackmanager/* settings keys
@@ -435,6 +436,7 @@ TrackEngine::~TrackEngine()
     delete m_r733Through;                // TRACK_APP_SMOOTH_R733
     m_r733Through = nullptr;
     delete m_r712Heads;                  // TRACK_APP_ROOMFIGURES_R712
+    delete m_r742Slow;
     m_r712Heads = nullptr;
     delete m_r730Run;                    // TRACK_APP_COLOURRUN_R733
     m_r730Run = nullptr;
@@ -6854,7 +6856,7 @@ void TrackEngine::r587StrobeCap(const QString &group, bool force)
     const bool engineOn = m_showOnNow && m_startScene == false && m_lastStage == 0 && m_labActive == false
                        && m_slabActive == false && m_clabActive == false && m_testTimer.isActive() == false;
     const bool landFree = (g.strobes || (hitBurstNow(m_curBeat) && hitLights(group))) && landBurstNow();
-    if (engineOn && landFree == false && heldFull(group) == false)
+    if (engineOn && landFree == false && heldFull(group) == false && controlSlowOn() == false)       // (R742: SLOW MO is held, as FLASH WHITE)
     {
         const qreal f = qBound(0.0, m_groupTrim.value(group, 1.0) * masterOut(), 1.0);
         cap = qMin(255, int(255.0 * f + 1.0));   // a step of room for the rounding
@@ -22041,6 +22043,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     if (bpm > 0.0)
         m_beatMs = 60000.0 / bpm;
     m_beatStartMs = m_clock.elapsed();
+    if (m_r742Slow != nullptr)
+        m_r742Slow->beat(m_beatStartMs, m_beatMs);           // TRACK_APP_SLOWMO_R742
     m_beatIndex = beat - secStart;
     // R534_CLOCK: the chase clock - an empty beat holds the chases on their step; after four empty beats
     // in a row they take one step on each bar line (slowed, not dead). Back with the next kick / bass,
@@ -65522,6 +65526,29 @@ void TrackEngine::r626HazeClose(bool showOn)
 #include "trackliveengine.h"            // TRACK_APP_LIVE_R732
 #include "trackstorm.h"                 // TRACK_APP_THUNDER_R733
 #include "trackballengine.h"            // TRACK_APP_BALL_R733
+// TRACK_APP_SLOWMO_R742
+bool TrackEngine::controlSlowOn() const { return m_r742Slow != nullptr && m_r742Slow->on(); }
+
+void TrackEngine::controlSlow(int hand, bool down)
+{
+    // it asks for nothing: no track, no SHOW ON, no lamp free. Let go is always heard
+    if (m_doc == nullptr || m_doc->masterTimer() == nullptr || (m_r742Slow == nullptr && down == false))
+        return;
+    if (m_r742Slow == nullptr)
+    {
+        m_r742Slow = new TrackSlowMo(m_doc, &m_clock);
+        m_r742Slow->beat(m_beatStartMs, m_beatMs);
+    }
+    const bool was = m_r742Slow->on();
+    // (Tobias 12-30: "ignorere og altid vaere 80% af lampen": neither MASTER nor the strobe lamps' fader)
+    m_r742Slow->hold(hand, down);
+    if (was == m_r742Slow->on())
+        return;
+    r587StrobeCaps(false);               // the white is what slowmo.light says of the lamp, whatever the faders say
+    logSignal(down ? QStringLiteral("sig:slow-mo") : QStringLiteral("sig:slow-mo:off"));
+    emit controlChanged();
+}
+
 #include "trackpillarrunengine.h"       // TRACK_APP_ROUND_R740
 #include "trackturnsengine.h"           // TRACK_APP_TURNS_R733 (after trackstorm.h: it asks for it)
 #include "trackduetengine.h"            // TRACK_APP_DUET_R734

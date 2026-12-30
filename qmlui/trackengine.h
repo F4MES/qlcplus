@@ -95,6 +95,7 @@ struct R711Beat                    // ... inside a beat the engine's own calls a
     TrackControl *control;
 };
 class TrackHeads;                  // TRACK_APP_ROOMFIGURES_R712 (trackheads.h)
+class TrackSlowMo;                 // TRACK_APP_SLOWMO_R742 (trackslowmo.h)
 class TrackBarMirrors;             // TRACK_APP_BARWAYS_R731 (trackbarmirrors.h)
 struct MicTap;                     // R467_MIC_CHECK (track_runtime/miccheck.inc.cpp)
 class QSettings;
@@ -522,6 +523,7 @@ class TrackEngine : public QObject
     Q_PROPERTY(QStringList controlHeld READ controlHeld NOTIFY controlChanged)
     Q_PROPERTY(bool controlShown READ controlShown WRITE setControlShown NOTIFY controlChanged)
     Q_PROPERTY(bool controlRuns READ controlRuns NOTIFY controlChanged)
+    Q_PROPERTY(bool controlSlowOn READ controlSlowOn NOTIFY controlChanged)          // TRACK_APP_SLOWMO_R742
     Q_PROPERTY(int controlDarkBeats READ controlDarkBeats NOTIFY controlChanged)
     Q_PROPERTY(bool controlDarkDrop READ controlDarkDrop NOTIFY controlChanged)      // TRACK_APP_LANDDROP_R726
     Q_PROPERTY(int controlAgainBars READ controlAgainBars NOTIFY controlChanged)
@@ -3517,6 +3519,8 @@ public:
     bool controlWaitOnOne() const;
     Q_INVOKABLE void controlPad(const QString &type, bool down, bool quiet = false);         // quiet (R713): held from now, no hit at once
     Q_INVOKABLE void controlDark(bool down);
+    bool controlSlowOn() const;          // TRACK_APP_SLOWMO_R742 (trackslowmo.h)
+    Q_INVOKABLE void controlSlow(int hand, bool down);       // 1 the desk's finger, 2 the phone's
     Q_INVOKABLE void controlAgain();
     Q_INVOKABLE void controlTouch(int phase, qreal x, qreal y);
     Q_INVOKABLE void controlThrow(qreal x, qreal y, qreal dx, qreal dy, bool fast);
@@ -4054,6 +4058,7 @@ public:
     void r493EaseTick();
     // TRACK_APP_ROOMFIGURES_R712: the wash heads the room knows are aimed in the room (trackheads.h)
     TrackHeads *m_r712Heads = nullptr;
+    TrackSlowMo *m_r742Slow = nullptr;   // TRACK_APP_SLOWMO_R742
     QString m_r712Group;                  // their group, empty: this show has none whose every head the room knows
     quint32 m_r712Prog = 0xFFFFFFFFu;     // the aim programme that runs, its step now (x) and the one before (y)
     QPoint m_r712Step;

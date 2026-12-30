@@ -308,11 +308,11 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
 #p-control .dn{filter:brightness(1.3)}#p-control .pd.dn{filter:none}#p-control .pd.dn::after{content:"";position:absolute;inset:0;border:4px solid #fff;border-radius:var(--r)}#p-control .st.on.dn,#p-control .t.dk.dn{filter:none}#p-control .t.bo.dn:not(.on){background:#3D3D47;filter:none}#p-control .turn.dn{filter:brightness(1.4)}
 /* no music, or the show is off: nothing here can be played but BLACKOUT, the page and the room's turn */
 #p-control .cwhy{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:none;padding:0 10px;box-sizing:border-box;font-weight:800;font-size:15px;letter-spacing:.12em;color:#9A9DAA;text-shadow:0 0 3px #0D0E12,0 0 3px #0D0E12}
-#p-control.idle .phb>*:not(.cwhy):not(.bo):not(.pgk):not(.phw):not(.mid):not(.tp):not(.wht){opacity:.38}
+#p-control.idle .phb>*:not(.cwhy):not(.bo):not(.pgk):not(.phw):not(.mid):not(.tp):not(.wht):not(.slo){opacity:.38}
 /* TRACK_APP_MIDNIGHT_R717, TRACK_APP_ONTOP_R717: MIDNIGHT (its number fills the key) and the switch ON TOP; both also without music */
 /* TRACK_APP_WHITE_R718: WHITE has the line FLASH WHITE has on the desk, off as well as on. The page key beside it: its dots alone */
 #p-control .t.wht{background:#3D3D47;color:#fff;font-weight:800;flex-direction:column;gap:7px}#p-control .t.wht b{display:block;width:72%;height:6px;border-radius:3px;background:#fff}#p-control .t.wht.on{background:var(--gold);color:#1A1205}#p-control .pgk.dots span{display:none}
-#p-control .t.tp{background:#3D3D47;color:#fff;font-weight:800;line-height:1.1}#p-control .t.tp.on,#p-control .t.mid.on{background:var(--gold);color:#1A1205}
+#p-control .t.slo{background:#3D3D47;color:#fff;font-weight:800;line-height:1.1}#p-control .t.slo.on{background:#F2F2F5;color:#0B0B0E}#p-control .t.tp{background:#3D3D47;color:#fff;font-weight:800;line-height:1.1}#p-control .t.tp.on,#p-control .t.mid.on{background:var(--gold);color:#1A1205}
 #p-control .t.mid{background:#3D3D47;color:#fff;font-weight:800;letter-spacing:.01em}#p-control .t.mid.num>span:not(.cnt){display:none}#p-control .mid .cnt{display:none;line-height:1;letter-spacing:-.03em}#p-control .t.mid.num .cnt{display:block}#p-control .t.mid.arm>span:not(.cnt){font-size:12px;letter-spacing:0}
 /* the phone hears nothing from the light PC: over the controls, so that he does not play on a dead phone */
 #p-control .cgone{position:absolute;left:0;right:0;top:0;bottom:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 20px;text-align:center;background:rgba(42,20,22,.93);color:#FFB4B4;font-weight:800;font-size:26px;letter-spacing:.06em}#p-control.gone .cgone{display:flex}#p-control .cgone small{font-weight:600;font-size:15px;line-height:1.4;letter-spacing:0;color:#E0B0B0;max-width:300px}
@@ -402,6 +402,7 @@ html.standalone #app{padding-top:calc(env(safe-area-inset-top) + 16px)}
         <div class="k nlk" id="cNext" data-id="NEXT LOOK" data-p="3"><canvas></canvas></div>
         <button class="k t bo" id="cBlack" data-id="BLACKOUT" data-p="123"><span>BLACKOUT</span></button>
         <button class="k t dk" id="cDark" data-id="DARK" data-p="123"><span class="two">DARK TO THE&nbsp;1</span><span class="cnt"></span></button>
+        <button class="k t slo" id="cSlow" data-id="SLOW MO" data-p="123"><span>SLOW<br>MO</span></button><!-- TRACK_APP_SLOWMO_R742 -->
         <button class="k t wht" id="cWhite" data-id="WHITE" data-p="123"><span>WHITE</span><b></b></button><!-- TRACK_APP_WHITE_R718 -->
         <button class="k t tp" id="cTop" data-id="ON TOP" data-p="123"><span>ON<br>TOP</span></button><!-- TRACK_APP_ONTOP_R717 -->
         <button class="k t pgk" id="cPage" data-id="PAGE" data-p="123"><span>LAMPS</span><b><i></i><i></i><i class="hid"></i></b></button>
@@ -1649,6 +1650,7 @@ const Ctl = (() => {
 
   { let q = 0; finger($('cDark'), {down: e => { if (dark() > 0) { q = 0; line('undark', TS(e)); guess('dk', 0); return true; } q = line('dark|1', TS(e)); if (!q) return false; hold.dark = q; const b = barAt(); guess('dk', clk.ms > 0 ? Math.max(1, Math.ceil(Math.ceil((b + .5) / 4) * 4 - b)) : 1); },
     up: (e, good, dead) => { if (!q) return; if (hold.dark === q) delete hold.dark; if (!dead) line('dark|0|' + q, TS(e)); }}); }
+  { let q = 0; const el = $('cSlow'); finger(el, {free: true, down: e => { q = line('slow|1', TS(e)); if (!q) return false; hold.slow = q; guess('sl', 1); }, up: (e, good, dead) => { if (!q) return; if (hold.slow === q) delete hold.slow; if (!dead) line('slow|0|' + q, TS(e)); guess('sl', 0); q = 0; }}); }      /* TRACK_APP_SLOWMO_R742 */
   { const el = $('cWind'); let q = 0; finger(el, {down: e => { q = line('wind|1', TS(e)); if (!q) return false; hold.wind = q; }, up: (e, good, dead) => { if (hold.wind === q) delete hold.wind; if (!dead) line('wind|0|' + q, TS(e)); }}); }
   { const el = $('cAgain'); finger(el, {down: e => { const o = !!(J.ag && J.ag[1]); if (!o && !(J.ag && J.ag[0])) return false; line('again|' + (o ? 0 : 1), TS(e)); }}); }
   /* TRACK_APP_MIDNIGHT_R717: a tap on "ten!" and the room counts: seen here at once, on the app's own clock from when he tapped. Held, the app makes TO THE DROP of it. What
@@ -1706,6 +1708,10 @@ const Ctl = (() => {
     const free = app.clientHeight - safe('paddingTop') - safe('paddingBottom'), pad = Math.min(W, free) >= 600; cls(app, 'pad', pad); app.style.setProperty('--safe-t', safe('paddingTop') + 'px');
     const end = turn ? 'R' : 'L', H = root.clientHeight, side = W > free * 1.15, up = Math.max(0, 12 - safe('paddingBottom'));
     lay = pad ? MEASURES.pad(pg, W, H, end, up) : side ? MEASURES.flat(pg, W, H + 44, end) : tall(W, H); if (lying !== !!lay.room.lying) [...placed_].forEach(f => f(false)); lying = !!lay.room.lying;      // (the phone is turned: the room lies down under his finger)
+    /* TRACK_APP_SLOWMO_R742: SLOW MO, held. In a row of five it is the sixth, all as wide; else it has half of DARK's place */
+    { const K = lay.keys, i = K.findIndex(k => k.id === 'DARK'), d = K[i], r = K.filter(k => k.one || d && d.one && k.k === 'page' && k.y === d.y); if (d) { if (d.one && r.length > 2) { const g = 5, x0 = Math.min(...r.map(k => k.x)), x1 = Math.max(...r.map(k => k.x + k.w)), q = (x1 - x0 - g * r.length) / (r.length + 1), o = r.sort((a, b) => a.x - b.x), at_ = o.indexOf(d);
+        o.splice(at_ + 1, 0, Object.assign({}, d, {id: 'SLOW MO'})); o.forEach((k, n) => { k.x = Math.round(x0 + n * (q + g)); k.w = Math.round(q); }); K.push(o[at_ + 1]); }
+      else { const g = 6, q = Math.round((d.w - g) / 2); K.push(Object.assign({}, d, {id: 'SLOW MO', x: d.x + q + g, w: d.w - q - g})); d.w = q; } } }
     tabs.style.cssText = pad ? 'left:' + lay.tabs.x + 'px;width:' + lay.tabs.w + 'px;height:' + lay.tabs.h + 'px;bottom:' + safe('paddingBottom') + 'px' : '';
     [['wide', pad], ['low', !pad && (side || lay.low)], ['flat', !pad && side], ['nar', W < 380], ['xs', W < 340]].forEach(c => cls(root, c[0], c[1]));
     root.querySelector('.phs').style.height = lay.hd + 'px'; $('cTurn').firstElementChild.style.transform = 'rotate(' + (lying ? turn ? 90 : -90 : turn ? 180 : 0) + 'deg)';
@@ -1791,7 +1797,7 @@ const Ctl = (() => {
     cls($('cBlack'), 'on', st('bo') === 1); cls(root.querySelector('[data-s=flip]'), 'offg', !!J.ss);      // (R719: FLIP is the engine's lamps)
     const ba = st('ba'); cls($('cBall'), 'gold', ba === 2 || ba === 1 && blink);
     { const m = night(), e = $('cMid'), n = m.n > 0; cls(e, 'on', m.s === 'armed' ? blink : m.s); cls(e, 'num', n); cls(e, 'arm', m.s === 'armed'); put(e.firstElementChild, m.s === 'armed' ? 'TO THE DROP' : m.s === 'bell' ? 'BELLS' : 'MIDNIGHT'); if (n && e._n !== m.n + e.dataset.f) { e._n = m.n + e.dataset.f; put(e.lastElementChild, String(m.n)); e.lastElementChild.style.fontSize = (e.dataset.f || '').split(',')[m.n > 9 ? 1 : 0]; } cls($('cTop'), 'on', st('tp') === 1); cls($('cWhite'), 'on', st('wh') === 1); }     // R717, R718
-    const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, (J.dd ? '<b style="display:block;font-size:11px;line-height:1.1;letter-spacing:.06em">DROP</b>' : '') + d);
+    cls($('cSlow'), 'on', st('sl') === 1); const d = dark(); cls($('cDark'), 'on', d > 0); if (d > 0) put($('cDark').lastElementChild, (J.dd ? '<b style="display:block;font-size:11px;line-height:1.1;letter-spacing:.06em">DROP</b>' : '') + d);
     const wi = J.wi || [0, 0, '']; cls($('cWind'), 'on', wi[0]); if (wi[0]) { const n = down_(wi[1], jAt), p = CL(mov.wind ); $('cWind').firstElementChild.style.transform = 'translateY(' + (p * 88).toFixed(1) + '%)'; put($('cWind').lastElementChild, (wi[2] === 'drop' && hold.wind ? '<small>DROP</small>' : '') + (n > 8 ? Math.ceil(n / 4) + '<small>BARS</small>' : n)); }
     const ag = J.ag || [0, 0], u = ag[0] ? $('cAgain').querySelector('u') : null; if (u) u.style.left = 1 + 97.6 * FR(mov.again + ran(mov.at) / (ag[0] * 4)) + '%';
     const ls = J.li || 0, lv = hold.lift ? liftAt : ls ? mov.lift : 0; cls($('cLift'), 'on', hold.lift || ls); $('cLift').firstElementChild.style.height = (lv * 100).toFixed(1) + '%';

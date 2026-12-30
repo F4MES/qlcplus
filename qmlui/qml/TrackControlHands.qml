@@ -352,6 +352,7 @@ Rectangle
     }
     TrackControlGames { id: games; z: 3; host: three.host; seen: three.live && three.keys.indexOf("GAMES") >= 0; x: surface.x; y: surface.y; width: surface.width; height: surface.height }        // TRACK_APP_GAMES_R733
     TrackControlDark { host: three.host; x: three.host.atDark.x; y: three.host.atDark.y; width: three.host.atDark.width; height: three.host.atDark.height }
+    TrackControlSlow { host: three.host; x: three.host.atSlow.x; y: three.host.atSlow.y; width: three.host.atSlow.width; height: three.host.atSlow.height }     // TRACK_APP_SLOWMO_R742
     TrackControlWhite { host: three.host; visible: three.host.hasWhite; x: three.host.atWhite.x; y: three.host.atWhite.y; width: three.host.atWhite.width; height: three.host.atWhite.height }     // TRACK_APP_WHITE_R718
     TrackControlTop { host: three.host; visible: three.host.hasTop; x: three.host.atTop.x; y: three.host.atTop.y; width: three.host.atTop.width; height: three.host.atTop.height }     // TRACK_APP_ONTOP_R717
 }
