@@ -89,6 +89,12 @@ void TrackEngine::r736Beat(int beat, int beatInBar, int secStart, int secEnd, bo
                       .arg(beat).arg(f.on ? f.until : beat));
 }
 
+bool TrackEngine::r736Thin() const
+{
+    // TRACK_APP_LIGHT_R737 (Tobias 12-30): whenever the laser bars rest, whatever the strobe lamps do
+    return m_r734.bars.isEmpty() == false && m_r734.barsLit == false;
+}
+
 int TrackEngine::r736Heads(int turn) const
 {
     // the bar on which the heads' own programme follows a turn of the music: with the look where the next one is near

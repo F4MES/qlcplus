@@ -3176,6 +3176,7 @@ private:
         unsigned shelf = 0;
     };
     QMap<QString, R728Bars> m_r728;
+    bool m_r737Kick = false;             // TRACK_APP_LIGHT_R737: a real kick in half of the next four bars' beats or more
     int m_r728Drawn = 0;                 // R724's draw for this part; m_r724Man is what the picture makes of it
     void r728Plan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild,
                   int dropBar, qreal fader, bool quiet, bool hold);
@@ -3898,6 +3899,7 @@ public:
     // rig_room.json (the generator writes the table). x 0 left .. 1 right from the DJ, y 0 at
     // the DJ .. 1 the back; a placeholder in address order until the real map comes
     bool roomOf(quint32 fixtureId, qreal *x, qreal *y) const;   // false: the map does not know it
+    bool r737Place(quint32 fixtureId, qreal *x, qreal *y) const;       // his measures for a head, the map for the rest (TRACK_APP_LIGHT_R737)
     bool hangsOf(quint32 fixtureId, qreal *x, qreal *y) const;  // TRACK_APP_TRUEROOM_R720: a moving head's measured place (false: x, y as they were)
     QString roomGroupOf(quint32 fixtureId) const;
     QList<quint32> roomDiscoHeads() const;                      // the disco ball's heads (fixture ids)
@@ -4268,6 +4270,7 @@ public:
     static bool r736Fast(int figure) { return TrackBars::runs(figure) && figure != TrackBars::Step; }
     bool r736Hole(int beat, int *kicks) const;
     void r736Beat(int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar, qreal fader, bool hold, bool quiet, bool next);
+    bool r736Thin() const;               // the laser bars rest: heads that take turns do it in two teams (TRACK_APP_LIGHT_R737)
     int r736Heads(int turn) const;       // the bar the heads' own programme changes on, for this turn of the music ...
     bool r736HeadsTurn(int beat) const;  // ... is it this one; and is it the colour's?
     bool r736ColourTurn(int beat) const;

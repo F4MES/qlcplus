@@ -11,6 +11,9 @@
 #include <cmath>
 #include "trackbars.h"
 
+#define TRACK_STAND_FROM    0.30      // ENERGY: under a real kick what stands still in the light goes over to the pump from here (TRACK_APP_LIGHT_R737) ...
+#define TRACK_STAND_GONE    0.50      // ... and is all of it here, in grooves, drives and drops
+
 struct TrackBarKick
 {
     enum Colours { OneColour = 0, EveryBar, EveryKick, Across, Middle };     // his (a) (b) (c) (d) of 13:2x

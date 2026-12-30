@@ -7232,6 +7232,14 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
         whole += m_r730Done[part][d];
     // TRACK_APP_LIVE_R732: a share he wants more or less of, and the others give or take
     const double r730Mine[K::DoesCount] = { LIVE("bars.stand"), LIVE("bars.run"), LIVE("bars.pump"), LIVE("bars.chase"), LIVE("bars.kick") };
+    // TRACK_APP_LIGHT_R737 (Tobias 12-30): "det ser jo for fedt ud naar laser-bars pumper": under a real kick what stands still in the light pumps, evenly more
+    // of it from 30 to 50 %. The slow roll (18 of 100 of what stands) is no such picture: it stays, and never pumps
+    const double r737Over = m_r737Kick && isBreak == false && isBuild == false ? K::line(fader, TRACK_STAND_FROM, TRACK_STAND_GONE) : 0.0;
+    double r737Share[K::DoesCount];
+    for (int d = 0; d < K::DoesCount; d++)
+        r737Share[d] = K::share(part, fader, d) * r730Mine[d];
+    r737Share[K::Pumps] += 0.82 * r737Over * r737Share[K::Stands];
+    r737Share[K::Stands] *= 1.0 - 0.82 * r737Over;
     double r730Was = 0.0, r730Is = 0.0;
     for (int d = 0; d < K::DoesCount; d++)
     {
@@ -7240,7 +7248,7 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
     }
     for (int d = 0; d < K::DoesCount; d++)
     {
-        const double share = 0.01 * K::share(part, fader, d) * r730Mine[d] * (r730Is > 0.0 ? r730Was / r730Is : 0.0);
+        const double share = 0.01 * r737Share[d] * (r730Is > 0.0 ? r730Was / r730Is : 0.0);
         weight[d] = share <= 0.0 ? 0.0 : qMax(0.05 * share * 64.0, share * (whole + 64.0) - m_r730Done[part][d] - 0.64 * K::others(part, fader, d));
         sum += weight[d];
     }
@@ -7284,9 +7292,9 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
     switch (does)
     {
         case K::Stands:                  // in the look's colour, or in its two, bar beside bar or along the eyes; and the slow swell
-            put(steady + T::Roof, 45);
-            put(still + T::ByBar, 25);
-            put(still + T::Slide, 12);
+            put(steady + T::Roof, qRound(45 * (1.0 - r737Over)));       // (TRACK_APP_LIGHT_R737)
+            put(still + T::ByBar, qRound(25 * (1.0 - r737Over)));
+            put(still + T::Slide, qRound(12 * (1.0 - r737Over)));
             put(steady + T::Roll, 18);
             break;
         case K::Runs:                    // his "alt er taendt med forskellige farver"
@@ -7349,7 +7357,8 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
     b.lift = isBreak && (does == K::Stands || does == K::Runs) && die < 60;
     b.figure = b.prog ? int(T::OddEven) : what % 1000;         // (where the show has none for these bars)
     b.pump = isBreak == false && (does == K::Pumps || (isDrop && m_r734.open && does != K::Kick && does != K::Chases && LIVE("duet.together") > 0.0)      // TRACK_APP_DUET_R734: a drop's bars play the kick the heads play
-                                  || (does == K::Chases && b.figure != T::Gap && (b.figure == T::OddEven || die < 65)));
+                                  // TRACK_APP_LIGHT_R737 (Tobias 12-30): "de skal jo ikke pumpe naar de chaser lampe til lampe": only halves that change place may
+                                  || (does == K::Chases && b.prog == false && (b.figure == T::OddEven || ((b.figure == T::Swap || b.figure == T::Face) && die < 65))));
     r730Colours(b, dice * 2654435761u, fader);
 }
 
@@ -7457,6 +7466,10 @@ void TrackEngine::r728Plan(const QSet<QString> &castSet, int beat, int beatInBar
             b.cursor = m_motionCursor;
             b.aside = key != m_rhythmLead && r735Alone(key) == false;            // TRACK_APP_ENSEMBLE_R735
         }
+        // TRACK_APP_LIGHT_R737: ... and one that was drawn to stand while there was no kick, or lower on the slider, pumps too when it is there
+        if (m_r737Kick && fader >= TRACK_STAND_GONE - 1e-9 && saved == false && hold == false && isBreak == false && isBuild == false
+            && b.prog == false && b.figure != TrackBars::Roll && b.figure > 0 && r730Does(b) == TrackBarKick::Stands)
+            b.pump = true;
         if (b.figure == 0)
         {
             m_r728.remove(key);          // HOLD from before there was one
@@ -14169,6 +14182,7 @@ quint32 TrackEngine::motionFor(const QString &group, const QString &colour,
             // it is not a partner of anything
             const QString lookPartner = r592PartnerFor(group);   // TRACK_APP_WHITETOP_R592
             const bool fitsLook = lookPartner.isEmpty() ? partners.contains(info->colour)
+                                      && (info->colour != QStringLiteral("white") || m_faderReal >= 0.90 - 1e-9)       // TRACK_APP_LIGHT_R737
                                 : (info->colour == lookPartner || info->colour == m_colour);
             if (fitsLook && engineBannedColour(info->colour) == false)
                 fits.append(info);
@@ -15246,9 +15260,8 @@ QString TrackEngine::accentFor(const QString &colour, bool allowWhite) const
     // TRACK_APP_FIX_R593: ... and, from 90 % on the ENERGY slider, under every room colour but uv (Tobias 11-12) -
     // still one draw in four at most and never two drops running (allowWhite), and then on the wash and the
     // lasers only (r592PartnerFor, the accent group below)
-    const bool whiteFits = colour == QLatin1String("blue") || colour == QLatin1String("magenta")
-                        || colour == QLatin1String("cyan")
-                        || (m_faderReal >= 0.90 - 1e-9 && colour != QLatin1String("uv"));
+    // TRACK_APP_LIGHT_R737: under 90 % none, blue, magenta and cyan neither
+    const bool whiteFits = m_faderReal >= 0.90 - 1e-9 && colour != QLatin1String("uv");
     if (allowWhite && whiteFits)
         partners << QStringLiteral("white");
     // of the partners the palette has, one at random - the same pair every
@@ -18924,6 +18937,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // green/magenta, a pair the rules leave out on purpose (runde 171)
         if ((sectionChanged && hold == false) || m_accentPick.isEmpty()
             || m_palette.contains(m_accentPick) == false
+            || (m_accentPick == QStringLiteral("white") && m_faderReal < 0.90 - 1e-9 && hold == false)     // TRACK_APP_LIGHT_R737: the slider came down
             || (changeColour && hold == false))
         {
             // White is punctuation, not a colour: it may be the accent about
@@ -18974,22 +18988,19 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // under uv", runde 329) - worn by the wash and the two kinds of lasers only (r592PartnerFor): the strobe lamps
     // and the Minis stay in the room's colour. With blue, magenta or cyan, and under 90 %, as before: white only in
     // a drop, only with those three, on every group. HOLD keeps a white partner, as it keeps the look
-    const bool r592Bmc = m_colour == QStringLiteral("blue") || m_colour == QStringLiteral("magenta")
-                      || m_colour == QStringLiteral("cyan");
+    // TRACK_APP_LIGHT_R737 (Tobias 12-30): ... no more: under 90 % the engine gives nobody white as the second colour, blue, magenta
+    // and cyan or not, and the strobe lamps and the Minis never have it, at any ENERGY
     const bool r592Top = m_faderReal >= 0.90 - 1e-9 && m_colour != QStringLiteral("uv");
     // TRACK_APP_FIX_R593: the engine's own accent (a drop's) is the engine's draw too - only his tiles and the mix are not
     const bool r592Other = (setPartner.isEmpty() == false && setPartner != m_colour) || m_override.isEmpty() == false
                         || (accentColour.isEmpty() && m_mixing && m_nextColour.isEmpty() == false && m_nextColour != m_colour);
-    auto partnerOk = [this, &roomPairs, whiteHere, isDrop, r592Top](const QString &c, bool keeping) {
+    auto partnerOk = [this, &roomPairs, whiteHere, isDrop, r592Top, hold](const QString &c, bool keeping) {
         if (m_palette.contains(c) == false || engineBannedColour(c))
             return false;
         if (roomPairs.contains(c))
             return true;
-        if (c == QStringLiteral("white") && r592Top && (keeping ? whiteHere : isDrop))
-            return true;                 // TRACK_APP_WHITETOP_R592 / TRACK_APP_FIX_R593: in a drop
-        return c == QStringLiteral("white") && (keeping ? whiteHere : isDrop)
-            && (m_colour == QStringLiteral("blue") || m_colour == QStringLiteral("magenta")
-                || m_colour == QStringLiteral("cyan"));
+        // TRACK_APP_WHITETOP_R592 / TRACK_APP_FIX_R593: in a drop. HOLD keeps the one it has (TRACK_APP_LIGHT_R737)
+        return c == QStringLiteral("white") && ((r592Top && (keeping ? whiteHere : isDrop)) || (keeping && hold && m_colour != QStringLiteral("uv")));
     };
     // TRACK_APP_FIX_R591 (#19): the colour fade makes the outgoing hue the partner "during the fade" (below) - and
     // nothing drew the look's own partner again when the fade was over: the old colour stayed in the look for the
@@ -19106,8 +19117,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // TRACK_APP_WHITETOP_R592: the engine's own white partner that the old rule does not cover is the 90 % rule's -
     // not his tiles' pair, the accent's, the mix's or the fade's (those are theirs, on every group as before)
     const bool r592Was = m_r592WhiteTop;
-    m_r592WhiteTop = r592Other == false && m_autoFade == false && m_partnerPick == QStringLiteral("white")
-                     && r592Bmc == false;   // TRACK_APP_FIX_R593: the section is the old rule's now - the colour tells them apart
+    m_r592WhiteTop = r592Other == false && m_autoFade == false && m_partnerPick == QStringLiteral("white");      // (TRACK_APP_LIGHT_R737: under every room colour)
     if (m_r592WhiteTop != r592Was)
         logSignal(m_r592WhiteTop ? QStringLiteral("sig:white-partner:top") : QStringLiteral("sig:white-partner:off"));
     // C20261022_BRIDGE: the outgoing hue is the only partner during the fade.
@@ -19125,6 +19135,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // engine's own for the colour it drew (or his tiles)
     if (savedActive() && m_savedPlaying.value(QStringLiteral("replayColour")).toBool()) {
         m_partnerPick = m_savedPlaying.value(QStringLiteral("partner")).toString();
+        m_r592WhiteTop = false;          // TRACK_APP_LIGHT_R737: a white of his is on every lamp
         m_partnerSolo = m_savedPlaying.value(QStringLiteral("partnerSolo")).toBool();
         accentColour = m_savedPlaying.value(QStringLiteral("accent")).toString();
         m_accentGroup = m_savedPlaying.value(QStringLiteral("accentGroup")).toString();
@@ -21359,6 +21370,14 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     {
         m_r730PairPart = quint32(secStart) * 2654435761u ^ quint32(m_motionCursor);      // TRACK_APP_BARS_R731: a pair a part
         m_r730Pairs.clear();
+    }
+    {
+        // TRACK_APP_LIGHT_R737: half of the next four bars' beats have a kick; HOLD keeps what is
+        int kicks = 0;
+        for (int b = beat; b < beat + 16; b++)
+            kicks += r501KickAt(b, false) > 0 ? 1 : 0;
+        if (hold == false)
+            m_r737Kick = kicks >= 8;
     }
     r728Plan(castSet, beat, beatInBar, secStart, secEnd, isDrop, isBreak, isBuild, dropBar, fader, isCalm || still, hold);    // TRACK_APP_BARS_R728
     r730WaysPlan(castSet, beat, secStart, secEnd, isDrop, isBreak, isBuild, nextState, qMin(fader, m_faderReal), isCalm || still, hold, forceNext,
@@ -47335,8 +47354,9 @@ bool TrackEngine::roomOf(quint32 fixtureId, qreal *x, qreal *y) const
 /* ---- TRACK_APP_TRUEROOM_R720 (Tobias 12-26: "Aim er dog lidt skaevt paa movingheads"; he measured from lamp to lamp, to the walls and
  * up to every lamp) ----
  * The moving heads hang where he measured them: for the drawing, for CONTROL's fingers and for every aim (trackaim.h). The table above
- * keeps the old numbers for the heads: from them come only the ORDERS of the engine's own waves, walks and sides, and which lamp lights
- * when is not what he asked about. */
+ * keeps the old numbers for the heads: from them come only the row they are taken in (roomHangOrder: 132 96 41 23 59 179 1, the short way
+ * through the real room) and the sides. What goes through the room by place - the kick wave, the build that closes the room, the light that
+ * wanders, the rush - asks r737Place() (TRACK_APP_LIGHT_R737). */
 static bool r720Hangs(int dmx, qreal *x, qreal *y)
 {
     const TrackAimHead *head = trackAimHead(dmx);
@@ -47351,6 +47371,20 @@ bool TrackEngine::hangsOf(quint32 fixtureId, qreal *x, qreal *y) const
 {
     const int row = r493RoomRowOf(fixtureId);
     return row >= 0 && r720Hangs(r493RoomRows[row].dmx, x, y);
+}
+
+bool TrackEngine::r737Place(quint32 fixtureId, qreal *x, qreal *y) const
+{
+    // TRACK_APP_LIGHT_R737 (Tobias 12-30: "saa faa fixet de programmer paa movingheads der ikke har de korrekte raekkefoelger og maal"): a head where he
+    // measured it, any other lamp where the map has it. From the DJ: 132 .45 m, 59 1.85, 23 3.68, 179 5.67, 96 6.31, 41 7.93, 1 9.22
+    qreal hx = 0.0, hy = 0.0;
+    if (hangsOf(fixtureId, &hx, &hy) == false && roomOf(fixtureId, &hx, &hy) == false)
+        return false;
+    if (x != nullptr)
+        *x = hx;
+    if (y != nullptr)
+        *y = hy;
+    return true;
 }
 
 QString TrackEngine::roomGroupOf(quint32 fixtureId) const
@@ -49488,7 +49522,7 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
     }
     const double k = pace(id);
     if (id == S::Blink)
-        s.teams = fader >= 0.85 - 1e-9 ? 3 : 2;
+        s.teams = fader >= 0.85 - 1e-9 && r736Thin() == false ? 3 : 2;           // (TRACK_APP_FLOW_R736: half of them at least where the bars rest)
     r730Place(id, secStart, secEnd, start, back == id ? m_r698Look.spot : -1);       // TRACK_APP_PARTY_R731
     r729Start(id, beat, beatInBar, start, k);
     s.until = start + length2(id, k);
@@ -49569,6 +49603,12 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
     // TRACK_APP_DUET_R734: a kick-chase begins on the bars or the strobe lamps while they hop: the hop ends on the bar, they run with it
     if ((s.id == TrackShow::Hop || s.id == TrackShow::Blink) && beatInBar == 0 && hold == false && stays == false && savedActive() == false && r734Chased())
         r729End();
+    // TRACK_APP_FLOW_R736 / TRACK_APP_LIGHT_R737: the bars rest: three teams that take turns are too few heads beside that. Two teams from here
+    if (s.id == TrackShow::Blink && s.teams > 2 && beatInBar == 0 && hold == false && stays == false && savedActive() == false && r736Thin())
+    {
+        s.teams = 2;
+        r729Start(TrackShow::Blink, beat, beatInBar, beat, 1.0);
+    }
     const double speed = m_speed < -1 ? 4.0 : m_speed < 0 ? 2.0 : m_speed > 0 ? 0.5 : 1.0;
     if (s.id != 0 && trackShowLands(s.id) == false && std::fabs(s.base * speed - s.stretch) > 1e-6)
     {
@@ -54273,7 +54313,7 @@ void TrackEngine::r498RushPhases()
     for (int i = 0; i < n; i++)
     {
         qreal x = 0.0, y = 0.0;
-        if (roomOf(m_r498RushFx.at(i), &x, &y) == false)
+        if (r737Place(m_r498RushFx.at(i), &x, &y) == false)
             continue;
         if (m_r498RushIsStrobe.at(i) && m_r498RushWithStrobes == false)
             continue;
@@ -54866,9 +54906,9 @@ void TrackEngine::r504MirrorHead(int startOffset, bool backward, int c, bool &ru
  *  map's y, rig_room.json): the front row hits on the beat, the back wall up
  *  to an eighth of a beat later (R507_WAVE_SPAN, never more than
  *  R507_WAVE_MAX_MS), so the hit reads as a wave rolling through the room and
- *  the last head has landed long before the next half beat. With the map's
- *  Sharks: 132 + 59 (y .15) on the beat, then 23, 96, 179, 41, and 1 (y .69)
- *  last - at 128 BPM 0, 0, 11, 20, 27, 45 and 59 ms.
+ *  the last head has landed long before the next half beat. With the
+ *  Sharks where he measured them (TRACK_APP_LIGHT_R737): 132 on the beat, then 59, 23, 179, 96, 41, and 1
+ *  last - at 128 BPM 0, 9, 22, 35, 39, 50 and 59 ms.
  *
  *  HOW. Nothing new drives the wash: the engine's own per-head dimmer parts
  *  (one hidden scene per fixture, ensureDimmerScenes) are what the pulse
@@ -54957,7 +54997,7 @@ bool TrackEngine::r507WavePhases(const QString &key, QVector<qreal> *phase) cons
     for (int i = 0; i < n; i++)
     {
         qreal y = 0.0;
-        if (roomOf(g.fixtures.at(i), nullptr, &y) == false)
+        if (r737Place(g.fixtures.at(i), nullptr, &y) == false)
             return false;
         ys[i] = y;
         lo = qMin(lo, y);
@@ -55153,10 +55193,9 @@ void TrackEngine::r507WaveStop(const QString &why)
  *  the suck never starts in the break before them). Every lamp behind the wall is held
  *  dark: the wash (the Sharks) and the strobe bank, when the strobes may play
  *  at all - so on the build's last lit beat only the front row (y <= 0.20:
- *  132 + 59 of the wash, 163, 194 and 147 of the strobes) is lit. With the
- *  map's lamps and no black beat: 74 dark on the window's 2nd beat, 82 on the
- *  3rd, 1 the 5th, 41 the 12th, 111 the 14th, 179 the 21st, 96 the 25th and
- *  23 the 30th of 32. Where R374's black beat applies (62 %, a drop of 0.40+)
+ *  132 + 59 of the wash, 163, 194 and 147 of the strobes) is lit. From the
+ *  back, the heads where he measured them (TRACK_APP_LIGHT_R737): 74, 1, 82, 41, 96,
+ *  111, 179 and 23. Where R374's black beat applies (62 %, a drop of 0.40+)
  *  the wall reaches the front row on the beat before it, and the black beat
  *  stays black. On the drop's first beat every mask lets go in the same tick
  *  the drop is drawn: the drop lands on everything at once.
@@ -55261,7 +55300,7 @@ bool TrackEngine::r507SuckLamps(qreal fader)
             qreal y = 0.0;
             if (fx.contains(fid))
                 continue;
-            if (roomOf(fid, nullptr, &y) == false)
+            if (r737Place(fid, nullptr, &y) == false)
                 return false;
             fx << fid;
             ys << y;
@@ -60209,7 +60248,7 @@ bool TrackEngine::r509WanderStart(const QString &key, int beat)
     foreach (quint32 fid, g.fixtures)
     {
         qreal x = 0.0, y = 0.0;
-        if (roomOf(fid, &x, &y) == false)
+        if (r737Place(fid, &x, &y) == false)
             return false;
         xs.append(x);
         ys.append(y);
