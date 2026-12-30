@@ -43,9 +43,9 @@ void TrackEngine::r740Burst(int beat, int dropBar, qreal fader, bool stays)
     if (in < 2 || in > 15 || stays || d.kick == false || (d.both == false && d.duty != 2) || landBurstNow() || miniLandNow() || dropFormCalm() || m_formNow == DF_HALFTIME)
         return;
     const auto dice = [&](int salt) { return r728Dice(beat - d.inBar, salt, 0, count, 0x923f82a4u) >> 5; };
-    if (in == 8 && double(dice(41) % 1000u) < 1000.0 * TrackDuet::again(fader, m_dropSize) * LIVE("strobe.land"))
+    if (in == 8 && double(dice(41) % 1000u) < 1000.0 * LIVE("strobe.again") * TrackDuet::again(fader, m_dropSize) * LIVE("strobe.land"))
         d.burst = 2;
-    else if (d.inBar == (in < 4 ? 2 : 1) + int(dice(42) % 2u) && double(dice(43) % 1000u) < 1000.0 * TrackDuet::blinks(fader) * LIVE("strobe.lamps"))
+    else if (d.inBar == (in < 4 ? 2 : 1) + int(dice(42) % 2u) && double(dice(43) % 1000u) < 1000.0 * LIVE("strobe.blink") * TrackDuet::blinks(fader) * LIVE("strobe.lamps"))
         d.burst = 1;
     else
         return;
@@ -57,7 +57,7 @@ void TrackEngine::r740Burst(int beat, int dropBar, qreal fader, bool stays)
 bool TrackEngine::r740Build(int secStart, qreal fader) const
 {
     return m_r734.open && LIVE("strobe.build") >= 0.5 && m_formWild == false
-        && double((r728Dice(secStart, 44, 0, int(m_audKick.count()), 0xab1c5ed5u) >> 5) % 1000u) < 1000.0 * TrackDuet::rushes(fader);
+        && double((r728Dice(secStart, 44, 0, int(m_audKick.count()), 0xab1c5ed5u) >> 5) % 1000u) < 1000.0 * LIVE("strobe.rush") * TrackDuet::rushes(fader);
 }
 
 bool TrackEngine::r740Climbs(const QString &group) const
@@ -167,7 +167,7 @@ void TrackEngine::r734Beat(int beat, int beatInBar, int secStart, int secEnd, bo
     // Tobias 12-30: "ikke 50/50, men mere tilfaeldigt": no turn about. Every time it is DRAWN who has the light: how hard the drop is, how far the night is
     // from the share the ENERGY asks for, and never the same one more than three times running (and at a turn it may be the same one again: another figure)
     const auto draws = [&](int salt) {
-        if (m_r736.on && fader < TRACK_FLOW_LAMPS)
+        if (m_r736.on && fader < LIVE("strobe.runfrom") - 0.005)
             return 1;                    // TRACK_APP_STROBES_R738: a fast kick-chase here is the bars'
         if (target < 0.03 || target > 0.97)
             return target < 0.5 ? 1 : 2;
@@ -388,7 +388,7 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
     // TRACK_APP_STROBES_R740 (Tobias 12-30: "Den skal helst kun goere det paa drop start"): the run is the drop's first four bars, and two bars where a kick
     // comes back inside a section; then the walk and the others have the lamps. It ends on a bar line. The laser bars' own kick-chase goes on as it was
     const int runAge = beat - m_r736.from, runFor = qRound((m_r736.drop ? 16.0 : 8.0) * LIVE("strobe.runlength"));
-    const bool runs = m_r736.on && (runAge < runFor || (d.figure == T::Run && runAge < runFor + 4 && (beat - secStart) % 4 != 0)) && (d.figure == T::Run || beat - m_r736.from < (m_r736.drop ? 10 : 2)) && fader >= TRACK_FLOW_LAMPS && kicks >= 4 && LIVE("strobe.run") > 0.0
+    const bool runs = m_r736.on && (runAge < runFor || (d.figure == T::Run && runAge < runFor + 4 && (beat - secStart) % 4 != 0)) && (d.figure == T::Run || beat - m_r736.from < (m_r736.drop ? 10 : 2)) && fader >= LIVE("strobe.runfrom") - 0.005 && kicks >= 4 && LIVE("strobe.run") > 0.0
                    && m_formNow != DF_HALFTIME;
     d.runs = m_r736.on && runAge < runFor + 4;                    // (with the bars' own beside it: r734Join())
     const bool walks = r738Low() || (d.kind == 3 && m_formNow == DF_HALFTIME) || steps;           // TRACK_APP_STROBES_R738: the walk and nothing else
@@ -404,16 +404,16 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
         if (runs)
             deck << qMakePair(int(T::Run), 1);
         else
-            deck << qMakePair(int(T::Walk), d.last == T::Walk ? 24 : 60);        // (a lamp a kick, to and fro: the one for the middle of a section; it may come twice)
+            deck << qMakePair(int(T::Walk), qMax(1, int((d.last == T::Walk ? 24.0 : 60.0) * LIVE("strobe.one"))));        // (a lamp a kick, to and fro: the one for the middle of a section; it may come twice)
         if (runs == false && walks == false)
-            put(T::Pairs, d.kind == 3 ? (fader < 0.60 ? 30.0 : 12.0) : fader < 0.55 - 1e-9 ? 40.0 : 26.0);
+            put(T::Pairs, LIVE("strobe.pairs") * (d.kind == 3 ? (fader < 0.60 ? 30.0 : 12.0) : fader < 0.55 - 1e-9 ? 40.0 : 26.0));
         // TRACK_APP_STROBES_R738 (Tobias 12-30: "Den bloede boelge: mere"): the lamps' own, whether the heads have one or not
         if (d.kind == 1 && walks == false && fader >= 0.55 - 1e-9 && fader < 0.995)
             put(T::Wave, LIVE("strobe.wave") * (m_r735.isFull ? 0.5 : 1.0) * T::waves(fader));      // (R739: "op til 95 %")
         if (d.kind == 3 && runs == false && walks == false)
         {
-            put(T::Half, fader >= 0.845 && kicks >= 14 ? 9.0 : 0.0);
-            put(T::Pump, fader >= 0.695 && kicks >= 14 && d.both == false ? 14.0 : 0.0);
+            put(T::Half, LIVE("strobe.half") * (fader >= 0.845 && kicks >= 14 ? 9.0 : 0.0));
+            put(T::Pump, LIVE("strobe.pumps") * (fader >= 0.695 && kicks >= 14 && d.both == false ? 14.0 : 0.0));
         }
         for (auto &one : deck)
             one.second = r743Weighs("strobe", T::name(one.first), one.second);         // TRACK_APP_TASTE_R743
@@ -477,7 +477,7 @@ void TrackEngine::r734Join()
                 if (fxi->universe() == 0 && r563Unplaced[r].dmx == int(fxi->address()) + 1)
                     at << r563Unplaced[r].y * TRACK_AIM_LONG;
         }
-        const bool one = r734Chased() && d.runs && m_faderNow >= TRACK_FLOW_LAMPS && at.count() == row.fixtures.count() && at.count() >= 2;
+        const bool one = r734Chased() && d.runs && m_faderNow >= LIVE("strobe.runfrom") - 0.005 && at.count() == row.fixtures.count() && at.count() >= 2;
         d.shown = one ? int(TrackDuet::Run) : d.figure == TrackDuet::Run ? int(TrackDuet::Walk) : d.figure;
         for (int i = 0; one && i < n; i++)
             d.comes[i] = TrackBarKick::pace(m_r728.value(d.bars).figure, m_faderNow) * TrackTurns::beside(d.metres.at(i), at.constData(), int(at.count()));

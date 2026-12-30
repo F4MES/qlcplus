@@ -153,6 +153,20 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("pump.lamps", 0.00, 1.00, 1.0)        // strobe-lamperne pumper for voldsomt
     TL_NUM("pump.minis", 0.00, 1.00, 1.0)        // Mini 4 Eyes pumper for voldsomt
     TL_NUM("pump.bars", 0.00, 1.00, 1.0)         // laser-barerne pumper for voldsomt
+    // TRACK_APP_LIVE_R741 (Tobias 12-30: "alle de aendringer vi har lavet de sidste par dage, skal kunne justeres live"): the ones that had no number yet
+    TL_NUM("strobe.one", 0.00, 4.00, 1.0)        // een strobe-lampe pr. kick: for tit / for sjaeldent
+    TL_NUM("strobe.pairs", 0.00, 4.00, 1.0)      // strobe-lamperne to ad gangen: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.half", 0.00, 4.00, 1.0)       // strobe-lamperne to skridt pr. slag i drops: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.pumps", 0.00, 4.00, 1.0)      // alle seks strobe-lamper pumper paa kicket i drops: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.runfrom", 0.40, 1.00, 0.65)   // kick-chasen paa strobe-lamperne: fra hvilken ENERGY
+    TL_NUM("strobe.blink", 0.00, 3.00, 1.0)      // dobbeltblinket paa een strobe-lampe i droppets start: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.again", 0.00, 2.00, 1.0)      // alle seks blinker en gang til paa tredje takt: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.rush", 0.00, 3.00, 1.0)       // det hurtige loeb gennem strobe-lamperne foer droppet: for tit / for sjaeldent (0 = fra)
+    TL_NUM("show.climb", 0.00, 3.00, 1.0)        // build: lyset klatrer op ad soejlen: for tit / for sjaeldent (0 = fra)
+    TL_NUM("ball.break", 0.00, 3.00, 1.0)        // diskokuglen i breaks: for tit / for sjaeldent (0 = fra)
+    TL_NUM("bars.one", 0.00, 4.00, 1.0)          // barerne een ad gangen: for tit / for sjaeldent (0 = fra)
+    TL_NUM("bars.pumpfull", 0.31, 1.00, 0.50)    // fra den ENERGY pumper alle barer der staar stille paa hvert kick
+    TL_NUM("white.from", 0.60, 1.00, 0.90)       // hvid som farve ved siden af (barer, hoveder): fra hvilken ENERGY motoren selv maa
     TL_NUM("taste.strength", 0.00, 2.00, 1.0)    // tommel op / ned paa det motoren selv traekker: betyder for meget / for lidt (0 = slet ikke)
     TL_STEP("chase.pace", -2.0, 1.0, 0.0)        // alle chases er for hurtige (-1 = halv fart, -2 = kvart) / for langsomme (1 = dobbelt)
 };

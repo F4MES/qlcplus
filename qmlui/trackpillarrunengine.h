@@ -30,7 +30,7 @@ int TrackEngine::r742Pick(int drop, bool next, int back) const
     if (back > 0 && back != last)
         return back;
     // (with the last one out of the draw these weights give 45, 30 and 25 of 100 in the long run)
-    struct { int id; double first, then; } of[3] = { { TrackShow::Round, 45.0 * LIVE("show.round"), 69.0 * LIVE("show.round") }, { TrackShow::Climb, 30.0, 17.0 },
+    struct { int id; double first, then; } of[3] = { { TrackShow::Round, 45.0 * LIVE("show.round"), 69.0 * LIVE("show.round") }, { TrackShow::Climb, 30.0 * LIVE("show.climb"), 17.0 * LIVE("show.climb") },
                                                            { TrackShow::RoundSoft, 25.0 * LIVE("show.roundsoft"), 14.0 * LIVE("show.roundsoft") } };
     for (auto &o : of) { const double w = r743Taste("build", trackShowName(o.id)); o.first *= w; o.then *= w; }      // TRACK_APP_TASTE_R743
     double all = 0.0;
@@ -44,7 +44,7 @@ int TrackEngine::r742Pick(int drop, bool next, int back) const
             return o.id;
         at -= w;
     }
-    return TrackShow::Climb;
+    return all > 0.0 || last == TrackShow::Climb ? int(TrackShow::Climb) : int(TrackShow::March);
 }
 
 void TrackEngine::r742Start(int drop, int left)

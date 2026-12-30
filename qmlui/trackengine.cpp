@@ -7264,7 +7264,7 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
     const double r730Mine[K::DoesCount] = { LIVE("bars.stand"), LIVE("bars.run"), LIVE("bars.pump"), LIVE("bars.chase"), LIVE("bars.kick") };
     // TRACK_APP_LIGHT_R737 (Tobias 12-30): "det ser jo for fedt ud naar laser-bars pumper": under a real kick what stands still in the light pumps, evenly more
     // of it from 30 to 50 %. The slow roll (18 of 100 of what stands) is no such picture: it stays, and never pumps
-    const double r737Over = m_r737Kick && isBreak == false && isBuild == false ? K::line(fader, TRACK_STAND_FROM, TRACK_STAND_GONE) : 0.0;
+    const double r737Over = m_r737Kick && isBreak == false && isBuild == false ? K::line(fader, TRACK_STAND_FROM, LIVE("bars.pumpfull")) : 0.0;
     double r737Share[K::DoesCount];
     for (int d = 0; d < K::DoesCount; d++)
         r737Share[d] = K::share(part, fader, d) * r730Mine[d];
@@ -7340,7 +7340,7 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
             put(T::Round, 18);
             if (isBreak)
                 break;
-            put(T::Step, landing ? 0 : 34);         // TRACK_APP_FLOW_R736: "1 lampe ad gangen passer bedre midt i en sektion"
+            put(T::Step, landing ? 0 : qRound(34 * LIVE("bars.one")));         // TRACK_APP_FLOW_R736: "1 lampe ad gangen passer bedre midt i en sektion"
             put(T::OddEven, landing ? 0 : 24);      // (it was every fifth picture)
             put(T::OutIn, landing ? 40 : 14);
             put(T::Swap, 12);
@@ -7506,7 +7506,7 @@ void TrackEngine::r728Plan(const QSet<QString> &castSet, int beat, int beatInBar
             b.prog = b.form = false;
         }
         // TRACK_APP_LIGHT_R737: ... and one that was drawn to stand while there was no kick, or lower on the slider, pumps too when it is there
-        if (m_r737Kick && fader >= TRACK_STAND_GONE - 1e-9 && saved == false && hold == false && isBreak == false && isBuild == false
+        if (m_r737Kick && fader >= LIVE("bars.pumpfull") - 1e-9 && saved == false && hold == false && isBreak == false && isBuild == false
             && b.prog == false && b.figure != TrackBars::Roll && b.figure > 0 && r730Does(b) == TrackBarKick::Stands)
             b.pump = true;
         if (b.figure == 0)
@@ -14230,7 +14230,7 @@ quint32 TrackEngine::motionFor(const QString &group, const QString &colour,
             // it is not a partner of anything
             const QString lookPartner = r592PartnerFor(group);   // TRACK_APP_WHITETOP_R592
             const bool fitsLook = lookPartner.isEmpty() ? partners.contains(info->colour)
-                                      && (info->colour != QStringLiteral("white") || m_faderReal >= 0.90 - 1e-9)       // TRACK_APP_LIGHT_R737
+                                      && (info->colour != QStringLiteral("white") || m_faderReal >= LIVE("white.from") - 1e-9)       // TRACK_APP_LIGHT_R737
                                 : (info->colour == lookPartner || info->colour == m_colour);
             if (fitsLook && engineBannedColour(info->colour) == false)
                 fits.append(info);
@@ -15309,7 +15309,7 @@ QString TrackEngine::accentFor(const QString &colour, bool allowWhite) const
     // still one draw in four at most and never two drops running (allowWhite), and then on the wash and the
     // lasers only (r592PartnerFor, the accent group below)
     // TRACK_APP_LIGHT_R737: under 90 % none, blue, magenta and cyan neither
-    const bool whiteFits = m_faderReal >= 0.90 - 1e-9 && colour != QLatin1String("uv");
+    const bool whiteFits = m_faderReal >= LIVE("white.from") - 1e-9 && colour != QLatin1String("uv");
     if (allowWhite && whiteFits)
         partners << QStringLiteral("white");
     // of the partners the palette has, one at random - the same pair every
@@ -18985,7 +18985,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // green/magenta, a pair the rules leave out on purpose (runde 171)
         if ((sectionChanged && hold == false) || m_accentPick.isEmpty()
             || m_palette.contains(m_accentPick) == false
-            || (m_accentPick == QStringLiteral("white") && m_faderReal < 0.90 - 1e-9 && hold == false)     // TRACK_APP_LIGHT_R737: the slider came down
+            || (m_accentPick == QStringLiteral("white") && m_faderReal < LIVE("white.from") - 1e-9 && hold == false)     // TRACK_APP_LIGHT_R737: the slider came down
             || (changeColour && hold == false))
         {
             // White is punctuation, not a colour: it may be the accent about
@@ -32176,7 +32176,7 @@ void TrackEngine::r730BallColour()
 bool TrackEngine::r730WhiteAlone(const QSet<QString> &castSet, const QString &accentGroup, const QString &accentColour) const
 {
     // under 90 % white goes with blue, magenta and cyan only (engineMixesWith)
-    if (m_faderReal < 0.90 - 1e-9 && engineMixesWith().value(QStringLiteral("white")).contains(m_colour) == false)
+    if (m_faderReal < LIVE("white.from") - 1e-9 && engineMixesWith().value(QStringLiteral("white")).contains(m_colour) == false)
         return false;
     const QString white = QStringLiteral("white");
     foreach (const QString &key, castSet)
@@ -51922,7 +51922,11 @@ void TrackEngine::r493DiscoBeat(const QSet<QString> &castSet, const QString &sta
         melodic = sum / 16.0 >= 0.40;
     }
     const bool drawn = r730Runs() ? r730Ball() : varietyDraw(m_r493DiscoWait, rng);      // TRACK_APP_NEWYEAR_R730: the ball belongs to the gold
-    if (drawn == false && (r730Runs() || melodic == false || rng->bounded(100) >= 30))
+    if (drawn == false && (r730Runs() || melodic == false || rng->bounded(100) >= 30)
+        && (r730Runs() || LIVE("ball.break") <= 1.0 || rng->bounded(1000) >= int(330.0 * (LIVE("ball.break") - 1.0))))
+        return;
+    // TRACK_APP_LIVE_R741: fewer of them (under 1), or some of the breaks the draw left (over 1); at 1 no die is thrown and it is as it was
+    if (const double often = LIVE("ball.break"); often < 1.0 && r730Runs() == false && rng->bounded(1000) >= int(1000.0 * often))
         return;
     if (r493DiscoBuild(group, heads) == false)
         return;
