@@ -61,6 +61,7 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("bars.run", 0.00, 4.00, 1.0)          // farverne loeber paa barerne mens alt er taendt: for meget / for lidt
     TL_NUM("bars.pump", 0.00, 4.00, 1.0)         // barerne pumper: for meget / for lidt
     TL_NUM("bars.chase", 0.00, 4.00, 1.0)        // barernes chases (ikke kick-chase): for meget / for lidt
+    TL_NUM("bars.rest", 0.00, 1.00, 1.0)         // aldrig kun et par af barerne taendt i en periode (0 = som foer R739)
     TL_NUM("bars.kick", 0.00, 4.00, 1.0)         // kick-chasen paa barerne: for tit / for sjaeldent
     TL_NUM("bars.two", 0.00, 1.50, 1.0)          // kick-chase i to farver: for tit / for sjaeldent (0 = een farve)
     TL_NUM("bars.soft", 0.00, 3.00, 1.0)         // kick-chase hen over det svage lys paa 1 %: for tit / for sjaeldent (0 = fra)
@@ -96,12 +97,15 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_ONOFF("duet.apart")                       // barer og strober skiftes: 0 = begge paa en gang, som foer
     TL_NUM("strobe.run", 0.00, 4.00, 1.0)        // kick-chasen paa strobe-lamperne: for tit / for sjaeldent (0 = fra)
     TL_NUM("strobe.wave", 0.00, 4.00, 1.0)       // den bloede boelge paa strobe-lamperne alene, i grooves: for tit / for sjaeldent (0 = kun sammen med hovederne)
+    TL_NUM("strobe.oneway", 0.00, 1.00, 0.8)     // een strobe-lampe pr. kick: saa stor en del gaar een vej gennem rummet og starter forfra (resten frem og tilbage)
     TL_NUM("strobe.walkfrom", 0.30, 0.60, 0.35)  // een strobe-lampe pr. kick: fra hvilken ENERGY
     TL_NUM("strobe.breath", 0.00, 4.00, 1.0)     // strobe-lamperne aander i breaks: for tit / for sjaeldent (0 = fra)
     TL_NUM("strobe.breathtop", 0.20, 3.00, 1.0)  // ... lyset paa dem: for meget / for lidt
     TL_NUM("flow.length", 0.25, 2.00, 1.0)       // hvor lang tid det gamle look og det nye er om at skifte midt i en sektion: for brat (hoejere) / for langsomt
     TL_NUM("flow.kick", 0.00, 2.00, 1.0)         // hurtige kick-chases paa droppets 1: for tit / for sjaeldent (0 = fra)
     TL_NUM("flow.hole", 0.00, 2.00, 1.0)         // ... og naar kicket kommer tilbage efter et hul: for tit / for sjaeldent (0 = fra)
+    TL_NUM("lift.builds", 0.00, 1.00, 0.80)      // builds hvor barerne er slukkede foerst og taeller op mod droppet: saa mange af dem (0 = ingen)
+    TL_NUM("show.columns", 0.00, 2.00, 1.0)      // hovederne peger lige ned under en kick-chase: for tit / for sjaeldent (0 = fra)
     TL_ONOFF("flow.apart")                       // farven og hovedernes program skifter lidt efter looket: 0 = det hele paa en gang
     TL_NUM("harmony.all", 0.00, 1.50, 1.0)       // lampegrupperne spiller sammen (HARMONY), det hele: for meget / for lidt (0 = som OFF)
     TL_NUM("harmony.room", 0.00, 1.00, 1.0)      // saa langt gaar de andre ned under en kick-chase (0 = slet ikke)

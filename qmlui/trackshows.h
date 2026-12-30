@@ -70,7 +70,7 @@ struct TrackShowPlace
 
 struct TrackShow
 {
-    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Blink, Orbit, Net, Count };
+    enum Id { None = 0, One, Ball, Horizon, Ring, Snake, Two, Line, March, Flower, Prop, Hop, Climb, Blink, Orbit, Net, Columns, Count };
     int id = None;
     int who[TRACK_FIG_HEADS] = { 0, 1, 2, 3, 4, 5, 6 };      // which of the seven places each head has (trackShowShare())
     int spot = TrackParty::Middle;   // TRACK_APP_PARTY_R731: where in the room it stands (trackShowParty())
@@ -79,9 +79,11 @@ struct TrackShow
     TrackShowSeen seen;              // TRACK_APP_SHELF_R733: the heads that do not see their place (trackShowSees())
 };
 
+#include "trackcolumns.h"                // TRACK_APP_LIFT_R739
+
 inline const char *trackShowName(int id)
 {
-    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb", "blink", "orbit", "net" };
+    static const char *const names[TrackShow::Count] = { "", "one", "ball", "horizon", "ring", "snake", "two", "line", "march", "flower", "prop", "hop", "climb", "blink", "orbit", "net", "columns" };
     return id > TrackShow::None && id < TrackShow::Count ? names[id] : "";
 }
 inline int trackShowOf(const char *name)
@@ -290,6 +292,8 @@ inline TrackShowPlace trackShowMiddle(const TrackShow &s, int i, double b)
 /** ... and where it is (TRACK_APP_PARTY_R731) */
 inline TrackShowPlace trackShowAt(const TrackShow &s, int i, double b)
 {
+    if (s.id == TrackShow::Columns)      // TRACK_APP_LIFT_R739
+        return trackColumnAt(i);
     TrackShowPlace p = trackShowMiddle(s, i, b);
     TrackPartyFrame f;
     if (s.spot != TrackParty::Middle && s.id != TrackShow::Flower && s.id != TrackShow::Climb && trackShowParty(s.id, s.spot, &f))
@@ -333,6 +337,12 @@ inline bool trackShowTo(int dmx, const TrackShowPlace &p, int *pan16, int *tilt1
     const TrackAimHead *h = trackAimHead(dmx);
     if (h == nullptr)
         return false;
+    if (std::hypot(p.x - (h->x + h->dx) * TRACK_AIM_WIDE, p.y - (h->y + h->dy) * TRACK_AIM_LONG) < 0.02 && p.z < h->high)
+    {
+        *pan16 = panNow;                 // TRACK_APP_LIFT_R739: straight down, whichever way it is turned: only the tilt goes
+        *tilt16 = trackShowTilt16(*h, h->lean + h->dLean);
+        return true;
+    }
     double b = 0.0, o = 0.0, best = 1e9;
     trackShowLook(*h, p, &b, &o);
     const double pNow = panNow / 65536.0 * TRACK_AIM_PAN, tNow = (tiltNow / 256.0 - 128.0) * trackAimRange(*h) / 256.0;
@@ -418,7 +428,7 @@ inline void trackShowShare(TrackShow *s)
     const int H = TRACK_FIG_HEADS;
     for (int i = 0; i < H; i++)
         s->who[i] = i;
-    if (s->id == TrackShow::Net)             // TRACK_APP_NET_R733: a way of its own for each
+    if (s->id == TrackShow::Net || s->id == TrackShow::Columns)              // TRACK_APP_NET_R733: a way of its own for each
         return;
     if (s->id == TrackShow::None || s->id == TrackShow::One || s->id == TrackShow::Ball || s->id == TrackShow::Hop || s->id == TrackShow::Blink || s->id == TrackShow::Orbit)
         return;                      // (all on one place; his own lamps; the hop: the four to the left and the three over the bar side, who are
@@ -490,6 +500,8 @@ inline void trackShowSees(TrackShow *s)
 {
     const double way = s->way;
     s->seen = TrackShowSeen();
+    if (s->id == TrackShow::Columns)     // TRACK_APP_LIFT_R739: they are where they are seen
+        return;
     TrackShowSeen seen;
     const bool strict = s->id == TrackShow::One || s->id == TrackShow::Two || s->id == TrackShow::Snake;
     const bool moves = strict || s->id == TrackShow::Ring || s->id == TrackShow::Line || s->id == TrackShow::March || s->id == TrackShow::Prop || s->id == TrackShow::Ball;

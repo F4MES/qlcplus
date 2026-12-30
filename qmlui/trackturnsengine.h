@@ -150,6 +150,12 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
             r733TurnsEnd(QStringLiteral("part"));
     }
     {
+        if (m_r729.id == TrackShow::Columns && m_r741.pumps)   // TRACK_APP_LIFT_R739: seven columns that pump together
+        {
+            t.wants = false;
+            if (t.mode == TrackTurns::Kicks && keep == false)
+                r733TurnsEnd(QStringLiteral("columns"));
+        }
         // (TRACK_APP_DUET_R734: as soon as the heads are free for it - they may be in the last bar of something else as it begins)
         if (may && t.wants && keep == false && kicks >= 12 && t.mode != TrackTurns::Kicks && r735With())
         {
