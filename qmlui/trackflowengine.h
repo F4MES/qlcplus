@@ -68,7 +68,9 @@ void TrackEngine::r736Beat(int beat, int beatInBar, int secStart, int secEnd, bo
             chance = TrackFlow::onHole(fader, kind == 3) * LIVE("flow.hole");
         chance *= qMin(1.0, qMax(LIVE("bars.kick"), LIVE("strobe.run")));
     }
-    if (chance > 0.0 && double((r728Dice(beat, 41, m_motionCursor, int(m_audKick.count()), 0x6ed9eba1u) >> 5) % 1000u) < 1000.0 * chance)
+    // (TRACK_APP_LIFT_R739: thrown a beat or two before it, where the heads were to know)
+    const quint32 thrown = m_r741.toldFor == beat && other == false && next == false ? m_r741.told : (r728Dice(beat, 41, m_motionCursor, int(m_audKick.count()), 0x6ed9eba1u) >> 5) % 1000u;
+    if (chance > 0.0 && double(thrown) < 1000.0 * chance)
     {
         f.on = true;
         f.from = beat;

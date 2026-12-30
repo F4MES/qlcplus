@@ -798,12 +798,14 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             }
         }
         const bool glints = h.glints && h.goes, onBall = glints || (isShown && m_showBall && his3);
-        if (glints)
+        const bool sharp = glints || (isShown && waits == false && m_show.id == TrackShow::Columns && m_showOpen == false);      // TRACK_APP_LIFT_R739
+        if (sharp)
             beamOf(uni, h, true);
         else if (h.tight)
             beamOf(uni, h, false);
-        h.tight = glints;
+        h.tight = sharp;
         const bool dark = onBall || h.home || (shown && his3 && show.id == TrackShow::Orbit && showNow < TRACK_SHOW_LANDS);
+        const bool columns = shown && onBall == false && show.id == TrackShow::Columns;       // TRACK_APP_LIFT_R739
         const TrackShowPlace place = onBall ? trackShowBall(1.0)
                                    : blinks ? TrackShowPlace{ m_hop.of(i).x, m_hop.of(i).y, TRACK_AIM_PERSON, trackHopTeam(i, m_hop.teams) == m_hop.lit ? 1.0 : 0.0 }
                                    : shown ? trackShowAt(show, i, showNow) : TrackShowPlace{ 0.0, 0.0, 0.0, 1.0 };       // TRACK_APP_HEADSHOWS_R729
@@ -842,7 +844,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             }
             else if (shown)
             {
-                if (blinks)              // the nearest way, always (TRACK_APP_HOP_R733)
+                if (blinks || columns)   // the nearest way, always (TRACK_APP_HOP_R733)
                 {
                     pan = int(h.pan16);
                     tilt = int(h.tilt16);
@@ -895,13 +897,15 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
                 h.turns = true;          // TRACK_APP_BALL_R733: ... and to the ball and from it
                 h.dims = h.keeps < 0.02 ? 0.0 : h.dims;
             }
+            if (columns && std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) > 2.0 * 256.0)
+                h.turns = true;          // TRACK_APP_LIFT_R739: down in the dark, never a lit swing
             if (hops || h.turns)         // TRACK_APP_HEADSHOWS_R729: in the dark, as fast as they can
                 h.gapFor = std::fmax(HEADS_HOP_MS, 1.5 * 1000.0 / 256.0 * std::fmax(std::fabs(h.gapPan) / HEADS_PAN, std::fabs(h.gapTilt) / HEADS_TILT));
         }
         double toPan = h.rawPan, toTilt = h.rawTilt;
         if (h.gapMs < h.gapFor)
         {
-            if (dark == false || h.turns == false || h.dims <= 0.0)      // (TRACK_APP_BALL_R733: first the light, then the mirror)
+            if ((dark == false && columns == false) || h.turns == false || h.dims <= 0.0)      // (TRACK_APP_BALL_R733: first the light, then the mirror)
                 h.gapMs += tick;
             const double u = trackFigBound(0.0, h.gapMs / h.gapFor, 1.0);
             const double left = 1.0 - trackFigSmooth(u), run = u * (1.0 - u) * (1.0 - u) * h.gapFor / tick;
@@ -915,7 +919,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             h.turns = false;
             h.home = false;              // TRACK_APP_BALL_R733
         }
-        h.dims = h.turns ? std::fmax(0.0, h.dims - tick / 200.0) : 1.0;
+        h.dims = h.turns ? std::fmax(0.0, h.dims - tick / (columns ? 100.0 : 200.0)) : 1.0;
         if (hops && h.stands)            // (TRACK_APP_HEADSHOWS_R729: it comes to rest where it is)
         {
             toPan = h.pan16 + 0.75 * h.panWay;
@@ -940,7 +944,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             const double there = r730His ? trackFigBound(0.0, (8.0 - r730Off) / 5.0, 1.0)              // TRACK_APP_DRAMA_R732: degrees
                                          : trackShowKeeps(trackShowBeside(h.dmx, place, h.pan16, h.tilt16));
             const bool comes = h.gapMs < h.gapFor;
-            keeps = place.light * (comes && hops == false ? (h.turns ? std::fmax(there, h.dims) : 1.0) : there);
+            keeps = place.light * (comes && hops == false ? (h.turns ? std::fmax(columns ? qMax(0.08, h.gapMs < 0.9 * h.gapFor ? 0.0 : there) : there, h.dims) : 1.0) : there);
         }
         const double full = keeps * (m_showOpen ? 1.0 : m_part);
         h.slow = h.slow && (glints || h.home || h.keeps < full - 0.01);

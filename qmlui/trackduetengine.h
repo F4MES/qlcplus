@@ -34,6 +34,56 @@ bool TrackEngine::r738Low() const
     return m_r735.open && TrackEnsemble::early(m_faderNow, m_r735.tune.low) && m_faderNow >= LIVE("strobe.walkfrom") - 1e-9 && m_r734.open && (m_r734.kind == 1 || m_r734.kind == 3);
 }
 
+void TrackEngine::r740Burst(int beat, int dropBar, qreal fader, bool stays)
+{
+    // TRACK_APP_STROBES_R739 (Tobias 12-30: the double blink and all six "mere"): in a drop's first four bars, one beat at a time and on real kicks, beside the
+    // landing's own (which is as it was): one lamp's sixteenths, and all six once more on the third bar's 1
+    R734Duet &d = m_r734;
+    const int in = dropBar * 4 + d.inBar, count = int(m_audKick.count());
+    if (in < 2 || in > 15 || stays || d.kick == false || (d.both == false && d.duty != 2) || landBurstNow() || miniLandNow() || dropFormCalm() || m_formNow == DF_HALFTIME)
+        return;
+    const auto dice = [&](int salt) { return r728Dice(beat - d.inBar, salt, 0, count, 0x923f82a4u) >> 5; };
+    if (in == 8 && double(dice(41) % 1000u) < 1000.0 * TrackDuet::again(fader, m_dropSize) * LIVE("strobe.land"))
+        d.burst = 2;
+    else if (d.inBar == (in < 4 ? 2 : 1) + int(dice(42) % 2u) && double(dice(43) % 1000u) < 1000.0 * TrackDuet::blinks(fader) * LIVE("strobe.lamps"))
+        d.burst = 1;
+    else
+        return;
+    d.burstAt = beat;
+    if (m_testTrack == false)
+        logSignal(QStringLiteral("sig:duet:%1@%2").arg(d.burst == 2 ? QStringLiteral("all") : QStringLiteral("blink")).arg(beat));
+}
+
+bool TrackEngine::r740Build(int secStart, qreal fader) const
+{
+    return m_r734.open && LIVE("strobe.build") >= 0.5 && m_formWild == false
+        && double((r728Dice(secStart, 44, 0, int(m_audKick.count()), 0xab1c5ed5u) >> 5) % 1000u) < 1000.0 * TrackDuet::rushes(fader);
+}
+
+bool TrackEngine::r740Climbs(const QString &group) const
+{
+    // (ROOM, 12-30: a build's one lamp and the run had 3 to 5 % light)
+    const R734Duet &d = m_r734;
+    return d.climb > 0.0 && group == d.strobes && d.open && d.kind == 2 && d.lit && (d.takes == false || d.rush) && m_startScene == false && m_lastStage == 0
+        && r536Owns(group) == false && dropFormOwns(group) == false && m_formWild == false && m_r498RushState == 0;
+}
+
+int TrackEngine::r740Place(int index) const
+{
+    const QVector<int> &depth = m_r734.depth;
+    return depth.isEmpty() || depth.first() <= depth.last() ? index : int(depth.count()) - 1 - index;
+}
+
+int TrackEngine::r740Lamp() const
+{
+    const R734Duet &d = m_r734;
+    const int n = int(d.depth.count());
+    if ((d.oneWay && d.figure == TrackDuet::Walk) == false)
+        return TrackDuet::pingpong(d.run, n);
+    const int step = TrackDuet::oneWay(d.run, d.first, n);
+    return step < 0 ? -1 : r740Place(step);
+}
+
 int TrackEngine::r734Pin(int beat, int secEnd) const
 {
     // a drop's form that is made for one of them
@@ -92,6 +142,10 @@ void TrackEngine::r734Beat(int beat, int beatInBar, int secStart, int secEnd, bo
     }
     const bool jumped = d.beat >= 0 && beat != d.beat + 1 && beat != d.beat;
     d.beat = beat;
+    d.inBar = beatInBar;                 // TRACK_APP_STROBES_R739
+    d.toDrop = isBuild && nextState == QStringLiteral("drop") ? beatsToNext : 0;
+    d.burst = 0;
+    d.climb = isBuild && nextState == QStringLiteral("drop") && beatsToNext > 0 && secEnd > secStart ? TrackDuet::climbs(double(beat + 1 - secStart) / double(secEnd - secStart)) : 0.0;
     d.fresh = false;
     d.both = true;
     d.open = quiet == false && r734Open(beat, fader);
@@ -177,6 +231,7 @@ void TrackEngine::r734Beat(int beat, int beatInBar, int secStart, int secEnd, bo
         }
         d.both = d.lands || (d.changed && beat - d.from < TrackDuet::overlap(fader));
         d.next = d.lands ? d.land : -1;
+        r740Burst(beat, dropBar, fader, stays);
     }
     else
     {
@@ -302,15 +357,27 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
     const QString key = d.strobes;
     const TrackGroup &g = m_groups.value(key);
     const int n = int(g.parts.count());
-    d.takes = d.swells = false;
+    d.takes = d.swells = d.rush = d.steps = false;
     d.lit = castSet.contains(key) && darkGroups.contains(key) == false;
     d.barsLit = castSet.contains(d.bars) && darkGroups.contains(d.bars) == false;
-    if (d.open == false || d.kind < 1 || d.kind == 2 || key.isEmpty() || castSet.contains(key) == false || n < 4 || int(g.fixtures.count()) != n || g.hasDimmer == false
+    const bool rush = d.kind == 2 && d.lit && d.toDrop > 0 && d.toDrop <= 8 && hold == false && m_r730d.dark == false && r740Build(secStart, fader);
+    if (d.open == false || d.kind < 1 || (d.kind == 2 && rush == false) || key.isEmpty() || castSet.contains(key) == false || n < 4 || int(g.fixtures.count()) != n || g.hasDimmer == false
         || (dropFormOwns(key) && m_formNow != DF_HALFTIME && (d.pin == 2 || d.lands)) || r536Owns(key) || m_r730Snake.live || r707Away(key) || m_r498RushState != 0)
         return;
     if (r734Row(key) == false)
         return;
-    if (d.kind == 3 && d.lands && beat - d.from < (fader >= 0.56 && m_dropSize >= 0.40 ? 8 : 4) && (beat == d.from || r501KickAt(beat, false) != 0 || landBurstNow()))      // (TRACK_APP_STROBES_R738: no lamp stands through a beat without a kick)
+    if (rush)
+    {
+        // TRACK_APP_STROBES_R739: four lamps a beat, away from the DJ, and then the dark. The row is its own from two bars before: a lamp that is only then
+        // switched on comes up too slowly for a sixteenth. Up to the run it is the build's one lamp, to and fro
+        d.takes = d.rush = true;
+        d.two = false;
+        return;
+    }
+    const bool lands = d.kind == 3 && d.lands && beat - d.from < (fader >= 0.56 && m_dropSize >= 0.40 ? 8 : 4);
+    const bool steps = lands && beat > d.from && fader < 0.75 - 1e-9 && landBurstNow() == false;       // (a lamp a kick there: the walk's own way through the room)
+    d.steps = steps;
+    if (steps == false && d.burst == 0 && d.kind == 3 && d.lands && beat - d.from < (fader >= 0.56 && m_dropSize >= 0.40 ? 8 : 4) && (beat == d.from || r501KickAt(beat, false) != 0 || landBurstNow()))      // (TRACK_APP_STROBES_R738: no lamp stands through a beat without a kick)
         return;                          // the landing's own bar or two (tick(): impactBars), its burst on the 1 (runde 359, R480): not ours to touch
     const int line = d.kind * 100000 + (d.kind == 3 ? d.from : m_r733On ? r733Last(beat) : secStart + (beat - secStart) / 32 * 32);
     int kicks = 0;
@@ -319,7 +386,7 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
     // TRACK_APP_FLOW_R736: the run is there when there is a fast kick-chase, and only then
     const bool runs = m_r736.on && (d.figure == T::Run || beat - m_r736.from < (m_r736.drop ? 10 : 2)) && fader >= TRACK_FLOW_LAMPS && kicks >= 4 && LIVE("strobe.run") > 0.0
                    && m_formNow != DF_HALFTIME;
-    const bool walks = r738Low() || (d.kind == 3 && m_formNow == DF_HALFTIME);           // TRACK_APP_STROBES_R738: the walk and nothing else
+    const bool walks = r738Low() || (d.kind == 3 && m_formNow == DF_HALFTIME) || steps;           // TRACK_APP_STROBES_R738: the walk and nothing else
     if (runs && d.figure == T::Run)
         d.line = line;
     if ((d.line != line && hold == false && (d.lit || d.figure == T::None)) || next || d.figure == T::None || (hold == false && runs != (d.figure == T::Run)))
@@ -337,7 +404,7 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
             put(T::Pairs, d.kind == 3 ? (fader < 0.60 ? 30.0 : 12.0) : fader < 0.55 - 1e-9 ? 40.0 : 26.0);
         // TRACK_APP_STROBES_R738 (Tobias 12-30: "Den bloede boelge: mere"): the lamps' own, whether the heads have one or not
         if (d.kind == 1 && walks == false && fader >= 0.55 - 1e-9 && fader < 0.995)
-            put(T::Wave, LIVE("strobe.wave") * (m_r735.isFull ? 0.5 : 1.0) * (86.4 - 64.8 * TrackFlow::line(fader, 0.60, 0.90)));
+            put(T::Wave, LIVE("strobe.wave") * (m_r735.isFull ? 0.5 : 1.0) * T::waves(fader));      // (R739: "op til 95 %")
         if (d.kind == 3 && runs == false && walks == false)
         {
             put(T::Half, fader >= 0.845 && kicks >= 14 ? 9.0 : 0.0);
@@ -360,9 +427,14 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
         d.colours = d.figure == T::Run ? (die < 40 ? T::Soft : die < 65 ? T::EveryKick : T::One) : d.figure == T::Pump || d.figure == T::Wave ? T::One : die < 30 ? T::EveryKick : T::One;
         d.turned = ((dice >> 17) & 1u) != 0;
         d.swellDraw = ((dice >> 19) % 100u) < 60;
+        const bool was = d.oneWay && d.last == T::Walk;
+        d.oneWay = double((r728Dice(line, 45, d.run & 7, int(m_audKick.count()), 0xd807aa98u) >> 5) % 1000u) < 1000.0 * LIVE("strobe.oneway");      // once a look
+        if (was == false || d.oneWay == false || d.figure != T::Walk)
+            d.first = -1;                // (one way again: it goes on through the room)
         if (m_testTrack == false)
-            logSignal(QStringLiteral("sig:duet:figure:%1:%2@%3").arg(QString::fromLatin1(TrackDuet::name(d.figure))).arg(d.colours).arg(beat));
+            logSignal(QStringLiteral("sig:duet:figure:%1:%2@%3").arg(d.figure == T::Walk && d.oneWay ? QStringLiteral("oneway") : QString::fromLatin1(TrackDuet::name(d.figure))).arg(d.colours).arg(beat));
     }
+    d.steps = d.kind == 3 && d.lands && d.figure == T::Walk && fader < 0.75 - 1e-9;          // (seen as well there: r735Level())
     d.takes = true;
     d.two = false;                       // (r734Colour() says)
 }
@@ -377,6 +449,12 @@ void TrackEngine::r734Join()
         return;
     // both of them lit, and the bars have a kick-chase: it is one run, past the lamps as fast as down the row. Else the run is not for two
     const int n = int(d.depth.count());
+    if (d.rush)
+    {
+        d.shown = TrackDuet::Run;
+        m_r730Wave.lag.insert(d.strobes, QVector<qreal>(n, 0.0));
+        return;
+    }
     d.shown = d.figure;
     d.comes.resize(n);
     for (int i = 0; i < n; i++)
@@ -397,6 +475,15 @@ void TrackEngine::r734Join()
         for (int i = 0; one && i < n; i++)
             d.comes[i] = TrackBarKick::pace(m_r728.value(d.bars).figure, m_faderNow) * TrackTurns::beside(d.metres.at(i), at.constData(), int(at.count()));
     }
+    // TRACK_APP_STROBES_R739: the walk one way begins by the DJ, on a bar's 1 (or with the kick after the landing's own), and anew when something else has had the lamps
+    if (d.shown == TrackDuet::Walk && d.oneWay && d.lit)
+    {
+        if (d.walked != d.beat && d.walked != d.beat - 1)
+            d.first = -1;
+        if (d.first < 0 && (d.inBar == 0 || d.lands))
+            d.first = d.kick ? d.run : d.run + 1;
+        d.walked = d.beat;
+    }
     {
         m_r730Wave.lag.insert(d.strobes, QVector<qreal>(d.depth.count(), 0.0));      // every lamp on its own part, one kick one hit (r730WaveOn())
     }
@@ -406,7 +493,7 @@ void TrackEngine::r734Beside()
 {
     // after the heads' own: beside a walk the heads swell nearest to the lamp
     R734Duet &d = m_r734;
-    d.swells = d.takes && d.lit && d.swellDraw && LIVE("duet.together") > 0.0 && (d.figure == TrackDuet::Walk || d.figure == TrackDuet::Pairs) && m_r733Turns.mode == TrackTurns::None
+    d.swells = d.takes && d.rush == false && d.lit && d.swellDraw && LIVE("duet.together") > 0.0 && (d.figure == TrackDuet::Walk || d.figure == TrackDuet::Pairs) && m_r733Turns.mode == TrackTurns::None
           && m_r730Wave.on == false && m_r712Group.isEmpty() == false && m_r729.id != TrackShow::Blink && m_r729.id != TrackShow::Hop && m_r729.id != TrackShow::Ball
           && r730WaveOn(m_r712Group) == false && m_faderNow >= 0.50;
 }
@@ -417,8 +504,19 @@ double TrackEngine::r734Lamp(int index, qreal pump) const
     const int n = int(d.depth.count());
     if (index < 0 || index >= n)
         return pump;
+    if (d.rush && d.toDrop > 3)
+        return TrackDuet::pingpong(d.beat, n) == index ? qMin(1.0, qMax(double(pump) * d.keeps, d.climb)) : 0.0;
+    if (d.rush)
+        return m_beatMs <= 0.0 ? 0.0 : TrackDuet::rush(double(m_clock.elapsed() - m_beatStartMs) / m_beatMs + 3 - d.toDrop, r740Place(index), n);
     if (d.figure == TrackDuet::Breath)
         return r738Lamp(index);          // TRACK_APP_STROBES_R738
+    if (r740BurstNow())
+    {
+        // the music's sixteenths, and the lamp alone blinks twice whatever they are
+        const double at = m_beatMs <= 0.0 ? 1.0 : double(m_clock.elapsed() - m_beatStartMs) / m_beatMs * 2.0;
+        const double twice = d.burst == 1 && at >= 0.0 && at < 2.0 && at - std::floor(at) < 0.20 ? 1.0 : 0.0;
+        return d.burst == 2 ? pump : qMax(0, r740Lamp()) == index ? qMax(pump, twice) : 0.0;
+    }
     if (m_landSixteenths && blink16Now())            // the landing's sixteenths: one lamp of the row has them
         return TrackDuet::pingpong(d.run, n) == index ? pump : 0.0;
     if (landBurstNow())
@@ -426,6 +524,8 @@ double TrackEngine::r734Lamp(int index, qreal pump) const
     if (m_beatMs <= 0.0 || d.kickMs < 0)
         return 0.0;
     const double t = double(m_clock.elapsed() - d.kickMs) / m_beatMs, gap = d.wasMs < 0 ? 99.0 : double(d.kickMs - d.wasMs) / m_beatMs;
+    if (d.shown == TrackDuet::Walk && d.oneWay)
+        return r740Lamp() == index ? TrackDuet::fall(t, 0.22, 0.17) : 0.0;
     const double light = TrackDuet::lamp(d.shown, index, n, d.comes.value(index), d.order.at(index), d.run, t, gap);
     return d.two && d.colours == TrackDuet::Soft && d.shown == TrackDuet::Run ? qMax(TRACK_DUET_SOFT, light) : light;
 }
@@ -440,7 +540,7 @@ double TrackEngine::r734Head(int index) const
         return 1.0;
     double most = TRACK_DUET_NEAR;
     for (int i = 0; i < n; i++)
-        if (d.figure == TrackDuet::Walk ? TrackDuet::pingpong(d.run, n) == i : d.order.at(i) / 2 == d.run % qMax(1, (n + 1) / 2))
+        if (d.figure == TrackDuet::Walk ? r740Lamp() == i : d.order.at(i) / 2 == d.run % qMax(1, (n + 1) / 2))
             most = qMax(most, TrackDuet::beside(y * TRACK_AIM_LONG - d.metres.at(i)));
     return most;
 }
@@ -450,7 +550,7 @@ quint32 TrackEngine::r734Colour(const QString &key, const QString &colour, quint
     // two colours that are the look's own two: one a kick, or the run over the weak light in the other one
     R734Duet &d = m_r734;
     d.two = false;
-    if (key != d.strobes || d.takes == false || d.colours == TrackDuet::One || splitScene != Function::invalidId() || m_doc == nullptr || m_override.isEmpty() == false
+    if (key != d.strobes || d.takes == false || d.rush || d.colours == TrackDuet::One || splitScene != Function::invalidId() || m_doc == nullptr || m_override.isEmpty() == false
         || m_overrideSet.isEmpty() == false || layerGroup(key) || autoFadeGroup(key) || m_mixGlide || m_mixing)
         return splitScene;
     const QString white = QStringLiteral("white");

@@ -209,7 +209,7 @@ void TrackEngine::r735Look(const QSet<QString> &castSet, const QSet<QString> &da
     if (m_r733Turns.mode == TrackTurns::Duel)
         barsDo = qMin(barsDo, int(E::Pumps));                    // they answer each other, two kicks each: nobody makes room, each has its own
     const int room = qMax(barsDo, lampsDo);
-    const bool with = m_r733Turns.mode == TrackTurns::Kicks || r730WaveOn(heads);
+    const bool with = m_r733Turns.mode == TrackTurns::Kicks || r730WaveOn(heads) || m_r729.id == TrackShow::Columns;      // (TRACK_APP_LIFT_R739: seven columns)
     m.alone = lampsLit && barsLit == false && ani == false;
     // ---- what that leaves for the others. A landing has everything
     const bool lands = m.kind == 3 && m_r734.lands;
@@ -336,9 +336,15 @@ void TrackEngine::r735Look(const QSet<QString> &castSet, const QSet<QString> &da
 double TrackEngine::r735Level(const QString &key, double level, qreal fader)
 {
     // (one lamp of the strobe row at a time has to be seen: a fault of R734, with HARMONY on or off)
-    if (key == m_r734.strobes && m_r734.takes && m_r734.lit && m_r734.lands == false && m_r734.shown != TrackDuet::Pump && m_r734.shown < TrackDuet::Wave && m_r734.kind != 0 && level > 0.0)
+    if (r740Climbs(key) && level > 0.0)          // TRACK_APP_STROBES_R739
+    {
+        const double seen = qMin(1.0, qMax(level, TrackDuet::seen(fader)) * m_r735.tune.walk);
+        m_r734.keeps = seen > level ? level / seen : 1.0;
+        level = qMax(level, seen);
+    }
+    else if (key == m_r734.strobes && m_r734.takes && m_r734.lit && (m_r734.lands == false || m_r734.steps || m_r734.burst == 1) && m_r734.shown != TrackDuet::Pump && m_r734.shown < TrackDuet::Wave && m_r734.kind != 0 && level > 0.0)
         level = qMin(1.0, qMax(level, TrackDuet::seen(fader)) * m_r735.tune.walk) * (r738Low() ? TrackEnsemble::walks(fader, LIVE("strobe.walkfrom")) : 1.0);
-    if (key == m_r734.strobes && m_r734.takes && m_r734.figure == TrackDuet::Breath)         // TRACK_APP_STROBES_R738
+    if (key == m_r734.strobes && m_r734.takes && m_r734.rush == false && m_r734.figure == TrackDuet::Breath)         // TRACK_APP_STROBES_R738
         return level > 0.0 ? qBound(0.0, TrackBreath::top(fader) * LIVE("strobe.breathtop"), 1.0) : 0.0;
     R735Room &m = m_r735;
     m.raw.insert(key, level);

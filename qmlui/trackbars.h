@@ -102,6 +102,21 @@ struct TrackBars
         }
     }
 
+    // TRACK_APP_BARS_R739: how many steps in a row the same bars are lit, at the most (a turn at an end, the two on the shelf)
+    static int holds(int figure, int bars, unsigned shelf)
+    {
+        int most = 1, now = 1;
+        for (int s = 1; s <= 2 * steps(figure, bars); s++)
+        {
+            bool same = true;
+            for (int b = 0; b < bars; b++)
+                same = same && lit(figure, bars, s, b, shelf) == lit(figure, bars, s - 1, b, shelf);
+            now = same ? now + 1 : 1;
+            most = now > most ? now : most;
+        }
+        return most;
+    }
+
     // the slow one ("de chases hvor de 'ruller' langsomt er fine nok"): a soft swell that rolls along the row and round again. part: how far
     // it is in its round, 0 .. 1. Always at least three bars in the light, and none of them quite dark
     static double roll(int bars, double part, int bar, bool back)

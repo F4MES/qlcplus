@@ -54,6 +54,7 @@
 #include "trackduet.h"       // TRACK_APP_DUET_R734
 #include "trackbreath.h"     // TRACK_APP_STROBES_R738
 #include "trackflow.h"       // TRACK_APP_FLOW_R736
+#include "tracklift.h"       // TRACK_APP_LIFT_R739
 #include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
 #include "trackbarsink.h"   // TRACK_APP_BARS_R731
 #include "trackbarkick.h"   // TRACK_APP_BARS_R731
@@ -3177,6 +3178,13 @@ private:
         unsigned shelf = 0;
     };
     QMap<QString, R728Bars> m_r728;
+    // TRACK_APP_BARS_R739: never one, two or three bars alone for three beats (see r739Look)
+    struct R739Bars { quint64 look = 0; quint32 lit = 0; int since = 0; int out = -1; qint64 ms = 0; qreal share = 1.0; bool stand = false; };
+    QHash<QString, R739Bars> m_r739;
+    bool r739On(const QString &group) const;
+    bool r739Fades(const QString &group) const;
+    void r739Look(const QString &group, const TrackMove &move, int beat, int secStart, const QVector<qreal> &mask);
+    void r739Row(const QString &group, QVector<qreal> &mask) const;
     bool m_r737Kick = false;             // TRACK_APP_LIGHT_R737: a real kick in half of the next four bars' beats or more
     int m_r728Drawn = 0;                 // R724's draw for this part; m_r724Man is what the picture makes of it
     void r728Plan(const QSet<QString> &castSet, int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild,
@@ -3442,7 +3450,7 @@ private:
     int m_miniLandLast = -100;
     qreal m_miniSize = 0.0;
     bool miniLandNow() const { return m_miniLandUntil >= 0 && m_curBeat >= 0 && m_curBeat <= m_miniLandUntil; }
-    bool blink16Now() const { return landBurstNow() || miniLandNow(); }
+    bool blink16Now() const { return landBurstNow() || miniLandNow() || r740BurstNow(); }
     qreal m_nextDropSize = 1.0;          // R362_BUILD_SIZE: the size of the drop this build leads into (1 without curves)
     int m_nextDropBeat = -1;             // R363_NEXT_DROP: the next drop flag ahead (trackmanager), -1 none
     int m_landBurstFrom = -1;            // R363_LOOP_LAND: the beat the landing burst began
@@ -4255,8 +4263,19 @@ public:
         int shown = 0;
         quint32 scene = quint32(-1);
         QVector<QList<SceneValue> > codes[2];
+        // TRACK_APP_STROBES_R739: the walk one way (the kick its first lamp had), the run before a drop, and the blinks of a drop's first bars
+        bool oneWay = true, rush = false;
+        double climb = 0.0, keeps = 1.0; // the least a build's one lamp has now, and what its own pump is of the level it has for that
+        bool steps = false;
+        int first = -1, walked = -9, inBar = 0, toDrop = 0, burst = 0, burstAt = -1;      // burst: 1 one lamp, 2 all of them
     };
     R734Duet m_r734;
+    void r740Burst(int beat, int dropBar, qreal fader, bool stays);
+    bool r740Build(int secStart, qreal fader) const;            // the build's last beats have the run
+    bool r740Climbs(const QString &group) const;                // the strobe lamps in a build into a drop: they are seen
+    int r740Lamp() const;                                       // which lamp of the row the walk is on (-1: none yet)
+    int r740Place(int index) const;                             // a lamp's number from the DJ, in the row's order
+    bool r740BurstNow() const { return m_r734.burst > 0 && m_r734.takes && m_r734.burstAt == m_curBeat; }
     /* TRACK_APP_STROBES_R738: the strobe lamps breathe in a break (trackbreath.h, trackbreathengine.h) */
     struct R738Breath
     {
@@ -4382,6 +4401,34 @@ public:
     bool r730WaveDraw(int beat, int start, int secStart, int secEnd, int kind, const QString &nextState, qreal fader);
     void r730WaveJoin(const QSet<QString> &castSet, const QString &heads, bool isBreak, qreal fader);
     void r730WaveEnd(const QString &why);
+    /* TRACK_APP_LIFT_R739: a build that builds, and the heads under a kick-chase (tracklift.h, trackcolumns.h, trackliftengine.h) */
+    struct R741Lift
+    {
+        QString track, key;              // the laser bars
+        bool on = false, was = false;    // ... were lit before it
+        int sec = -1, from = -1, drop = -1;
+        qint64 backMs = -1;              // it ended before its drop: the bars come back over a bar, from this moment ...
+        double part = 0.0;               // ... and from this
+        double gives = 1.0, gave = 1.0;  // the heads' light, this beat and the one before
+    };
+    R741Lift m_r741Lift;
+    void r741Lift(const QSet<QString> &castSet, int beat, int secStart, bool isBuild, qreal fader, bool quiet, bool hold);
+    bool r741Moves(const QString &key) const;
+    qreal r741WaveAt(const QString &group, int index, qreal pump);
+    struct R741Columns
+    {
+        QString track;
+        bool on = false;                 // they stand, or go down
+        bool wants = false, pumps = false, calm = false;
+        int part = -1, early = -1;       // the beat this kick-chase began on; one that is about to
+        int turn = 0;                    // his NEXTs
+        int toldFor = -1;                // the die of a beat that is coming (r736Beat())
+        quint32 told = 0;
+    };
+    R741Columns m_r741;
+    bool r741Comes(int beat, int secStart, int secEnd, qreal fader, bool drop);
+    void r741Dice(int part);
+    bool r741Columns(int beat, int beatInBar, int secStart, int secEnd, int kind, int dropBar, qreal fader, bool next);
     qreal r730WaveAt(const QString &group, int index, qreal pump);       // this lamp's pump now, where the group's is `pump`
     int r712Whole(const QString &key, quint32 aim) const;    // TRACK_APP_WHOLEFIGURE_R712: the beats of one whole round of what they draw now
     void r493EaseRelease(quint32 fid);

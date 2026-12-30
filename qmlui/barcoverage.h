@@ -21,6 +21,20 @@ struct TrackBarCoverage
     bool compact = true;
     bool moving = false;
     std::vector<unsigned> previousMasks;
+    // TRACK_APP_BARS_R739: how many steps in a row the same bars, half the row or less, are the only ones lit (0: never so few)
+    int fewHold = 0, fewNow = 0;
+    std::vector<int> fewBars;
+
+    void addBars(const std::vector<int> &on)
+    {
+        int count = 0;
+        for (int v : on)
+            count += v ? 1 : 0;
+        const bool few = count > 0 && 2 * count <= int(on.size()) && on.size() >= 4;
+        fewNow = few ? (on == fewBars ? fewNow + 1 : 1) : 0;
+        fewBars = on;
+        fewHold = std::max(fewHold, fewNow);
+    }
     bool known = false;
     bool whole = true;
     int minEyes = 8;             // minimum on any LIT bar; dark bars are allowed

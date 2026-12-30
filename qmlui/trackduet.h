@@ -91,6 +91,41 @@ struct TrackDuet
         }
     }
 
+    /** TRACK_APP_STROBES_R739 (Tobias 12-30: "... gaar en lampe pr. kick gennem rummet, og saa starter forfra"): the walk one way. The number from the DJ of the
+     *  lamp that has this kick, -1 before the look's first: all of them, and only then the first one again */
+    static int oneWay(int run, int first, int n) { return n < 1 || first < 0 || run < first ? -1 : (run - first) % n; }
+
+    /** ... the run in a build's last beats: four lamps a beat, away from the DJ. `at`: beats since it began; it grows on the way */
+    static double rush(double at, int order, int n)
+    {
+        const int step = int(std::floor(at * 4.0));
+        if (at < 0.0 || n < 1 || step % n != order)
+            return 0.0;
+        return std::min(1.0, 0.55 + 0.30 * at) * fall(at - step * 0.25, 0.13, 0.05);
+    }
+
+    /** ... and the lamp that goes through a build before that: weak at first, half of a kick's light at the end. `part`: how far the build is */
+    static double climbs(double part) { const double p = std::min(1.0, std::max(0.0, part)); return 0.50 * p * p; }
+
+    /** ... how often a build ends with it, beside the room's own run (R498), which more than half of them have at 70 to 80 % and a third at 90 */
+    static double rushes(double energy) { return energy < 0.695 ? 0.0 : std::min(1.0, 0.20 + 0.80 * std::max(0.0, (energy - 0.76) / 0.12)); }
+
+    /** ... the double blink on one lamp, more of it: the share of a drop's first four bars that have one of their own */
+    static double blinks(double energy)
+    {
+        return energy < 0.645 ? 0.0 : energy < 0.75 ? 0.12 + 0.9 * (energy - 0.645) : std::min(0.56, 0.21 + 1.8 * (energy - 0.75));
+    }
+
+    /** ... all six once more, on the third bar's 1 */
+    static double again(double energy, double size) { return energy < 0.595 ? 0.0 : energy >= 0.745 && size >= 0.60 ? 0.80 : 0.45; }
+
+    /** ... the soft wave's weight among a groove's figures: up to 97 % */
+    static double waves(double energy)
+    {
+        const double low = 86.4 - 64.8 * std::min(1.0, std::max(0.0, (energy - 0.60) / 0.30));
+        return energy >= 0.975 ? 0.0 : energy <= 0.75 ? low : energy <= 0.90 ? 54.0 - 93.0 * (energy - 0.75) : 40.0 - 340.0 * (energy - 0.90);
+    }
+
     /** What a head keeps of its pump beside the lamp that is lit, `metres` along the room from it */
     static double beside(double metres) { return TRACK_DUET_NEAR + (1.0 - TRACK_DUET_NEAR) * std::exp(-(metres * metres) / (3.5 * 3.5)); }
 };
