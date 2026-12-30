@@ -138,7 +138,7 @@ void TrackEngine::r735Rest(QSet<QString> &darkGroups, qreal fader) const
     if (m.open && TrackEnsemble::early(fader, m.tune.low))
     {
         foreach (const QString &key, m_groupOrder)
-            if ((m_groups.value(key).strobes || smallWash(key)) && dropFormOwns(key) == false && r536Owns(key) == false && r711Holds(key) == false)
+            if (((m_groups.value(key).strobes && r738Low() == false) || smallWash(key)) && dropFormOwns(key) == false && r536Owns(key) == false && r711Holds(key) == false)
                 darkGroups.insert(key);
     }
 }
@@ -336,8 +336,10 @@ void TrackEngine::r735Look(const QSet<QString> &castSet, const QSet<QString> &da
 double TrackEngine::r735Level(const QString &key, double level, qreal fader)
 {
     // (one lamp of the strobe row at a time has to be seen: a fault of R734, with HARMONY on or off)
-    if (key == m_r734.strobes && m_r734.takes && m_r734.lit && m_r734.lands == false && m_r734.shown != TrackDuet::Pump && level > 0.0)
-        level = qMin(1.0, qMax(level, TrackDuet::seen(fader)) * m_r735.tune.walk);
+    if (key == m_r734.strobes && m_r734.takes && m_r734.lit && m_r734.lands == false && m_r734.shown != TrackDuet::Pump && m_r734.shown < TrackDuet::Wave && m_r734.kind != 0 && level > 0.0)
+        level = qMin(1.0, qMax(level, TrackDuet::seen(fader)) * m_r735.tune.walk) * (r738Low() ? TrackEnsemble::walks(fader, LIVE("strobe.walkfrom")) : 1.0);
+    if (key == m_r734.strobes && m_r734.takes && m_r734.figure == TrackDuet::Breath)         // TRACK_APP_STROBES_R738
+        return level > 0.0 ? qBound(0.0, TrackBreath::top(fader) * LIVE("strobe.breathtop"), 1.0) : 0.0;
     R735Room &m = m_r735;
     m.raw.insert(key, level);
     if (m.gain.isEmpty() == false)

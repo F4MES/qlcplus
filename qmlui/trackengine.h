@@ -52,6 +52,7 @@
 #include "trackkickwave.h"   // TRACK_APP_KICKWAVE_R731
 #include "trackturns.h"      // TRACK_APP_TURNS_R733
 #include "trackduet.h"       // TRACK_APP_DUET_R734
+#include "trackbreath.h"     // TRACK_APP_STROBES_R738
 #include "trackflow.h"       // TRACK_APP_FLOW_R736
 #include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
 #include "trackbarsink.h"   // TRACK_APP_BARS_R731
@@ -4256,6 +4257,32 @@ public:
         QVector<QList<SceneValue> > codes[2];
     };
     R734Duet m_r734;
+    /* TRACK_APP_STROBES_R738: the strobe lamps breathe in a break (trackbreath.h, trackbreathengine.h) */
+    struct R738Breath
+    {
+        struct One { int lamp = -1, from = 0, rise = 4, fall = 8; bool other = false; };
+        QString track;
+        int beat = -1, sec = -1, next = 0, lastHit = -100, fades = -1, last = -1, before = -1;
+        qint64 beatMs = 0;
+        bool runs = false, drawn = false, stabs = false, kicks = false, white = false;
+        double end = 1.0e9;              // the beat it has to be over by
+        QVector<One> ones;               // the breaths there are now
+        QVector<QPair<int, bool> > fresh;        // ... begun on this beat: the lamp, in the other colour
+        QVector<double> x, y;
+        mutable QVector<double> shown;   // what each lamp has, and when it was asked
+        mutable QVector<qint64> at;
+        QVector<QString> wears;
+        quint32 scene = quint32(-1);
+    };
+    R738Breath m_r738;
+    bool r738Hit(int beat) const;
+    bool r738Stabs() const;
+    bool r738Low() const;                // under HARMONY's low end, but a strobe lamp a kick may be
+    void r738Plan(const QSet<QString> &castSet, const QSet<QString> &darkGroups, int beat, int beatInBar, int secStart, int secEnd, bool isBreak, bool isDrop, bool isBuild,
+                  const QString &state, const QString &nextState, qreal fader, bool hold, bool quiet, bool stabs, bool kickHits);
+    double r738Lamp(int index) const;
+    bool r738Lit() const;
+    quint32 r738Colour(const QString &key, const QString &colour, quint32 splitScene);
     /* TRACK_APP_FLOW_R736: a fast kick-chase, for the row that has the light (trackflow.h, trackflowengine.h) */
     struct R736Flow
     {
@@ -4326,6 +4353,7 @@ public:
     void r735Fill(int beat);
     void r735Saw(const QString &group, int index, int count, double out);
     bool r734Open(int beat, qreal fader) const;
+    bool r734Row(const QString &key);
     int r734Pin(int beat, int secEnd) const;
     void r734Turn(int duty, int beat, bool land);
     void r734Beat(int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar, int beatsToNext,

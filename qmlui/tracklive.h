@@ -95,6 +95,10 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("duet.strobes", 0.00, 2.00, 1.0)      // strobe-lamperne har for meget / for lidt af droppet (0 = barerne har det hele, 2 = stroberne)
     TL_ONOFF("duet.apart")                       // barer og strober skiftes: 0 = begge paa en gang, som foer
     TL_NUM("strobe.run", 0.00, 4.00, 1.0)        // kick-chasen paa strobe-lamperne: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.wave", 0.00, 4.00, 1.0)       // den bloede boelge paa strobe-lamperne alene, i grooves: for tit / for sjaeldent (0 = kun sammen med hovederne)
+    TL_NUM("strobe.walkfrom", 0.30, 0.60, 0.35)  // een strobe-lampe pr. kick: fra hvilken ENERGY
+    TL_NUM("strobe.breath", 0.00, 4.00, 1.0)     // strobe-lamperne aander i breaks: for tit / for sjaeldent (0 = fra)
+    TL_NUM("strobe.breathtop", 0.20, 3.00, 1.0)  // ... lyset paa dem: for meget / for lidt
     TL_NUM("flow.length", 0.25, 2.00, 1.0)       // hvor lang tid det gamle look og det nye er om at skifte midt i en sektion: for brat (hoejere) / for langsomt
     TL_NUM("flow.kick", 0.00, 2.00, 1.0)         // hurtige kick-chases paa droppets 1: for tit / for sjaeldent (0 = fra)
     TL_NUM("flow.hole", 0.00, 2.00, 1.0)         // ... og naar kicket kommer tilbage efter et hul: for tit / for sjaeldent (0 = fra)

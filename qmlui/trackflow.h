@@ -22,6 +22,7 @@
 #include <cmath>
 
 #define TRACK_FLOW_FROM     0.595     // ENERGY: a fast kick-chase from here
+#define TRACK_FLOW_LAMPS    0.645     // ... on the strobe lamps from here (TRACK_APP_STROBES_R738; Tobias 12-30: "fra 65 %")
 #define TRACK_FLOW_COLOUR   8         // beats after the look: the room's colour ...
 #define TRACK_FLOW_HEADS    16        // ... and the heads' own programme, where the next turn is as far again
 

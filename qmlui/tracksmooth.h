@@ -107,6 +107,7 @@ public:
         quint32 fixture = 0;
         int address = 0;                 // in the universe
         double y = 0.5;                  // 0 at the DJ .. 1 the back wall
+        bool strikes = false;            // a strobe lamp: it never stands lit through a beat without a kick (TRACK_APP_STROBES_R738)
         bool whole = false;              // it turns between two kicks (a laser bar: its colours have no half way)
         int group = 0;                   // its number in gain()
         QVector<quint32> level, hue, soft, hard;     // channels: its light (his faders are in it), its colours, what else has a half way, what has none
@@ -394,7 +395,7 @@ private:
                 send(l, ch, uchar(std::lround(was + (now - was) * go)));
             };
             for (quint32 ch : l.level)
-                over(ch, gain);
+                over(ch, l.strikes && s->how == Stands ? 0.0 : gain);
             for (quint32 ch : l.soft)
                 over(ch, 1.0);
             const bool hued = l.below && std::any_of(l.hue.constBegin(), l.hue.constEnd(), [&](quint32 ch) {

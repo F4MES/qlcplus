@@ -57,6 +57,9 @@ struct TrackEnsemble
     /** The party is on its way: the heads, and a little of the bars. No strobe lamps, the Minis rest (Tobias 12-30) */
     static bool early(double energy, double low) { return energy < low - 1e-9; }
 
+    /** TRACK_APP_STROBES_R738 (Tobias 12-30: "En lampe pr. kick: fra 35 %"): ... but one strobe lamp a kick from `from`, weak there */
+    static double walks(double energy, double from) { return energy < from - 1e-9 ? 0.0 : 0.85 + 0.15 * line(energy, from, from + 0.10); }
+
     /** ... and what the bars have of their level on the way up */
     static double bars(double energy, double low) { return low <= 0.11 ? 1.0 : 0.55 + 0.45 * line(energy, 0.10, low); }
 

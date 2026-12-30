@@ -891,6 +891,24 @@ void TrackEngine::slotPulseTimer()
                     m_activeOut.insert(slot, o);
                 }
             }
+            // TRACK_APP_STROBES_R738: ... and where it has no sixteenths (under 55 %) the whole row does not stand lit: it falls softly, to one per cent
+            // before the next beat (his rule: more than three lamps lit pump)
+            else if (m_flash == false && m_padFlash.contains(key) == false && lg.strobes && m_beatMs > 0.0 && m_hitKind == 0 && m_hitAmokFrom < 0
+                     && m_strobeUntil < m_lastBeat && m_fullAuto)
+            {
+                any = true;
+                const qreal falls = qMax(0.01, std::exp(-qMax(0.0, qreal(now - m_beatStartMs) / m_beatMs - 0.08) / 0.19));
+                for (int i = 0; i < lg.parts.count(); i++)
+                {
+                    const QString slot = partSlot(key, i);
+                    Function *func = m_active.contains(slot) ? m_doc->function(m_active.value(slot)) : nullptr;
+                    if (func == nullptr)
+                        continue;
+                    const qreal o = falls * m_activeLevel.value(slot, 0.0);
+                    m_activeAttr.insert(slot, func->requestAttributeOverride(ENGINE_INTENSITY_ATTR, o));
+                    m_activeOut.insert(slot, o);
+                }
+            }
             continue;
         }
         // TRACK_APP_BARAMOK_R703: at 100 % the laser bars on every sixteenth of the drop the music plays (tick() read them)
@@ -1166,6 +1184,7 @@ void TrackEngine::slotPulseTimer()
             && r597Live(key) == false    // TRACK_APP_MUSIC_R597
             && m_r696Beat != m_lastBeat  // TRACK_APP_LASTBAR_R696
             && m_r697Beat != m_lastBeat  // TRACK_APP_DIP_R697
+            && !(m_r738.runs && key == m_r734.strobes)   // TRACK_APP_STROBES_R738
             && !m_sequenceGroups.contains(key)
             && !(m_landSixteenths && blink16Now() && m_groups.value(key).strobes)   // runde 359 (R362: or the mini landing)
             && !(m_pluckSlots != 0 && smallWash(key)))                            // R461_BREAK_PLUCK
@@ -21366,6 +21385,12 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         m_r732Stop = false;              // TRACK_APP_BARS_R732
     r730BarsPlan(castSet, beat, isBuild, nextState, fader, isCalm || still, hold);      // TRACK_APP_BARS_R731
     r734Plan(castSet, darkGroups, beat, secStart, fader, hold, forceNext);              // TRACK_APP_DUET_R734
+    r738Plan(castSet, darkGroups, beat, beatInBar, secStart, secEnd, isBreak, isDrop, isBuild, state, nextState, fader, hold, isCalm || still, r536Want, r618Want);      // TRACK_APP_STROBES_R738
+    if (r738Low() && (m_r734.takes == false || m_r734.figure != TrackDuet::Walk) && dropFormOwns(m_r734.strobes) == false && r536Owns(m_r734.strobes) == false
+        && r711Holds(m_r734.strobes) == false)
+        darkGroups.insert(m_r734.strobes);           // under 40 % a lamp a kick and nothing else
+    if (m_r738.runs && m_blackout == false && r738Lit())
+        darkGroups.remove(m_r734.strobes);           // a silence: the lamp that breathes goes out softly, it is not cut
     if (hold == false && m_r730PairPart != (quint32(secStart) * 2654435761u ^ quint32(m_motionCursor)))
     {
         m_r730PairPart = quint32(secStart) * 2654435761u ^ quint32(m_motionCursor);      // TRACK_APP_BARS_R731: a pair a part
@@ -22304,7 +22329,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     r655Company(castSet, darkGroups);    // TRACK_APP_DEEPPUMP_R655: is another lamp type lit beside the heads?
     r507SafeHandover(castSet);           // R507_SAFE_HANDOVER_CALL: the outgoing laser type cut before anything lights
     bool anyPulse = !m_sequenceGroups.isEmpty() || m_r597Drop || m_r597Melody;   // TRACK_APP_MUSIC_R597
-    anyPulse = anyPulse || m_r730Snake.live;                 // TRACK_APP_SNAKEWAKE_R731
+    anyPulse = anyPulse || m_r730Snake.live || m_r738.runs;  // TRACK_APP_SNAKEWAKE_R731, TRACK_APP_STROBES_R738
     bool moveHit = false;
     bool r674Moved = false;              // TRACK_APP_GROOVEKICK_R674: log only a delivered pulse
     // runde 153: did a strobe group draw one of the show's chases this beat?
@@ -23330,7 +23355,8 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         else if (!r675Glow && g.lasers && g.patternDevice == false)
             splitScene = r514GradColour(key, colour, splitScene, mf, beat, secStart, isDrop, fader, hold, isCalm || still);
         if (r734Has(key) && mf == Function::invalidId())
-            splitScene = r734Colour(key, colour, splitScene);        // TRACK_APP_DUET_R734
+            splitScene = m_r734.figure == TrackDuet::Breath ? r738Colour(key, colour, splitScene)      // TRACK_APP_STROBES_R738
+                                                            : r734Colour(key, colour, splitScene);        // TRACK_APP_DUET_R734
         if (key == m_r712Group)              // TRACK_APP_TEAMS_R733
         {
             const quint32 teams = r729On() && mf == Function::invalidId() && (r729Whole || splitScene == Function::invalidId()) && r675Glow == false && isCalm == false && still == false
@@ -49991,6 +50017,7 @@ void TrackEngine::r733Begin(int beat, int secStart, int secEnd, bool sectionChan
             lamp.address = int(fxi->address());
             lamp.y = places.value(lamp.address + 1);
             lamp.whole = g.lasers;
+            lamp.strikes = g.strobes;    // TRACK_APP_STROBES_R738
             lamp.group = int(m_r733Groups.count());
             for (quint32 ch = 0; ch < fxi->channels(); ch++)
             {
@@ -50096,6 +50123,8 @@ void TrackEngine::r733Drawn(const QSet<QString> &castSet, const QSet<QString> &d
         else
         {
             m_r733Through->only(who, m_colour != m_r733Colour, whole);
+            if (m_r738.runs)             // TRACK_APP_STROBES_R738: a lamp that breathes takes the new colour with its next breath
+                m_r733Through->without(int(m_r733Groups.indexOf(m_r734.strobes)));
             m_r733Said = QStringLiteral("through:") + said.join(QLatin1Char('/'));
         }
         m_r733Armed = false;
@@ -65306,6 +65335,7 @@ void TrackEngine::r626HazeClose(bool showOn)
 #include "trackballengine.h"            // TRACK_APP_BALL_R733
 #include "trackturnsengine.h"           // TRACK_APP_TURNS_R733 (after trackstorm.h: it asks for it)
 #include "trackduetengine.h"            // TRACK_APP_DUET_R734
+#include "trackbreathengine.h"          // TRACK_APP_STROBES_R738
 #include "trackensembleengine.h"        // TRACK_APP_ENSEMBLE_R735
 #include "trackflowengine.h"            // TRACK_APP_FLOW_R736
 #include "trackledger.h"                // TRACK_APP_LEVELSLOG_R735

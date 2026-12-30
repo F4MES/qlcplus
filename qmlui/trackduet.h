@@ -13,6 +13,8 @@
     Pairs   two lamps a kick, away from the DJ: three steps
     Half    the walk with a lamp between two kicks too, smaller
     Pump    the whole row from full to one per cent, on the kick
+    Wave    a soft wave from the DJ to the back wall on every kick, as the heads' own (trackkickwave.h)
+    Breath  a break: trackbreath.h
 */
 
 #ifndef TRACKDUET_H
@@ -27,12 +29,12 @@
 
 struct TrackDuet
 {
-    enum Figure { None = 0, Walk, Run, Pairs, Half, Pump, Count };
+    enum Figure { None = 0, Walk, Run, Pairs, Half, Pump, Wave, Breath, Count };
     enum Colours { One = 0, EveryKick, Soft };                   // one colour; one a kick; over the weak light in the other one
 
     static const char *name(int figure)
     {
-        static const char *names[Count] = { "none", "walk", "run", "pairs", "half", "pump" };
+        static const char *names[Count] = { "none", "walk", "run", "pairs", "half", "pump", "wave", "breath" };
         return names[figure < 0 || figure >= Count ? 0 : figure];
     }
 
@@ -63,6 +65,9 @@ struct TrackDuet
 
     static double fall(double t, double stands, double tau) { return t < 0.0 ? 0.0 : t < stands ? 1.0 : std::exp(-(t - stands) / tau); }
 
+    /** TRACK_APP_STROBES_R738: a lamp comes up over an eighth of a beat and falls away */
+    static double wave(double t) { return t <= -0.12 ? 0.0 : t < 0.0 ? 1.0 + t / 0.12 : std::exp(-t / 0.20); }
+
     /** The light (0 .. 1) of a lamp. `place`: in the row, of `n`. `comes`: beats after its kick a run is at it. `order`: its number from the DJ.
      *  `run`: the kicks so far, `t`: beats since the last one, `gap`: beats from the one before it to that one */
     static double lamp(int figure, int place, int n, double comes, int order, int run, double t, double gap)
@@ -81,6 +86,7 @@ struct TrackDuet
             {
                 return std::max(fall(t - comes, 0.07, 0.09), gap < 4.0 ? fall(t + gap - comes, 0.07, 0.09) : 0.0);
             }
+            case Wave:  return std::max(wave(t - comes), gap < 4.0 ? wave(t + gap - comes) : 0.0);
             default:    return 1.0;
         }
     }
