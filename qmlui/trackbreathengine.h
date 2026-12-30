@@ -107,7 +107,7 @@ void TrackEngine::r738Plan(const QSet<QString> &castSet, const QSet<QString> &da
         r.next = beat;
         r.lastHit = -100;
         r.stabs = false;
-        const double often = LIVE("strobe.breath");
+        const double often = LIVE("strobe.breath") * r743Taste("break", "breath");         // TRACK_APP_TASTE_R743
         r.drawn = often > 0.0 && (picked || double((r728Dice(secStart, 81, m_motionCursor, song, 0x243185beu) >> 5) % 1000u) < 1000.0 * often);
     }
     r.stabs = r.stabs || stabs || (r738Stabs() && (m_r536Active || m_r694Own));

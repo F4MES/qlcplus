@@ -2980,6 +2980,7 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("position:start"), QStringLiteral("HEADS START POSITION"), MidiButton);
     add(QStringLiteral("position:column"), QStringLiteral("HEADS CENTER COLUMN"), MidiButton);
     add(QStringLiteral("position:down"), QStringLiteral("HEADS STRAIGHT DOWN"), MidiButton);
+    add(QStringLiteral("headBeams"), QStringLiteral("HEADS BEAMS"), MidiButton);        // TRACK_APP_BEAMS_R740
     if (trackAppObject() != nullptr)             // TRACK_APP_MIDI_R556: the BARS page's tiles (their objectNames)
     {
         add(QStringLiteral("barsAuto"), QStringLiteral("BARS AUTO"), MidiButton);
@@ -3552,6 +3553,8 @@ void TrackManager::midiTap(const QString &target)
         e->setRoomAuto(true);
     else if (target == QLatin1String("followMusic"))
         setOverrideState(QString());
+    else if (target == QLatin1String("headBeams"))            // TRACK_APP_BEAMS_R740
+        e->setBeams(!e->beams());
     else if (target.startsWith(QLatin1String("position:")))   // TRACK_APP_MIDIPAGES_R661: as the tile
         e->setPositionMode(e->positionMode() == target.mid(9) ? QString() : target.mid(9));
     else if (target == QLatin1String("posPage") && trackAppObject() != nullptr)
@@ -3601,6 +3604,7 @@ void TrackManager::allAuto()
     setOverrideState(QString());
     m_engine->soloTap(QString());                // TRACK_APP_SOLO_R707
     m_engine->setPositionMode(QString());
+    m_engine->setBeams(false);                   // TRACK_APP_BEAMS_R740
     m_engine->setColourOverride(QString());
     m_engine->setSpeed(0);                       // TRACK_APP_ANSWERS_R709: SPEED and the lamps he has picked too
     m_engine->lampsBack();

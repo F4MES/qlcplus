@@ -41,7 +41,7 @@ bool TrackEngine::r733BallBuild(int drop, int left, int before, qreal fader, boo
         return false;
     if (mayBe == false)
         return true;
-    const double chance = (before == TrackShow::Orbit ? 10.0 : 42.0) * LIVE("ball.build");
+    const double chance = (before == TrackShow::Orbit ? 10.0 : 42.0) * LIVE("ball.build") * r743Taste("build", "ball");         // TRACK_APP_TASTE_R743
     return double((r728Dice(drop, 5, next ? m_motionCursor : 0, int(m_audKick.count()), 0xa54ff53au) >> 5) % 100u) < chance;
 }
 

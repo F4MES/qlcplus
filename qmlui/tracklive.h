@@ -90,6 +90,9 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     // ---- the heads and the bars together (trackturns.h)
     TL_NUM("turns.kicks", 0.00, 2.20, 1.0)       // hovederne loeber med kicket sammen med barerne: for tit / for sjaeldent (0 = fra)
     TL_NUM("turns.duel", 0.00, 2.20, 1.0)        // hoveder mod barer, to slag hver: for tit / for sjaeldent (0 = fra)
+    TL_NUM("show.round", 0.00, 3.00, 1.0)        // build: lyset loeber rundt om soejlen, en lampe ad gangen: for tit / for sjaeldent (0 = fra)
+    TL_NUM("pillar.from", 0.40, 1.00, 0.65)      // builds paa soejlen: fra hvilken ENERGY
+    TL_NUM("show.roundsoft", 0.00, 3.00, 1.0)    // build: det samme, bloedt, ingen lamper slukket
     TL_NUM("show.net", 0.00, 4.00, 1.0)          // program: nettet over folks hoveder
     // ---- the laser bars and the strobe lamps take turns beside the heads (trackduet.h)
     TL_NUM("duet.landing", 0.00, 4.00, 1.0)      // droppets start hvor baade barer og strober lyser: for lang / for kort (0 = de skiftes fra foerste slag)
@@ -97,6 +100,7 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_ONOFF("duet.apart")                       // barer og strober skiftes: 0 = begge paa en gang, som foer
     TL_NUM("strobe.run", 0.00, 4.00, 1.0)        // kick-chasen paa strobe-lamperne: for tit / for sjaeldent (0 = fra)
     TL_NUM("strobe.wave", 0.00, 4.00, 1.0)       // den bloede boelge paa strobe-lamperne alene, i grooves: for tit / for sjaeldent (0 = kun sammen med hovederne)
+    TL_NUM("strobe.runlength", 0.00, 8.00, 1.0)  // kick-chasen paa strobe-lamperne: hvor laenge den maa loebe (1 = droppets foerste 4 takter, 2 = 8 takter)
     TL_NUM("strobe.oneway", 0.00, 1.00, 0.8)     // een strobe-lampe pr. kick: saa stor en del gaar een vej gennem rummet og starter forfra (resten frem og tilbage)
     TL_NUM("strobe.walkfrom", 0.30, 0.60, 0.35)  // een strobe-lampe pr. kick: fra hvilken ENERGY
     TL_NUM("strobe.breath", 0.00, 4.00, 1.0)     // strobe-lamperne aander i breaks: for tit / for sjaeldent (0 = fra)
@@ -149,6 +153,7 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("pump.lamps", 0.00, 1.00, 1.0)        // strobe-lamperne pumper for voldsomt
     TL_NUM("pump.minis", 0.00, 1.00, 1.0)        // Mini 4 Eyes pumper for voldsomt
     TL_NUM("pump.bars", 0.00, 1.00, 1.0)         // laser-barerne pumper for voldsomt
+    TL_NUM("taste.strength", 0.00, 2.00, 1.0)    // tommel op / ned paa det motoren selv traekker: betyder for meget / for lidt (0 = slet ikke)
     TL_STEP("chase.pace", -2.0, 1.0, 0.0)        // alle chases er for hurtige (-1 = halv fart, -2 = kvart) / for langsomme (1 = dobbelt)
 };
 

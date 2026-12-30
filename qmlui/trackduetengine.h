@@ -158,7 +158,8 @@ void TrackEngine::r734Beat(int beat, int beatInBar, int secStart, int secEnd, bo
         d.next = -1;
         return;
     }
-    const double target = qBound(0.0, TrackDuet::share(fader) * LIVE("duet.strobes") * (0.45 + 0.55 * TrackFlow::line(fader, 0.35, 0.45)), 1.0);      // (TRACK_APP_STROBES_R738: few of them at 35 %)
+    const double asks = qBound(0.0, TrackDuet::share(fader) * LIVE("duet.strobes") * (0.45 + 0.55 * TrackFlow::line(fader, 0.35, 0.45)), 1.0);      // (TRACK_APP_STROBES_R738: few of them at 35 %)
+    const double target = kind == 3 ? TrackTaste::between(asks, r743Taste("lead", "strobes"), r743Taste("lead", "bars")) : asks;      // TRACK_APP_TASTE_R743
     const int pin = d.pin = kind == 3 ? r734Pin(beat, secEnd) : 0;
     int kicks = 0;                       // of the next sixteen beats: without them the strobe lamps have nothing to play
     for (int b = beat; b < beat + 16; b++)
@@ -384,8 +385,12 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
     for (int b = beat; b < beat + 16; b++)
         kicks += r501KickAt(b, false) != 0 ? 1 : 0;
     // TRACK_APP_FLOW_R736: the run is there when there is a fast kick-chase, and only then
-    const bool runs = m_r736.on && (d.figure == T::Run || beat - m_r736.from < (m_r736.drop ? 10 : 2)) && fader >= TRACK_FLOW_LAMPS && kicks >= 4 && LIVE("strobe.run") > 0.0
+    // TRACK_APP_STROBES_R740 (Tobias 12-30: "Den skal helst kun goere det paa drop start"): the run is the drop's first four bars, and two bars where a kick
+    // comes back inside a section; then the walk and the others have the lamps. It ends on a bar line. The laser bars' own kick-chase goes on as it was
+    const int runAge = beat - m_r736.from, runFor = qRound((m_r736.drop ? 16.0 : 8.0) * LIVE("strobe.runlength"));
+    const bool runs = m_r736.on && (runAge < runFor || (d.figure == T::Run && runAge < runFor + 4 && (beat - secStart) % 4 != 0)) && (d.figure == T::Run || beat - m_r736.from < (m_r736.drop ? 10 : 2)) && fader >= TRACK_FLOW_LAMPS && kicks >= 4 && LIVE("strobe.run") > 0.0
                    && m_formNow != DF_HALFTIME;
+    d.runs = m_r736.on && runAge < runFor + 4;                    // (with the bars' own beside it: r734Join())
     const bool walks = r738Low() || (d.kind == 3 && m_formNow == DF_HALFTIME) || steps;           // TRACK_APP_STROBES_R738: the walk and nothing else
     if (runs && d.figure == T::Run)
         d.line = line;
@@ -410,6 +415,8 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
             put(T::Half, fader >= 0.845 && kicks >= 14 ? 9.0 : 0.0);
             put(T::Pump, fader >= 0.695 && kicks >= 14 && d.both == false ? 14.0 : 0.0);
         }
+        for (auto &one : deck)
+            one.second = r743Weighs("strobe", T::name(one.first), one.second);         // TRACK_APP_TASTE_R743
         const quint32 dice = r728Dice(line, d.run & 7, m_motionCursor, int(m_audKick.count()), 0xbb67ae85u) >> 4;
         int all = 0;
         for (const auto &one : std::as_const(deck))
@@ -470,7 +477,7 @@ void TrackEngine::r734Join()
                 if (fxi->universe() == 0 && r563Unplaced[r].dmx == int(fxi->address()) + 1)
                     at << r563Unplaced[r].y * TRACK_AIM_LONG;
         }
-        const bool one = r734Chased() && m_faderNow >= TRACK_FLOW_LAMPS && at.count() == row.fixtures.count() && at.count() >= 2;
+        const bool one = r734Chased() && d.runs && m_faderNow >= TRACK_FLOW_LAMPS && at.count() == row.fixtures.count() && at.count() >= 2;
         d.shown = one ? int(TrackDuet::Run) : d.figure == TrackDuet::Run ? int(TrackDuet::Walk) : d.figure;
         for (int i = 0; one && i < n; i++)
             d.comes[i] = TrackBarKick::pace(m_r728.value(d.bars).figure, m_faderNow) * TrackTurns::beside(d.metres.at(i), at.constData(), int(at.count()));

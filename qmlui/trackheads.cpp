@@ -66,6 +66,49 @@ TrackHeads::~TrackHeads()
         m_fader->requestDelete();
     if (m_light.isNull() == false)
         m_light->requestDelete();
+    if (m_beam.isNull() == false)
+        m_beam->requestDelete();
+}
+
+void TrackHeads::setBeams(bool on)
+{
+    QMutexLocker locker(&m_lock);
+    m_beams = on;
+}
+
+/** TRACK_APP_BEAMS_R740 (Tobias 12-30: "overrider alt, saa uanset sektionskifte og sang/program, skal straalen vaere stram"): every head's narrowest
+ *  beam in a fader of its own above all the others - the engine's zooms, the ball, CONTROL, his own scenes. Off: it lets go, and what is under it zooms again */
+void TrackHeads::beamsOf(Universe *uni)
+{
+    if (uni == nullptr)
+        return;
+    if (m_beams == false || m_known == false)
+    {
+        if (m_beam.isNull() == false && m_beam->channelsCount() > 0)
+            m_beam->removeAll();
+        return;
+    }
+    if (m_beam.isNull() || uni->faders().contains(m_beam) == false)
+    {
+        m_beam = uni->requestFader(Universe::SimpleDesk);
+        m_beam->setBlendMode(Universe::ReplaceBlend);
+        m_beam->setName(QStringLiteral("TRACK heads' beams"));
+    }
+    for (int i = 0; i < TRACK_FIG_HEADS; i++)
+    {
+        const Head &h = m_heads[i];
+        if (h.dmx == 0 || h.zoom == QLCChannel::invalid())
+            continue;
+        const quint32 value = quint32(h.zoomTight);
+        m_beam->updateChannel(m_doc, uni, h.fixture, h.zoom, [value](FadeChannel &fc) {
+            fc.setStart(value);
+            fc.setCurrent(value);
+            fc.setTarget(value);
+            fc.setElapsed(0);
+            fc.setReady(false);
+            fc.setFadeTime(0);
+        });
+    }
 }
 
 bool TrackHeads::build(const QList<quint32> &fixtures)
@@ -120,6 +163,8 @@ bool TrackHeads::build(const QList<quint32> &fixtures)
     letGo();
     if (m_light.isNull() == false)
         m_light->removeAll();            // TRACK_APP_HEADSHOWS_R729
+    if (m_beam.isNull() == false)
+        m_beam->removeAll();             // TRACK_APP_BEAMS_R740 (written again on the next tick)
     m_whole = true;
     m_showOn = false;
     m_on = false;
@@ -357,6 +402,8 @@ int TrackHeads::showTeam(int id, int dmx)
         return 0;
     if (id == TrackShow::Blink)          // TRACK_APP_HOP_R733: its teams, every other one of them
         return m_showOn && m_show.id == id && m_hop.teams > 1 ? 1 + trackHopTeam(i, m_hop.teams) % 2 : 0;
+    if (trackShowRounds(id))             // TRACK_APP_ROUND_R740: every other one round the pillar
+        return 1 + trackRoundPlace(i) % 2;
     const TrackShow &now = m_showOn && m_show.id == id ? m_show : shared(id);
     return now.who[i] < 4 ? 1 : 2;       // (trackShowAt(): four and three; the propeller's middle goes with the first blade)
 }
@@ -414,6 +461,12 @@ bool TrackHeads::pillarAims()
 }
 
 /* ---- TRACK_APP_BALL_R733: the disco ball ---- */
+void TrackHeads::showRound(const TrackPillarRun &r)          // TRACK_APP_ROUND_R740
+{
+    QMutexLocker locker(&m_lock);
+    m_round = r;
+}
+
 void TrackHeads::showOrbit(const TrackOrbit &o)
 {
     QMutexLocker locker(&m_lock);
@@ -644,6 +697,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
     Q_UNUSED(timer)
     QMutexLocker locker(&m_lock);
     Universe *uni = universes.isEmpty() ? nullptr : universes.first();
+    beamsOf(uni);                        // TRACK_APP_BEAMS_R740
     if (m_known && uni != nullptr && (m_fader.isNull() || uni->faders().contains(m_fader) == false))
     {
         // (a project that is loaded anew has new universes)
@@ -735,6 +789,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
         if (m_show.id == TrackShow::Blink && m_lineOn == false && std::floor(m_showAt) != m_hopKick)      // TRACK_APP_HOP_R733: a kick
             hopKick(std::floor(m_showAt), m_showSpan);
         m_show.orbit = m_orbit;          // TRACK_APP_BALL_R733
+        m_show.round = m_round;          // TRACK_APP_ROUND_R740
     }
     m_wasNow += m_wasRate * tick;        // TRACK_APP_SMOOTH_R733
     if (m_wasOn && m_was.id == TrackShow::Blink && (m_showOn == false || m_show.id != TrackShow::Blink) && std::floor(m_wasNow) != m_hopKick
@@ -805,6 +860,7 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
             beamOf(uni, h, false);
         h.tight = sharp;
         const bool dark = onBall || h.home || (shown && his3 && show.id == TrackShow::Orbit && showNow < TRACK_SHOW_LANDS);
+        const bool rounds = shown && onBall == false && show.id == TrackShow::Round && showNow < TRACK_SHOW_LANDS + 0.5;      // TRACK_APP_ROUND_R740: from one lamp to the next in one frame
         const bool columns = shown && onBall == false && show.id == TrackShow::Columns;       // TRACK_APP_LIFT_R739
         const TrackShowPlace place = onBall ? trackShowBall(1.0)
                                    : blinks ? TrackShowPlace{ m_hop.of(i).x, m_hop.of(i).y, TRACK_AIM_PERSON, trackHopTeam(i, m_hop.teams) == m_hop.lit ? 1.0 : 0.0 }
@@ -945,10 +1001,13 @@ void TrackHeads::writeDMX(MasterTimer *timer, QList<Universe *> universes)
                                          : trackShowKeeps(trackShowBeside(h.dmx, place, h.pan16, h.tilt16));
             const bool comes = h.gapMs < h.gapFor;
             keeps = place.light * (comes && hops == false ? (h.turns ? std::fmax(columns ? qMax(0.08, h.gapMs < 0.9 * h.gapFor ? 0.0 : there) : there, h.dims) : 1.0) : there);
+            // TRACK_APP_ROUND_R740: they gather on the pillar in a low light
+            if (rounds && comes && h.turns == false && std::fmax(std::fabs(h.gapPan), std::fabs(h.gapTilt)) > 6.0 * 256.0)
+                keeps = std::fmax(keeps, 0.30);
         }
         const double full = keeps * (m_showOpen ? 1.0 : m_part);
         h.slow = h.slow && (glints || h.home || h.keeps < full - 0.01);
-        if (blinks && onBall == false && h.slow == false && h.stands == false && m_showOpen == false)              // TRACK_APP_HOP_R733: out on the kick, and lit on it, in one frame
+        if ((blinks || rounds) && onBall == false && h.slow == false && h.stands == false && m_showOpen == false)              // TRACK_APP_HOP_R733: out on the kick, and lit on it, in one frame
             h.keeps = full;
         else
             h.keeps += trackFigBound(-HEADS_LIGHT, full - h.keeps, h.slow ? 0.04 : HEADS_LIGHT);     // (TRACK_APP_BALL_R733: back from the ball: half a second)

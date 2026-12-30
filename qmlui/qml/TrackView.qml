@@ -233,6 +233,7 @@ Rectangle
     }
     readonly property bool energyHand: !!trackEngine && !trackEngine.roomAuto
     readonly property bool sectionHand: !!trackManager && trackManager.overrideState !== ""
+    readonly property bool beamsHand: !!trackEngine && trackEngine.beams === true     // TRACK_APP_BEAMS_R740
     readonly property bool headsHand: !!trackEngine && trackEngine.positionMode !== ""
     readonly property bool colourHand: !!trackEngine && (trackEngine.colourMode !== 0 || trackEngine.colourOverride !== "" || trackEngine.colourOverrides.length > 0)
     readonly property bool hazeHand: !!trackEngine && trackEngine.hazeAvailable === true && trackEngine.hazeAuto !== true
@@ -248,6 +249,7 @@ Rectangle
         if (energyHand)  l.push(qsTr("ENERGY"))
         if (sectionHand) l.push(qsTr("SECTION"))
         if (headsHand)   l.push(trackApp ? qsTr("HEADS") : qsTr("POSITION"))
+        if (beamsHand)   l.push(qsTr("BEAMS"))      // TRACK_APP_BEAMS_R740
         if (barsHand)    l.push(qsTr("BARS"))       // TRACK_APP_ALLAUTO_R556
         if (aniHand)     l.push(qsTr("LASER"))      // TRACK_APP_FIX_R570
         if (colourHand)  l.push(qsTr("COLOUR"))
@@ -270,6 +272,7 @@ Rectangle
         if (trackEngine.hazeAvailable) trackEngine.hazeAuto = true
         trackManager.overrideState = ""
         trackEngine.positionMode = ""
+        trackEngine.beams = false              // TRACK_APP_BEAMS_R740
         trackEngine.colourOverride = ""        // AUTO colour - and FADE / CHASE off with it
         if (trackEngine.speed !== 0) trackEngine.speed = 0              // TRACK_APP_ANSWERS_R709
         if (trackEngine.lampsBack)
@@ -3176,7 +3179,7 @@ Rectangle
                                     {
                                         id: posDot
                                         objectName: "posDot:" + modelData
-                                        readonly property bool hand: modelData === "heads" ? trackViewRoot.headsHand : modelData === "bars" ? trackViewRoot.barsHand : trackViewRoot.aniHand
+                                        readonly property bool hand: modelData === "heads" ? trackViewRoot.headsHand || trackViewRoot.beamsHand : modelData === "bars" ? trackViewRoot.barsHand : trackViewRoot.aniHand
                                         // TRACK_APP_DOTPULSE_R602 (Tobias 11-14: "Kan prikken pulsere eller blinke, hvis siden IKKE er
                                         // paa auto? ... saa man kan se at den er live naar man ikke er paa siden"): a page in his hand
                                         // that is not the one shown pulses; the one shown is steady
@@ -3226,14 +3229,26 @@ Rectangle
                         {
                             objectName: "position:" + modelData.key
                             visible: !trackViewRoot.trackApp || trackViewRoot.posPage === "heads"   // TRACK_APP_BARS_R552
-                            x: lookCard.cellX(index, 3)
-                            y: deck.rowY(3); width: lookCard.cell(3); height: trackViewRoot.rowH
+                            x: lookCard.cellX(index, 4)
+                            y: deck.rowY(3); width: lookCard.cell(4); height: trackViewRoot.rowH
                             text: modelData.label
                             tone: trackViewRoot.cGold
                             active: trackEngine ? trackEngine.positionMode === modelData.key : false
                             // tapped again: AUTO
                             onTapped: trackEngine.positionMode = (trackEngine.positionMode === modelData.key) ? "" : modelData.key
                         }
+                    }
+                    ChoiceTile
+                    {
+                        // TRACK_APP_BEAMS_R740 (Tobias 12-30): every head on its narrowest beam, whatever runs, with AUTO as with a position of his
+                        objectName: "headBeams"
+                        visible: !trackViewRoot.trackApp || trackViewRoot.posPage === "heads"
+                        x: lookCard.cellX(3, 4)
+                        y: deck.rowY(3); width: lookCard.cell(4); height: trackViewRoot.rowH
+                        text: qsTr("BEAMS")
+                        tone: trackViewRoot.cGold
+                        active: trackViewRoot.beamsHand
+                        onTapped: trackEngine.beams = !trackEngine.beams
                     }
                 }
 

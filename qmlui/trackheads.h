@@ -82,6 +82,7 @@ public:
      *  light is taken from them, and nobody hops. Called on every frame; CONTROL's line goes before it. False: the room has not all seven */
     bool show(int id, double at, double rate, double way, double span, double part, bool open);
     void showOff();
+    void setBeams(bool on);              // TRACK_APP_BEAMS_R740
     /** TRACK_APP_HOP_R733: the hop on the kick (TrackShow::Blink) begins with so many teams. show()'s `at` counts its kicks, `span` = ms between two */
     void showHop(int teams, unsigned seed);
     /** TRACK_APP_SMOOTH_R733: the next programme show() or showOff() asks for comes to each head after so many ms (from the left, as trackFigRow()): until then it
@@ -100,6 +101,7 @@ public:
     bool pillarAims();
     /** TRACK_APP_BALL_R733 (trackballrun.h): how the light goes round the ball in the build that show() is asked for */
     void showOrbit(const TrackOrbit &o);
+    void showRound(const TrackPillarRun &r);          // TRACK_APP_ROUND_R740
     /** ... the three stand on the ball while the others have the programme's place (the last bar before a drop) */
     void showBall(bool on);
     /** ... and a glint: these of the three (bits, by their places in the row) go up to the ball in the dark, are lit there in `ms`, fall over `fall` ms after
@@ -155,6 +157,9 @@ private:
 
     bool planOf(const Want &w, TrackFigPlan *plan) const;
     void beamOf(Universe *uni, Head &h, bool narrow);        // TRACK_APP_BALL_R733
+    void beamsOf(Universe *uni);         // TRACK_APP_BEAMS_R740
+    bool m_beams = false;                // his button: the narrowest beam, whatever runs
+    QSharedPointer<GenericFader> m_beam; // ... over everything else that writes these zooms
     void leaveBall();
     void letGo();
     TrackFigPlace target(int i, bool live);
@@ -194,6 +199,7 @@ private:
     double m_showBy = 0.0;               // TRACK_APP_DRAMA_R732
     bool m_showPillar = false;
     double m_pillar[TRACK_FIG_HEADS][2] = { };                // pan and tilt, 16 bit
+    TrackPillarRun m_round;              // TRACK_APP_ROUND_R740
     TrackOrbit m_orbit;                  // TRACK_APP_BALL_R733
     bool m_showBall = false;
     QSharedPointer<GenericFader> m_light;    // ... takes light away from single heads (a filter over the playbacks), nothing else

@@ -46,6 +46,7 @@
 #include "trackstagepolicy.h"
 #include "tracklive.h"   // TRACK_APP_LIVE_R732
 #include "trackballrun.h"                // TRACK_APP_BALL_R733
+#include "trackpillarrun.h"              // TRACK_APP_ROUND_R740
 #include "trackbars.h"   // TRACK_APP_BARS_R728
 #include "trackcalm.h"   // TRACK_APP_CALMDROP_R732
 #include "trackbarways.h"   // TRACK_APP_BARWAYS_R731
@@ -55,6 +56,7 @@
 #include "trackbreath.h"     // TRACK_APP_STROBES_R738
 #include "trackflow.h"       // TRACK_APP_FLOW_R736
 #include "tracklift.h"       // TRACK_APP_LIFT_R739
+#include "tracktaste.h"              // TRACK_APP_TASTE_R743
 #include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
 #include "trackbarsink.h"   // TRACK_APP_BARS_R731
 #include "trackbarkick.h"   // TRACK_APP_BARS_R731
@@ -827,6 +829,8 @@ class TrackEngine : public QObject
      *  the tile is tapped again or the show is switched. */
     Q_PROPERTY(bool startScene READ startScene WRITE setStartScene NOTIFY liveChanged)
     /** R378_POSITIONS: "" AUTO, "start", "column" (Soejle midt), "down" (lige ned) */
+    /** TRACK_APP_BEAMS_R740: every head on its narrowest beam, over everything, until he turns it off */
+    Q_PROPERTY(bool beams READ beams WRITE setBeams NOTIFY liveChanged)
     Q_PROPERTY(QString positionMode READ positionMode WRITE setPositionMode NOTIFY liveChanged)
     /** TRACK_APP_BARS_R552: the laser bars by hand (the TRACK app's POSITION row, BARS page) -
      *  aim "" AUTO / "home" / "under" / "down", ON (lit, still), CHASE (all bars to 40 %, then the engine's) */
@@ -1593,6 +1597,8 @@ public:
     void setStartScene(bool on, bool keepTiles);
     QString positionMode() const;            // TRACK_APP_CONTROL_R711 (trackcontrol.cpp)
     void setPositionMode(const QString &mode);
+    bool beams() const { return m_beams; }   // TRACK_APP_BEAMS_R740
+    void setBeams(bool on);
     /** Draw the opening picture: the IDLE functions for the aim, every group
      *  lit in one colour, no motion. Follows the colour tiles, MASTER and the
      *  cast faders live. */
@@ -2822,6 +2828,7 @@ private:
     void applyMixGlide(bool frame);
     /* R378_POSITIONS: a position chosen on the page holds the moving heads */
     QString m_positionMode;
+    bool m_beams = false;                // TRACK_APP_BEAMS_R740
     QHash<QString, quint32> m_holdScenes;  // "group|mode" -> the hold scene
     /* R383_BARS_ALONE: this beat's break has the laser bars alone */
     // C20261022_IDENTITY: a musical motif, not a forced old programme/energy.
@@ -4084,12 +4091,21 @@ public:
         // TRACK_APP_PARTY_R731: where in the room it stands (TrackParty::Place), the section that was drawn for, and what the song had there before
         int spot = 1, spotSec = -1;
         int lands = 0;                   // TRACK_APP_CLIMB_R731: the last build's
+        int pillar = 0, had = 0, prior = 0;          // TRACK_APP_ROUND_R740: the last one on the pillar; what this build has, and the one before had
         bool still = false;              // TRACK_APP_DRAMA_R732: "one", standing on its place before a big drop ...
         int before = 0;                  // ... and what `last` was: that one is no round of it
         // TRACK_APP_HOP_R733: the beat it was drawn for; the hop on the kick: its teams, the kicks so far, and the beat that was counted
         int line = 0, teams = 2, kicks = 0, kicked = -1;
     };
     R729Show m_r729;
+    /* TRACK_APP_ROUND_R740: a build where the light goes round the pillar (trackpillarrun.h, trackpillarrunengine.h) */
+    TrackPillarRun m_r742;
+    bool r742Runs(int beat) const;       // on this beat
+    bool r742May(qreal fader) const;     // may a build have the pillar
+    int r742Pick(int drop, bool next, int back) const;          // which of the pillar's builds
+    void r742Start(int drop, int left);
+    double r742Level(const QString &key, int beat, qreal fader) const;       // what the heads give then (under 0: the engine's)
+    qreal r742Under(const QString &key) const;           // ... and the rest
     /* TRACK_APP_COLOURS_R733: the colours go together, also on the way from one to the next (trackcolours.h) */
     mutable QHash<quint32, bool> m_r730Muddy;    // programmes asked about: does a lit lamp fade slowly through a third colour?
     QSet<quint32> m_r730White;           // an animation laser's pictures that write white and do not say so
@@ -4250,6 +4266,7 @@ public:
         int row = 0;                     // how many times running he has had it
         int land = 0, next = -1;         // everything plays up to this beat; the next beat one of them leaves on
         bool lands = false, changed = false, fresh = false, both = true;
+        bool runs = false;               // TRACK_APP_STROBES_R740: the fast run through the room may still be there
         QString rests;                   // the one that is dark
         double done[2] = { 0.0, 0.0 };   // beats of the drops each has had, for the shares
         int countBeat = -1, pin = 0;
@@ -4808,6 +4825,22 @@ private:
     int tasteWeight(const QString &section, const QString &key, int weight) const;
     void tasteLast(const QString &section, QStringList &order) const;
     void learnSection(const QString &section, const QStringList &plan, const QStringList &his);
+    /* TRACK_APP_TASTE_R743: the thumbs weigh what the engine draws itself (tracktaste.h, tracktasteengine.h) */
+    double r743Taste(const char *kind, const char *name) const;
+    int r743Weighs(const char *kind, const char *name, int weight) const;
+    static QByteArray r743Bar(int what);
+    QList<QPair<QString, QString> > r743Stage() const;          // what is lit: its key, its lamp group
+    QMap<QString, double> r743Vote(int verdict, const QString &group = QString(), bool next = false);
+    void r743Load() const;
+    void r743Save() const;
+    void r743Undo();
+    void r743Night();
+    void r743Reset();
+    mutable QMap<QString, TrackTaste> m_r743Votes;
+    mutable bool m_r743Loaded = false;
+    QList<QPair<QString, QString> > m_r743Point;                // as the finger landed
+    QMap<QString, double> m_r743Next;    // what the last NEXT took (UNDO)
+    QSet<QString> m_r743Dark;            // the groups that are dark on this beat
     void decaySectionTaste();            // R435_TASTE_DECAY: once a night, toward neutral
     void decayColourTaste();             // TRACK_APP_COLTASTE_R578
     // R435_CRUMBS: the crash trail (Documents/QLC+/crumbs-current.txt)

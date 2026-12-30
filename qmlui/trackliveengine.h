@@ -83,6 +83,8 @@ bool TrackEngine::r730Strobes(const QString &key, int beat, bool isBuild) const
 {
     if (key == m_r712Group && m_r729.id == TrackShow::Orbit && r729On() && m_hitStrobeNow == false && hitBurstNow(beat) == false)
         return false;                    // TRACK_APP_BALL_R733: the run round the ball, and its landing, are no strobe
+    if (key == m_r712Group && r742Runs(beat) && m_hitStrobeNow == false && hitBurstNow(beat) == false)
+        return false;                    // TRACK_APP_ROUND_R740
     if (TrackLive::any() == false || m_hitStrobeNow || hitBurstNow(beat))
         return true;                     // (his DROP HIT is his)
     const auto it = m_groups.constFind(key);

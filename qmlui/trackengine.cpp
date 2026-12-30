@@ -7360,6 +7360,8 @@ void TrackEngine::r728Draw(R728Bars &b, quint32 dice, bool landing, bool isDrop,
                 put(pumped + f, landing ? (f == T::ByBar ? 25 : (f == T::Mirror ? 8 : 0)) : 14);
             break;
     }
+    for (auto &one : deck)
+        one.second = r743Weighs("bar", r743Bar(one.first).constData(), one.second);         // TRACK_APP_TASTE_R743
     int all = 0;
     for (int i = int(deck.count()) - 1; i >= 0; i--)
     {
@@ -8837,7 +8839,7 @@ void TrackEngine::resetSectionTaste(const QString &section, const QString &key)
     // R436_LEARNED: a box back to neutral, or (both empty) all of it
     sectionTaste(QString(), QString());  // loaded
     if (section.isEmpty() && key.isEmpty())
-        m_sectionTaste.clear();
+        m_sectionTaste.clear(), r743Reset();      // TRACK_APP_TASTE_R743
     else if (m_sectionTaste.remove(section + QLatin1Char('/') + key) == 0)
         return;
     QVariantMap out;
@@ -13215,6 +13217,7 @@ QString TrackEngine::importSettings()
     // TRACK_APP_FIX_R574: the lazy caches read the imported values - the next tap wrote the old ones back
     m_tasteLoaded = false; m_colourTaste.clear();
     m_sectionTasteLoaded = false; m_sectionTaste.clear();
+    m_r743Loaded = false; m_r743Votes.clear(); m_r743Next.clear();       // TRACK_APP_TASTE_R743
     m_trackMemLoaded = false; m_trackMem.clear();
     m_colMemLoaded = false; m_colMem.clear();
     m_slabLoaded = false; m_slabVerdict.clear();
@@ -20606,6 +20609,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
     // not a move, and the figure restarted from nought at every drop (runde
     // 220 - it undid the "never redrawn while running" of runde 219)
     const QSet<QString> moveDark = darkGroups;
+    m_r743Dark = darkGroups;             // TRACK_APP_TASTE_R743
     // TRACK_APP_CALMDROP_R732: the drop calms down where the song is thinner, and rises where it lifts
     r730hCalm(castSet, base, beat, beatInBar, isDrop ? dropBar : -1, fader,
               isCalm == false && still == false && forceNext == false && r540Hit == false && m_hitKind == 0 && m_hitReturning == false
@@ -21943,7 +21947,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
         // from 95), else as the zoom was drawn. The landing is wide and a build closes as ever
         if ((m_r729.still || m_r729.id == TrackShow::Orbit) && key == m_r712Group && r729On())       // (TRACK_APP_BALL_R733: the drop's first bar too)
             idx = 0;                     // TRACK_APP_DRAMA_R732
-        else if (key == m_r712Group && r729On() && (isBuild == false || m_r729.id == TrackShow::Climb)      // TRACK_APP_CLIMB_R731: seven sharp beams on the pillar
+        else if (key == m_r712Group && r729On() && (isBuild == false || trackShowPillar(m_r729.id))      // TRACK_APP_CLIMB_R731: seven sharp beams on the pillar
             && (m_r729.id == TrackShow::Hop || m_r729.id == TrackShow::Blink || isDrop == false || dropBar > 0)
             && r729Sharp(fader))
             idx = 0;
@@ -22929,7 +22933,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
             groupLevel *= qMin(shortDim, longDim) - 0.40 * (1.0 - qMax(shortDim, longDim));
         }
         groupLevel = r735Level(key, groupLevel, fader);  // TRACK_APP_ENSEMBLE_R735
-        const double r733Level = r733BallLevel(key, beat, fader);          // TRACK_APP_BALL_R733
+        const double r733Level = r742Runs(beat) ? r742Level(key, beat, fader) : r733BallLevel(key, beat, fader);         // TRACK_APP_BALL_R733, ROUND_R740
         const bool r730Stands = (m_r730d.dark && key == m_r712Group) || r733Level >= 0.0;        // TRACK_APP_DRAMA_R732: all the light there is, and it stands
         if (r730Stands)
         {
@@ -24864,6 +24868,7 @@ void TrackEngine::tick(const QString &state, int beat, int secStart, int secEnd,
                          && m_silenceDark == false && silenceLong == false && dropWaiting == false
                          && m_r730d.dark == false        // TRACK_APP_DRAMA_R732: nothing chops the beams that stand
                          && r733BallRuns(beat) == false  // TRACK_APP_BALL_R733: nor the run round the ball
+                         && r742Runs(beat) == false      // TRACK_APP_ROUND_R740: ... or round the pillar
                          && m_beatMs > 0.0;
         const int toDrop = (nextState == QStringLiteral("drop") && beatsToNext > 0) ? beatsToNext : -1;
         // a build, or the last two bars into a drop from any other section
@@ -28161,12 +28166,14 @@ void TrackEngine::next()
         QHash<quint32, int> down;
         for (auto it = m_funcs.constBegin(); it != m_funcs.constEnd(); ++it) down[it.key()] = it->down[bucket];
         creditVerdict(-1);
+        const QMap<QString, double> taken = r743Vote(-1, QString(), true);         // TRACK_APP_TASTE_R743
         if (m_savedUndo.isEmpty() == false && m_savedUndoBucket < 0) {
             m_savedUndoBucket = bucket;
             for (auto it = m_funcs.constBegin(); it != m_funcs.constEnd(); ++it)
                 if (it->down[bucket] > down.value(it.key())) m_savedUndoDown[it.key()] = it->down[bucket] - down.value(it.key());
             for (auto it = m_autoRatings.constBegin(); it != m_autoRatings.constEnd(); ++it)
                 if (it.value().second > before.value(it.key()).second) m_savedUndoAutoDown[it.key()] = it.value().second - before.value(it.key()).second;
+            m_r743Next = taken;
         }
         m_verdictMs = -1;
     }
@@ -28733,6 +28740,7 @@ void TrackEngine::markVerdictPoint()
     m_verdictAutoKeys = (m_fullAuto && m_blackout == false && m_flash == false
                          && m_mixing == false && m_override.isEmpty())
                        ? m_autoStageKeys : QMap<QString, QString>();
+    m_r743Point = r743Stage();           // TRACK_APP_TASTE_R743
     m_verdictBucket = rateBucket();
     m_verdictMs = m_clock.elapsed();
 }
@@ -28803,6 +28811,7 @@ void TrackEngine::rateGroup(int verdict, const QString &group)
     const QMap<QString, quint32> &stage = verdictStage();
     QSet<quint32> counted;
     bool touched = rateAutoLook(verdict, group);
+    r743Vote(verdict, group);            // TRACK_APP_TASTE_R743
     for (QMap<QString, quint32>::const_iterator it = stage.constBegin(); it != stage.constEnd(); ++it)
     {
         if (slotGroup(it.key()) != group || counted.contains(it.value()))
@@ -28871,6 +28880,7 @@ void TrackEngine::rate(int verdict)
         return;
 
     creditVerdict(verdict);
+    r743Vote(verdict);                   // TRACK_APP_TASTE_R743
     if (verdict >= 0) savedRemember(); // SAVED_LOOKS_SAVE: existing thumb, all input surfaces
     if (verdict < 0)
         advanceLook();             // same reasoning as rateGroup() - its verdict is filed above
@@ -30068,7 +30078,8 @@ QByteArray TrackEngine::logSettings(QByteArray *steady, bool withLearned) const
         QStringLiteral("trackengine/track-memory"), QStringLiteral("trackengine/punchdrops"),
         QStringLiteral("trackengine/drama-night"), QStringLiteral("trackengine/r497Taps"),
         QStringLiteral("trackengine/haze-auto-night"), QStringLiteral("trackengine/section-taste"),
-        QStringLiteral("trackengine/section-taste-night"), QStringLiteral("trackengine/colour-taste") };
+        QStringLiteral("trackengine/section-taste-night"), QStringLiteral("trackengine/colour-taste"),
+        QStringLiteral("trackengine/draw-taste"), QStringLiteral("trackengine/draw-taste-night") };       // TRACK_APP_TASTE_R743
     QJsonObject learned;
     QSettings settings;
     foreach (const QString &key, settings.allKeys())
@@ -31442,6 +31453,7 @@ void TrackEngine::trackLoaded(const QString &title, const QString &key)
     if (title != m_trackTitle)
     {
         decaySectionTaste();             // R435_TASTE_DECAY: the night's first new track
+        r743Night();                     // TRACK_APP_TASTE_R743
         decayColourTaste();              // TRACK_APP_COLTASTE_R578: and the colour taste
         const bool had = m_dropMode != 0 || m_dropSet.isEmpty() == false || m_planSection.isEmpty() == false
                       || m_forceOn;      // TRACK_APP_PICKBACK_R705
@@ -41580,7 +41592,7 @@ void TrackEngine::r730WaysPlan(const QSet<QString> &castSet, int beat, int secSt
     for (int i = 0; i < W::Own; i++)
     {
         weight[i] = forced >= 0 ? (i == forced ? 1.0 : 0.0)
-                  : (m_r730Table.plays(i, fader) && (i != was || others == 0) ? m_r730Table.line[i].often : 0.0);
+                  : (m_r730Table.plays(i, fader) && (i != was || others == 0) ? m_r730Table.line[i].often * r743Taste("way", m_r730Table.line[i].name) : 0.0);         // TRACK_APP_TASTE_R743
         sum += weight[i];
     }
     int way = -1;
@@ -47208,6 +47220,7 @@ void TrackEngine::undoLook()
         for(auto it=m_savedUndoDown.constBegin();it!=m_savedUndoDown.constEnd();++it)if(m_funcs.contains(it.key()))m_funcs[it.key()].down[m_savedUndoBucket]=qMax(0,m_funcs[it.key()].down[m_savedUndoBucket]-it.value());
         for(auto it=m_savedUndoAutoDown.constBegin();it!=m_savedUndoAutoDown.constEnd();++it)m_autoRatings[it.key()].second=qMax(0,m_autoRatings[it.key()].second-it.value());
         saveRoles(); emit tableChanged();
+        r743Undo();                      // TRACK_APP_TASTE_R743
     }
     m_nextRejCasts=m_savedUndoRejectCasts;m_nextRejColours=m_savedUndoRejectColours;
     m_nextRejPatterns=m_savedUndoRejectPatterns;m_nextRejFamilies=m_savedUndoRejectFamilies;
@@ -49267,6 +49280,19 @@ void TrackEngine::r493EaseRelease(quint32 fid)
  * held positions, the start scene, SHOW OFF, a group switched off: the layer lets go. The ball, CONTROL and his flashes lie
  * above it.
  * ---- */
+void TrackEngine::setBeams(bool on)
+{
+    // TRACK_APP_BEAMS_R740: his own switch. No section, song, programme or AUTO turns it; ALL AUTO does. It lives through a crash the same night
+    if (on == m_beams)
+        return;
+    m_beams = on;
+    if (m_r712Heads != nullptr)
+        m_r712Heads->setBeams(on);
+    QSettings().setValue(QStringLiteral("trackengine/beams"), on ? QDateTime::currentDateTime().addSecs(-12 * 3600).date().toString(Qt::ISODate) : QString());
+    logSignal(QStringLiteral("sig:beams:") + (on ? QStringLiteral("on") : QStringLiteral("off")));
+    emit liveChanged();
+}
+
 void TrackEngine::r712Ensure()
 {
     m_r712Group.clear();
@@ -49279,7 +49305,12 @@ void TrackEngine::r712Ensure()
         if (g.heads == false || g.lasers || g.patternDevice)
             continue;
         if (m_r712Heads == nullptr)
+        {
             m_r712Heads = new TrackHeads(m_doc);
+            const QString night = QSettings().value(QStringLiteral("trackengine/beams")).toString();          // TRACK_APP_BEAMS_R740
+            m_beams = m_beams || (night.isEmpty() == false && night == QDateTime::currentDateTime().addSecs(-12 * 3600).date().toString(Qt::ISODate));
+            m_r712Heads->setBeams(m_beams);
+        }
         if (m_r712Heads->build(g.fixtures))
         {
             m_r712Group = key;
@@ -49450,7 +49481,7 @@ bool TrackEngine::r729Sharp(qreal fader) const
 {
     if (m_r729.id == TrackShow::Net || m_r729.id == TrackShow::Columns)          // TRACK_APP_NET_R733
         return true;
-    return m_r729.id == TrackShow::Hop || m_r729.id == TrackShow::Blink || m_r729.id == TrackShow::Climb || m_r729.still         // TRACK_APP_DRAMA_R732
+    return m_r729.id == TrackShow::Hop || m_r729.id == TrackShow::Blink || trackShowPillar(m_r729.id) || m_r729.still          // TRACK_APP_DRAMA_R732
         || int(r728Dice(m_r729.from, m_r729.id, m_r729.cursor, m_r729.count, 0x2545f491u) % 100u) < int(100.0 * (fader - 0.35) / 0.60);
 }
 
@@ -49535,7 +49566,7 @@ void TrackEngine::r729Start(int id, int beat, int beatInBar, int from, double ba
     m_r729.from = from;
     m_r729.base = base / r730ShowSpeed(id);      // (R732: LIVE TUNING)
     m_r729.stretch = m_r729.base * (m_speed < -1 ? 4.0 : m_speed < 0 ? 2.0 : m_speed > 0 ? 0.5 : 1.0);
-    if (id == TrackShow::Orbit)
+    if (id == TrackShow::Orbit || trackShowRounds(id))
         m_r729.base = m_r729.stretch = 1.0;      // TRACK_APP_BALL_R733: the song's own beats (SPEED is in its steps)
     m_r729.at = beat - from;             // (may be under 0: it begins in a bar or two)
     if (from == beat - beatInBar)
@@ -49616,7 +49647,7 @@ void TrackEngine::r729Draw(int beat, int beatInBar, int secStart, int secEnd, in
     QList<QPair<int, int> > deck;
     const auto put = [&](int id, int weight) {           // (its weight: LIVE TUNING's)
         const int round = int(qRound(trackShowRound(id) * pace(id)));
-        weight = r730ShowWeight(id, weight);     // TRACK_APP_LIVE_R732
+        weight = r743Weighs("show", trackShowName(id), r730ShowWeight(id, weight));     // TRACK_APP_LIVE_R732, TASTE_R743
         if (weight > 0 && id != s.last && (m_r733On ? 2 * length >= round
                                         : length2(id, pace(id)) >= round && length2(id, pace(id)) % round == 0))      // (R733: the music ends it, on whatever round)
             deck << qMakePair(id, weight);
@@ -49801,6 +49832,7 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
                 r729Start(id, beat, beatInBar, beat, m_buildLen >= 56 ? 2.0 : m_buildLen >= 28 ? 1.0 : 0.5);
                 s.drop = beat + m_buildLen;
                 r733BallStart(s.drop, m_buildLen, fader);    // TRACK_APP_BALL_R733
+                r742Start(s.drop, m_buildLen);               // TRACK_APP_ROUND_R740
             }
         }
         else if (id != s.id)
@@ -49840,7 +49872,7 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
                 s.landed = beat - 4 * qMin(dropBar, 1) - beatInBar;
             if (beat < s.landed)
                 s.landed = beat;
-            if (s.id == TrackShow::Climb && beat >= s.landed + 4 && beat < s.landed + 8 && keep == false && savedActive() == false)
+            if (trackShowPillar(s.id) && beat >= s.landed + 4 && beat < s.landed + 8 && keep == false && savedActive() == false)
             {
                 r730Opens(beat, beatInBar, secStart, secEnd, fader);         // TRACK_APP_CLIMB_R731
                 return;
@@ -49877,31 +49909,50 @@ void TrackEngine::r729Plan(const QSet<QString> &castSet, int beat, int beatInBar
             r729End();
         if (dropWaiting || left < 15 || left > int(32.0 * k) || (s.build == drop && next == false))
             return;                      // (a long one: not yet)
+        if (s.build != drop)             // TRACK_APP_ROUND_R740
+        {
+            s.prior = s.had;
+            s.had = 0;
+        }
         s.build = drop;
         static const int forced = trackShowOf(qgetenv("QLC_TRACK_SHOW").constData());
         const int back = s.back;
         const bool go = back >= 0 ? trackShowLands(back) : forced > 0 ? trackShowLands(forced)
                       : int(r728Dice(drop, 2, next ? m_motionCursor : 0, s.count, 0x51ed270bu) % 100u) < 62 * LIVE("show.build");       // (a third or so of the builds have the floor round)
-        if (go == false || (m_floorRound && forced == 0) || m_r730d.at >= 0)         // (R732: one big thing at a time)
+        // TRACK_APP_ROUND_R740: a build with the heads' plain figures may be the pillar's: together with the ones that have it anyway one in seven or so
+        const bool more = go == false && back < 0 && forced <= 0 && r742May(fader)
+                       && int((r728Dice(drop, 4, next ? m_motionCursor : 0, s.count, 0x3c6ef372u) >> 6) % 100u) < 58 * LIVE("heads.pillar") * LIVE("show.build");
+        if ((go == false && more == false) || (m_floorRound && forced == 0) || m_r730d.at >= 0)         // (R732: one big thing at a time)
             return;
         // TRACK_APP_CLIMB_R731: up the pillar or along the floor to the DJ, one as often as the other; seven times in ten not the one the build before had
         int id = back >= 0 ? back : forced;
         if (id <= 0)
         {
             const int r = int((r728Dice(drop, 3, next ? m_motionCursor : 0, s.count, 0x1f83d9abu) >> 7) % 10u);
-            const bool climbs = r < (s.lands == TrackShow::March ? 7 : s.lands == TrackShow::Climb ? 3 : 5) * LIVE("heads.pillar");
+            const bool climbs = r < (s.lands == TrackShow::March ? 7 : trackShowPillar(s.lands) ? 3 : 5) * LIVE("heads.pillar");
             id = climbs ? TrackShow::Climb : TrackShow::March;
-            if (r733BallBuild(drop, left, s.lands, fader, next, true))
+            if (more)
+                id = TrackShow::Climb;   // TRACK_APP_ROUND_R740
+            else if (trackShowPillar(s.prior) == false && r733BallBuild(drop, left, s.lands, fader, next, true))
                 id = TrackShow::Orbit;   // TRACK_APP_BALL_R733
+            if (id == TrackShow::Climb)
+                id = r742May(fader) ? r742Pick(drop, next, 0) : s.prior == TrackShow::March ? 0 : int(TrackShow::March);      // TRACK_APP_ROUND_R740
         }
+        else if (back >= 0 && ((trackShowPillar(id) && r742May(fader) == false) || (id == TrackShow::Orbit && trackShowPillar(s.prior))))
+            id = TrackShow::March;
+        else if (back >= 0 && trackShowPillar(id))
+            id = r742Pick(drop, next, id);
+        if (id <= 0)
+            return;
         if (id == TrackShow::Orbit && r733BallBuild(drop, left, 0, fader, next, false) == false)
             id = TrackShow::March;       // (the part had it before, and now it cannot be)
-        s.lands = id;
-        if (id == TrackShow::Climb)      // (the flower it opens into)
+        s.lands = s.had = id;
+        if (trackShowPillar(id))         // (the flower it opens into)
             r730Place(id, secStart, secEnd, beat, back >= 0 ? m_r698Look.spot : -1);
         r729Start(id, beat, beatInBar, beat, k);
         s.drop = drop;
         r733BallStart(drop, left, fader);        // TRACK_APP_BALL_R733
+        r742Start(drop, left);           // TRACK_APP_ROUND_R740
         if (m_lookKey == QStringLiteral("build") && m_lookIdx >= 0 && m_lookIdx < int(m_lookMemory.value(m_lookKey).count()))
             m_lookMemory[m_lookKey][m_lookIdx].show = id;       // (R698: the build that sounds like it)
         return;
@@ -50353,7 +50404,8 @@ void TrackEngine::r730dDrop(int beat, bool isBuild, bool isDrop, const QString &
     if (m_audLevel.isEmpty() || r505DropLandAt(m_audKick, int(m_audLevel.count()), at) != at || dropSizeAt(at) < TRACK_DRAMA_SIZE)
         return;
     // the other big things have it
-    if (m_r507SuckFor >= 0 || m_r507SuckDrawn || r507SuckPlanOk(at) == false || m_r509BarsCountFor == at)
+    if (m_r507SuckFor >= 0 || m_r507SuckDrawn || r507SuckPlanOk(at) == false || m_r509BarsCountFor == at
+        || (r742Runs(beat) && m_r729.drop == at))                // TRACK_APP_ROUND_R740: the light is on its way round the pillar
         return;
     const bool rested = d.last < 0 || m_clock.elapsed() - d.last >= TRACK_DRAMA_REST;
     const int die = int(r728Dice(at, 3, m_castCursor, int(m_audKick.count()), 0x3c6ef372u) % 100u);
@@ -50502,14 +50554,15 @@ void TrackEngine::r729Frame()
     // all seven pump where the engine's own programmes have half of them dark: a little lower, so that the heads give the room what they gave
     // before (measured, ten songs). The hop has a team in the dark as it is
     const double late = qBound(0.0, (m_faderNow - 0.40) / 0.15, 1.0);
-    const double part = s.id == TrackShow::Hop || s.id == TrackShow::Blink || s.id == TrackShow::Ball || s.id == TrackShow::Orbit || s.id == TrackShow::Columns || s.still || (s.kind == 0 && m_r730d.alone) ? 1.0       // (R732: alone)
+    const double part = s.id == TrackShow::Hop || s.id == TrackShow::Blink || s.id == TrackShow::Ball || s.id == TrackShow::Orbit || s.id == TrackShow::Columns || trackShowRounds(s.id) || s.still || (s.kind == 0 && m_r730d.alone) ? 1.0       // (R732: alone)
                       : s.kind == 0 ? 0.68 : 1.0 - late * (trackShowLands(s.id) && s.landed < 0 ? 0.15 : s.kind == 1 ? 0.08 : 0.28);
     const bool his = m_flash || heldFull(m_r712Group) || m_padFlash.contains(m_r712Group) || hitBurstNow(m_curBeat);
-    m_r712Heads->showBy(s.still ? TRACK_DRAMA_THERE * beatMs : 0.0);          // TRACK_APP_DRAMA_R732
+    m_r712Heads->showBy(s.still ? TRACK_DRAMA_THERE * beatMs : r742Runs(s.beat) ? 4.0 * beatMs : 0.0);          // TRACK_APP_DRAMA_R732
     m_r712Heads->showPillar(s.still && m_r730d.pillar);
     m_r712Heads->showSpot(s.spot);       // TRACK_APP_PARTY_R731
     m_r712Heads->showBall(s.still && m_r730d.ball);          // TRACK_APP_BALL_R733
     m_r712Heads->showOrbit(m_r733Ball.orbit);
+    m_r712Heads->showRound(m_r742);      // TRACK_APP_ROUND_R740
     if (m_r712Heads->show(s.id, page, rate, m_r729Way, span, part, his) && s.told == false)
     {
         s.told = true;
@@ -50552,7 +50605,9 @@ QString TrackEngine::r730Partner(const QString &key) const
 quint32 TrackEngine::r730Teams(const QString &key, const QString &colour)
 {
     if (m_doc == nullptr || m_r712Heads == nullptr
-        || (m_r729.id != TrackShow::Two && m_r729.id != TrackShow::Prop && m_r729.id != TrackShow::Hop && m_r729.id != TrackShow::Blink) || colourForGroup(key, m_colour) != m_colour)
+        || (m_r729.id != TrackShow::Two && m_r729.id != TrackShow::Prop && m_r729.id != TrackShow::Hop && m_r729.id != TrackShow::Blink
+            && (m_r742.two && r742Runs(m_r729.beat)) == false)   // TRACK_APP_ROUND_R740: now and then every other head
+        || colourForGroup(key, m_colour) != m_colour)
         return Function::invalidId();
     const QString other = r730Partner(key);
     if (other.isEmpty() || (colour != m_colour && colour != other))         // (a drop form that has put them in white)
@@ -51978,7 +52033,7 @@ qreal TrackEngine::r493RoomLevel(const QString &key, qreal groupLevel, bool stil
         else if (g.lasers == false && g.strobes == false && g.patternDevice == false)
             lv *= R493_ROOF_WASH;
     }
-    return lv * r493DiscoGain(key) * r733BallUnder(key);     // TRACK_APP_BALL_R733
+    return lv * r493DiscoGain(key) * r733BallUnder(key) * r742Under(key);     // TRACK_APP_BALL_R733
 }
 
 void TrackEngine::r493RoofBeat(QSet<QString> &castSet, const QStringList &eligible, const QString &state, int beat,
@@ -58108,7 +58163,7 @@ void TrackEngine::r509BarsBeat(QSet<QString> &castSet, const QStringList &eligib
         {
             m_r509BarsCountFor = at;
             const quint32 roll = r509BarsDice(m_trackTitle, at, 0x42415253u) & 0xffffu;
-            m_r509BarsCountWon = m_r509BarsCountPrev == false && roll / 65535.0 < R509_BARS_COUNT_SHARE;
+            m_r509BarsCountWon = m_r509BarsCountPrev == false && roll / 65535.0 < R509_BARS_COUNT_SHARE * r743Taste("build", "count");      // TRACK_APP_TASTE_R743
             crumb(QStringLiteral("r509 bars count %1: ticket %2 (dice %3 %, the build before %4)").arg(at)
                   .arg(m_r509BarsCountWon ? QStringLiteral("won") : QStringLiteral("lost")).arg(int(roll * 100 / 65536))
                   .arg(m_r509BarsCountPrev ? QStringLiteral("counted") : QStringLiteral("did not count")));
@@ -65463,10 +65518,12 @@ void TrackEngine::r626HazeClose(bool showOn)
 #include "trackliveengine.h"            // TRACK_APP_LIVE_R732
 #include "trackstorm.h"                 // TRACK_APP_THUNDER_R733
 #include "trackballengine.h"            // TRACK_APP_BALL_R733
+#include "trackpillarrunengine.h"       // TRACK_APP_ROUND_R740
 #include "trackturnsengine.h"           // TRACK_APP_TURNS_R733 (after trackstorm.h: it asks for it)
 #include "trackduetengine.h"            // TRACK_APP_DUET_R734
 #include "trackbreathengine.h"          // TRACK_APP_STROBES_R738
 #include "trackensembleengine.h"        // TRACK_APP_ENSEMBLE_R735
 #include "trackflowengine.h"            // TRACK_APP_FLOW_R736
 #include "trackliftengine.h"            // TRACK_APP_LIFT_R739
+#include "tracktasteengine.h"           // TRACK_APP_TASTE_R743
 #include "trackledger.h"                // TRACK_APP_LEVELSLOG_R735
