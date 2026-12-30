@@ -119,7 +119,8 @@ void TrackEngine::r734Beat(int beat, int beatInBar, int secStart, int secEnd, bo
         const double part = qBound(0.12, target + (kind == 3 ? hard : 0.0) + sway, 0.88);
         return double((r728Dice(beat, salt, int(d.done[1]) & 63, count, 0x428a2f98u) >> 5) % 1000u) < part * 1000.0 ? 2 : 1;
     };
-    const bool turn = beatInBar == 0 && (m_r733On ? r733Cut(beat) : beat - secStart >= 32 && (beat - secStart) % 32 == 0);
+    // TRACK_APP_FLOW_R736: a fast kick-chase keeps its row to its end, and there they change
+    const bool turn = m_r736.on == false && beatInBar == 0 && (m_r736.over == beat ? true : m_r733On ? r733Cut(beat) : beat - secStart >= 32 && (beat - secStart) % 32 == 0);
     if (kind == 3)
     {
         const bool comes = d.kind != 3 || (d.sec != secStart && dropBar == 0) || (jumped && beat < d.from && stays == false);
@@ -155,7 +156,7 @@ void TrackEngine::r734Beat(int beat, int beatInBar, int secStart, int secEnd, bo
             d.changed = duty != d.duty;  // (the same one again: another figure)
             r734Turn(duty, beat, false);
         }
-        else if (d.lands == false && d.duty == 2 && pin == 0 && beatInBar == 0 && stays == false && m_kickGone >= 4 && kicks < 8 && target < 0.97)
+        else if (m_r736.on == false && d.lands == false && d.duty == 2 && pin == 0 && beatInBar == 0 && stays == false && m_kickGone >= 4 && kicks < 8 && target < 0.97)
         {
             d.changed = false;           // the kick has gone: the bars have the light until it is back
             r734Turn(1, beat, false);
@@ -292,21 +293,27 @@ void TrackEngine::r734Plan(const QSet<QString> &castSet, const QSet<QString> &da
     int kicks = 0;
     for (int b = beat; b < beat + 16; b++)
         kicks += r501KickAt(b, false) != 0 ? 1 : 0;
-    if ((d.line != line && hold == false && (d.lit || d.figure == T::None)) || next || d.figure == T::None)
+    // TRACK_APP_FLOW_R736: the run is there when there is a fast kick-chase, and only then
+    const bool runs = m_r736.on && (d.figure == T::Run || beat - m_r736.from < (m_r736.drop ? 10 : 2)) && fader >= TRACK_FLOW_FROM && kicks >= 4 && LIVE("strobe.run") > 0.0;
+    if (runs && d.figure == T::Run)
+        d.line = line;
+    if ((d.line != line && hold == false && (d.lit || d.figure == T::None)) || next || d.figure == T::None || (hold == false && runs != (d.figure == T::Run)))
     {
         d.line = line;
         if (d.figure != T::None)
             d.last = d.figure;
         QList<QPair<int, int> > deck;
         const auto put = [&](int figure, double weight) { if (weight >= 1.0 && figure != d.last) deck << qMakePair(figure, int(weight)); };
-        const double run = qBound(0.0, (fader - 0.55) / 0.20, 1.0);
-        put(T::Walk, d.kind == 3 ? 42.0 : 60.0);
-        put(T::Pairs, d.kind == 3 ? (fader < 0.60 ? 30.0 : 9.0) : 40.0);
-        if (d.kind == 3)
+        if (runs)
+            deck << qMakePair(int(T::Run), 1);
+        else
+            deck << qMakePair(int(T::Walk), d.last == T::Walk ? 24 : 60);        // (a lamp a kick, to and fro: the one for the middle of a section; it may come twice)
+        if (runs == false)
+            put(T::Pairs, d.kind == 3 ? (fader < 0.60 ? 30.0 : 12.0) : 40.0);
+        if (d.kind == 3 && runs == false)
         {
-            put(T::Run, fader >= 0.595 && kicks >= 12 ? (25.0 + 35.0 * run) * LIVE("strobe.run") : 0.0);
             put(T::Half, fader >= 0.845 && kicks >= 14 ? 9.0 : 0.0);
-            put(T::Pump, fader >= 0.795 && kicks >= 14 && d.both == false ? 6.0 : 0.0);
+            put(T::Pump, fader >= 0.695 && kicks >= 14 && d.both == false ? 14.0 : 0.0);
         }
         const quint32 dice = r728Dice(line, d.run & 7, m_motionCursor, int(m_audKick.count()), 0xbb67ae85u) >> 4;
         int all = 0;

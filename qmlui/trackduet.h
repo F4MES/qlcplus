@@ -69,8 +69,8 @@ struct TrackDuet
     {
         switch (figure)
         {
-            case Walk:  return pingpong(run, n) == place ? fall(t, 0.12, 0.15) : 0.0;
-            case Pairs: return order / 2 == run % std::max(1, (n + 1) / 2) ? fall(t, 0.12, 0.15) : 0.0;
+            case Walk:  return pingpong(run, n) == place ? fall(t, 0.22, 0.17) : 0.0;    // (R736: seen a little longer, and gone before the next kick)
+            case Pairs: return order / 2 == run % std::max(1, (n + 1) / 2) ? fall(t, 0.18, 0.16) : 0.0;
             case Pump:  return std::max(0.01, fall(t, 0.06, 0.17));
             case Half:
             {

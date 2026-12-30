@@ -111,6 +111,7 @@ public:
         int group = 0;                   // its number in gain()
         QVector<quint32> level, hue, soft, hard;     // channels: its light (his faders are in it), its colours, what else has a half way, what has none
         double turn = 0.0;               // the beat the new look comes to it
+        double takes = TRACK_SMOOTH_SOFT;        // ... and the beats it takes there
         bool below = false;              // its colour is what lies under
     };
 
@@ -192,8 +193,9 @@ public:
     }
 
     /** Only these of them after all. `colour`: the room's colour is another one too: a lamp's red, green and blue turn in the middle of its beat (half way
-     *  between two colours is often a third one) */
-    void only(const QSet<quint32> &fixtures, bool colour)
+     *  between two colours is often a third one). `whole` (TRACK_APP_FLOW_R736): a chase that comes or goes. All of its row at once and evenly, over the
+     *  whole span: the old one down as the new one comes up, on the same kicks */
+    void only(const QSet<quint32> &fixtures, bool colour, const QSet<quint32> &whole = QSet<quint32>())
     {
         QMutexLocker locker(&s->lock);
         for (int i = int(s->lamps.count()) - 1; i >= 0; i--)
@@ -203,6 +205,11 @@ public:
             {
                 s->lamps.removeAt(i);
                 continue;
+            }
+            if (whole.contains(l.fixture))
+            {
+                l.turn = 0.0;
+                l.takes = s->span;
             }
             l.below = colour;            // TRACK_APP_COLOURRUN_R733: its colour is trackrun.h's then (the old look's second one would be a third in the room)
             if (colour == false)
@@ -368,15 +375,23 @@ private:
             fader->removeAll();
             return;
         }
+        // TRACK_APP_FLOW_R736: what goes out is written down here too: another change that comes before this one is through goes on from there
+        QByteArray out(under.constData(), int(under.size()));
+        const auto send = [&](const Lamp &l, quint32 ch, uchar v) {
+            const int where = l.address + int(ch);
+            if (where < int(out.size()))
+                out[where] = char(v);
+            put(doc, fader, l.fixture, ch, v);
+        };
         for (const Lamp &l : std::as_const(s->lamps))
         {
-            const double x = std::min(1.0, std::max(0.0, (t - l.turn) / TRACK_SMOOTH_SOFT)), go = x * x * (3.0 - 2.0 * x);
+            const double x = std::min(1.0, std::max(0.0, (t - l.turn) / l.takes)), go = l.takes > 1.5 ? x : x * x * (3.0 - 2.0 * x);
             const double gain = s->gain.value(l.group, 1.0);
             const auto over = [&](quint32 ch, double part) {
                 const int where = l.address + int(ch);
                 const double now = where < under.size() ? double(uchar(under.at(where))) : 0.0;
                 const double was = go < 1.0 ? std::min(255.0, value(s, where, u, true) * part) : 0.0;
-                put(doc, fader, l.fixture, ch, uchar(std::lround(was + (now - was) * go)));
+                send(l, ch, uchar(std::lround(was + (now - was) * go)));
             };
             for (quint32 ch : l.level)
                 over(ch, gain);
@@ -392,15 +407,17 @@ private:
                 if (l.below == false)
                     over(ch, 1.0);
                 else                     // (no colour under it: the one it had, until the middle of its beat)
-                    put(doc, fader, l.fixture, ch, hued || go >= 0.5 ? now : uchar(std::lround(value(s, where, u, false))));
+                    send(l, ch, hued || go >= 0.5 ? now : uchar(std::lround(value(s, where, u, false))));
             }
             for (quint32 ch : l.hard)
             {
                 const int where = l.address + int(ch);
                 const uchar now = where < under.size() ? uchar(under.at(where)) : uchar(0);
-                put(doc, fader, l.fixture, ch, go < 0.5 ? uchar(std::lround(value(s, where, u, false))) : now);
+                send(l, ch, go < 0.5 ? uchar(std::lround(value(s, where, u, false))) : now);
             }
         }
+        if (beats < 1.5 && s->beats.last().frames.count() < 200)
+            s->beats.last().frames.append(Shot{ u, out });
     }
 };
 

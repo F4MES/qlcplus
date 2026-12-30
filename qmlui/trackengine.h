@@ -52,6 +52,7 @@
 #include "trackkickwave.h"   // TRACK_APP_KICKWAVE_R731
 #include "trackturns.h"      // TRACK_APP_TURNS_R733
 #include "trackduet.h"       // TRACK_APP_DUET_R734
+#include "trackflow.h"       // TRACK_APP_FLOW_R736
 #include "trackparty.h"  // TRACK_APP_PARTY_R731 (not trackshows.h: its TrackShow and trackshow.h's are two)
 #include "trackbarsink.h"   // TRACK_APP_BARS_R731
 #include "trackbarkick.h"   // TRACK_APP_BARS_R731
@@ -4253,6 +4254,23 @@ public:
         QVector<QList<SceneValue> > codes[2];
     };
     R734Duet m_r734;
+    /* TRACK_APP_FLOW_R736: a fast kick-chase, for the row that has the light (trackflow.h, trackflowengine.h) */
+    struct R736Flow
+    {
+        QString track;
+        bool on = false;
+        int from = -1, until = -1;       // its beats
+        bool drop = false;               // it came with a drop's 1
+        int over = -1, last = -1000;     // it ends on this beat; the last beat one ran
+        int beat = -1, kind = -1, sec = -1;
+    };
+    R736Flow m_r736;
+    static bool r736Fast(int figure) { return TrackBars::runs(figure) && figure != TrackBars::Step; }
+    bool r736Hole(int beat, int *kicks) const;
+    void r736Beat(int beat, int beatInBar, int secStart, int secEnd, bool isDrop, bool isBreak, bool isBuild, int dropBar, qreal fader, bool hold, bool quiet, bool next);
+    int r736Heads(int turn) const;       // the bar the heads' own programme changes on, for this turn of the music ...
+    bool r736HeadsTurn(int beat) const;  // ... is it this one; and is it the colour's?
+    bool r736ColourTurn(int beat) const;
     /* TRACK_APP_ENSEMBLE_R735: one picture of the room, and everybody asks it (trackensemble.h, trackensembleengine.h) */
     struct R735Room
     {

@@ -213,7 +213,8 @@ void TrackEngine::r735Look(const QSet<QString> &castSet, const QSet<QString> &da
     m.alone = lampsLit && barsLit == false && ani == false;
     // ---- what that leaves for the others. A landing has everything
     const bool lands = m.kind == 3 && m_r734.lands;
-    const bool chase = room == E::Chase && lands == false, turned = chase != m.chase;
+    const bool chase = room == E::Chase && lands == false;
+    const bool now = lands || (chase && m_r736.from == beat);    // TRACK_APP_FLOW_R736: at once on a drop's 1 and with the kick that comes back; else on the looks' own ramp
     m.chase = chase;
     const double holds = E::holds(m_faderNow, m.tune.top);
     QHash<QString, double> wants;
@@ -268,7 +269,7 @@ void TrackEngine::r735Look(const QSet<QString> &castSet, const QSet<QString> &da
     {
         // (not the Minis: they fill next to nothing. Not heads that make room for a kick-chase of others)
         const bool up = type(it.key()) != E::Minis && (it.key() != heads || chase == false || with);
-        m.gain.insert(it.key(), E::glide(m.gain.value(it.key(), 1.0), it.value() * (up && lands == false ? m.fill : 1.0), chase || turned || lands));
+        m.gain.insert(it.key(), E::glide(m.gain.value(it.key(), 1.0), it.value() * (up && lands == false ? m.fill : 1.0), now));
     }
     // ---- the picture, for the log: who does what, and the light there really was on the last beat
     if (m_testTrack)

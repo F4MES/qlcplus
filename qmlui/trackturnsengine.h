@@ -134,7 +134,7 @@ void TrackEngine::r733TurnsPlan(const QSet<QString> &castSet, int beat, int beat
     for (int b = beat; b < beat + 16; b++)
         kicks += r501KickAt(b, false) == 1 ? 1 : 0;
     // ---- the bars' kick-chase: each one is thrown for once, as it begins
-    const int part = chase == false ? -1 : lamps ? m_r734.line * 16 + 5 : plan->form ? m_formFrom * 2 + 1 : plan->part * 2;
+    const int part = chase == false ? -1 : m_r736.on ? m_r736.from * 16 + 7 : lamps ? m_r734.line * 16 + 5 : plan->form ? m_formFrom * 2 + 1 : plan->part * 2;
     const bool begins = chase && part != t.part && keep == false;
     if (keep == false || chase == false)
         t.part = part;
