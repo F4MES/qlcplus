@@ -1,1 +1,1 @@
-{ "n": 3, "at": "2027-01-01 00:22", "set": { "ball.build": 0.5, "heads.pillar": 1.5, "show.horizon": 0, "show.one": 2, "show.ring": 2, "show.line": 2, "heads.size": 1.15, "heads.speed": 1.2, "strobe.walk": 1.5 } }
+{ "n": 4, "at": "2027-01-01 00:24", "set": { "ball.build": 0.5, "heads.pillar": 1.5, "show.horizon": 0, "show.one": 2, "show.ring": 2, "show.line": 2, "heads.size": 1.15, "heads.speed": 1.2, "strobe.walk": 1.2 } }
