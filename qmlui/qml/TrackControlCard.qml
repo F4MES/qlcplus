@@ -213,22 +213,24 @@ Item
     // The room at the left, as high as the card; beside it a strip exactly as long: a finger's height in it is its height in the room; then the
     // keys, from below: DARK, the block of what is hit in time, AGAIN, and what is left on top is each page's own
     readonly property real guard: 10                                // so much of the strip belongs to the room (a finger that misses its wall)
-    readonly property real playH: Math.max(100, Math.round(0.176 * (cardH - 2 * pad)))                 // a row that is played
-    readonly property real darkH: Math.round(0.155 * (cardH - 2 * pad))
+    readonly property real playH: Math.max(100, Math.round(0.155 * (cardH - 2 * pad)))                 // a row that is played
+    readonly property real darkH: Math.round((hasWhite ? 0.24 : 0.155) * (cardH - 2 * pad))
     readonly property rect atFloor: Qt.rect(0, 0, Math.round(0.625 * cardH), cardH)
     readonly property rect atStrip: Qt.rect(atFloor.width + g, 0, ks > 0.8 ? Math.round(68 * page.kw) : 48, cardH)
     readonly property real keyX: atStrip.x + atStrip.width + g
     readonly property real keyW: width - pad - keyX
     readonly property rect atBlock: Qt.rect(keyX, cardH - pad - darkH - 2 * g - 2 * playH, keyW, 2 * playH + g)
     readonly property rect atDarkRow: Qt.rect(keyX, atBlock.y + atBlock.height + 18, keyW, darkH + g - 18)       // 18 away from what is played: hit too low it would be dark
-    // TRACK_APP_WHITE_R718: DARK a bit under half of it, WHITE and ON TOP the same width. (TRACK_APP_ONTOP_R717, without WHITE: DARK two thirds, ON TOP one)
-    readonly property rect atDarkAll: hasTop ? Qt.rect(atDarkRow.x, atDarkRow.y, Math.round(hasWhite ? (atDarkRow.width - 2 * cg) * 0.52 : (atDarkRow.width - cg) * 2 / 3), atDarkRow.height) : atDarkRow
-    // TRACK_APP_SLOWMO_R742: SLOW MO beside it, a finger apart from the dark that lands
-    readonly property rect atDark: Qt.rect(atDarkAll.x, atDarkAll.y, Math.round((atDarkAll.width - cg) * 0.56), atDarkAll.height)
-    readonly property rect atSlow: Qt.rect(atDark.x + atDark.width + cg, atDarkAll.y, atDarkAll.width - atDark.width - cg, atDarkAll.height)
-    readonly property rect atWhite: Qt.rect(atDarkAll.x + atDarkAll.width + cg, atDarkRow.y, hasWhite ? Math.max(0, Math.round((atDarkRow.width - atDarkAll.width - 2 * cg) / 2)) : 0, atDarkRow.height)
-    readonly property real topX: hasWhite ? atWhite.x + atWhite.width + cg : atWhite.x
-    readonly property rect atTop: Qt.rect(topX, atDarkRow.y, Math.max(0, atDarkRow.x + atDarkRow.width - topX), atDarkRow.height)
+    // TRACK_APP_CTLROWS_R743 (Tobias 12-31: "svaere at ramme med fingeren"): two and two, each half as wide as the keys over them: DARK and SLOW MO, under them WHITE and ON TOP.
+    // (An engine without WHITE: DARK, SLOW MO and ON TOP in the one row)
+    readonly property bool darkTwo: hasTop && hasWhite
+    readonly property real darkRowH: darkTwo ? Math.round((atDarkRow.height - g) / 2) : atDarkRow.height
+    readonly property rect atDarkUp: Qt.rect(atDarkRow.x, atDarkRow.y, atDarkRow.width, darkRowH)
+    readonly property rect atDarkLow: Qt.rect(atDarkRow.x, atDarkRow.y + atDarkRow.height - darkRowH, atDarkRow.width, darkRowH)
+    readonly property rect atDark: beside(atDarkUp, 0, darkTwo ? 2 : hasTop ? 3 : 2, cg)
+    readonly property rect atSlow: beside(atDarkUp, 1, darkTwo ? 2 : hasTop ? 3 : 2, cg)
+    readonly property rect atWhite: beside(atDarkLow, 0, 2, cg)
+    readonly property rect atTop: darkTwo ? beside(atDarkLow, 1, 2, cg) : beside(atDarkUp, 2, 3, cg)
     readonly property real freeH: atBlock.y - g - pad               // over the block
     readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // two rows (page 2's colours stood in them until R727) and one ...
     readonly property real standH: Math.round(0.30 * (freeH - 2 * g - cg))
