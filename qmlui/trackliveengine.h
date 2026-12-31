@@ -69,13 +69,16 @@ int TrackEngine::r730Speed() const { return m_speed != 0 ? m_speed : int(LIVE("c
 // how much of a pump's way down is left of it
 qreal TrackEngine::r730Pump(const QString &group, qreal light) const
 {
-    if (TrackLive::any() == false || light >= 1.0)
+    if (light >= 1.0)
         return light;
     const auto it = m_groups.constFind(group);
     if (it == m_groups.constEnd() || it->patternDevice)
         return light;                    // (an animation laser is on or off)
     const double much = it->strobes ? LIVE("pump.lamps") : it->lasers ? LIVE("pump.bars") : smallWash(group) ? LIVE("pump.minis") : LIVE("pump.heads");
-    return 1.0 - much * (1.0 - light);
+    const qreal his = pumpShare(it->strobes ? 2 : it->lasers ? 1 : 0, m_clock.elapsed());      // TRACK_APP_PUMPOFF_R744
+    if (much == 1.0 && his == 1.0)
+        return light;
+    return 1.0 - much * his * (1.0 - light);
 }
 
 // may this lamp type strobe in this burst? One answer for the whole burst

@@ -250,6 +250,7 @@ Rectangle
         if (sectionHand) l.push(qsTr("SECTION"))
         if (headsHand)   l.push(trackApp ? qsTr("HEADS") : qsTr("POSITION"))
         if (beamsHand)   l.push(qsTr("BEAMS"))      // TRACK_APP_BEAMS_R740
+        if (trackEngine && trackEngine.pumpOff) l.push(qsTr("PUMP"))     // TRACK_APP_PUMPOFF_R744
         if (barsHand)    l.push(qsTr("BARS"))       // TRACK_APP_ALLAUTO_R556
         if (aniHand)     l.push(qsTr("LASER"))      // TRACK_APP_FIX_R570
         if (colourHand)  l.push(qsTr("COLOUR"))
@@ -273,6 +274,7 @@ Rectangle
         trackManager.overrideState = ""
         trackEngine.positionMode = ""
         trackEngine.beams = false              // TRACK_APP_BEAMS_R740
+        trackEngine.pumpOff = false            // TRACK_APP_PUMPOFF_R744
         trackEngine.colourOverride = ""        // AUTO colour - and FADE / CHASE off with it
         if (trackEngine.speed !== 0) trackEngine.speed = 0              // TRACK_APP_ANSWERS_R709
         if (trackEngine.lampsBack)
@@ -1105,13 +1107,8 @@ Rectangle
         color: on ? hue : held ? "#383842" : "#2B2B33"
         scale: held ? 0.975 : 1.0                                                                // R402_PRESS
         Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
-        Column
-        {
-            anchors.centerIn: parent; anchors.verticalCenterOffset: -Math.round(5 * trackViewRoot.ks)
-            spacing: -Math.round(2 * trackViewRoot.ks)
-            TileText { anchors.horizontalCenter: parent.horizontalCenter; room: fl.width - 10; text: qsTr("FLASH"); px: trackViewRoot.ts(16); color: fl.ink }
-            TileText { anchors.horizontalCenter: parent.horizontalCenter; room: fl.width - 10; text: fl.second; px: trackViewRoot.ts(16); color: fl.ink }
-        }
+        // TRACK_APP_PUMPOFF_R744: one line - the tile is a row high now
+        TileText { anchors.centerIn: parent; anchors.verticalCenterOffset: -Math.round(5 * trackViewRoot.ks); room: fl.width - 10; text: qsTr("FLASH") + " " + fl.second; px: trackViewRoot.ts(15); color: fl.ink }
         Rectangle
         {
             visible: !fl.on
@@ -3562,10 +3559,10 @@ Rectangle
                 opacity: trackViewRoot.setupOpen ? 0 : 1
                 readonly property real inX: trackViewRoot.cardPad
                 readonly property real inW: width - 2 * inX
-                // rows 0-1: UNDO, NEXT LOOK, HOLD, FREEZE, CALM; row 2 STUTTER and row 3 DROP HIT, each the whole width; BLACKOUT (the whole
-                // width) and the two FLASHes share the last three rows, one and a half each
-                readonly property real lowH: (deck.rowsH(3) - trackViewRoot.g) / 2
-                readonly property real lowY: deck.rowY(4)
+                // rows 0-1: UNDO, NEXT LOOK, HOLD, FREEZE, CALM; row 2 PUMP, row 3 STUTTER, row 4 DROP HIT, each the whole width; BLACKOUT (the
+                // whole width) and the two FLASHes have a row each (TRACK_APP_PUMPOFF_R744; one and a half until then)
+                readonly property real lowH: trackViewRoot.rowH
+                readonly property real lowY: deck.rowY(5)
                 readonly property real halfW: (inW - trackViewRoot.g) / 2
                 // TRACK_APP_FREEZE_R727: HOLD, FREEZE and CALM share a row; their icons where there is room beside the longest word
                 readonly property real thirdW: (inW - 2 * trackViewRoot.g) / 3
@@ -3575,6 +3572,9 @@ Rectangle
                 // TRACK_APP_HITSTORM_R734: DROP HIT has four: THUNDER, the longest word, a little more than its share, the name a little less
                 readonly property real hitNameW: Math.round(Math.min(nameW, Math.max(0.29 * inW, 72)))
                 readonly property real hitSegW: (inW - hitNameW - 8) / 4.24
+                readonly property real pumpNameW: Math.round(Math.min(nameW, Math.max(0.29 * inW, 72)))       // TRACK_APP_PUMPOFF_R744
+                readonly property real pumpSegW: (inW - pumpNameW - 6) / 3.2
+                function pumpX(i) { return inX + pumpNameW + 2 + i * (pumpSegW + 2) }
                 function hitX(i) { return inX + hitNameW + 2 + i * (hitSegW + 2) }
 
                 ChoiceTile
@@ -3698,6 +3698,65 @@ Rectangle
                     }
                 }
 
+                // TRACK_APP_PUMPOFF_R744 (Tobias 12-31: "sluk pumpen", "samme UI-koncept som STUTTER"): held = the chosen lamp types stand at
+                // their level and do not pump; a quick tap locks it, the next one lets it go. HEADS, LASERS, STROBES: which - one, two or all
+                Rectangle
+                {
+                    id: pumpTile
+                    objectName: "pump"
+                    property bool armed: false          // this press is the one holding it
+                    property double pressedAt: 0
+                    readonly property int tapMs: 250    // shorter than this = a tap, it locks
+                    property bool on: trackEngine ? trackEngine.pumpOff : false
+                    readonly property int who: trackEngine ? trackEngine.pumpWho : 7
+                    x: liveCard.inX; y: deck.rowY(2); width: liveCard.pumpNameW; height: trackViewRoot.rowH
+                    topLeftRadius: trackViewRoot.tileR; bottomLeftRadius: trackViewRoot.tileR
+                    readonly property color base: on ? trackViewRoot.cGold : trackViewRoot.cBtn
+                    color: puIn.down && !on ? Qt.lighter(base, 1.3) : base
+                    Behavior on color { enabled: trackViewRoot.animate; ColorAnimation { duration: 120 } }     // R402_FADE
+                    scale: puIn.down ? 0.97 : 1.0
+                    Behavior on scale { enabled: trackViewRoot.animate; NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
+                    TileText { anchors.centerIn: parent; room: parent.width - 6; text: pumpTile.on ? qsTr("PUMP OFF") : qsTr("PUMP"); color: pumpTile.on ? "#101010" : trackViewRoot.cInk }
+                    MidiMark { ink: pumpTile.on ? "#101010" : "#9DBAD6" }       // TRACK_APP_MIDIMARK_R705
+                    TouchInput
+                    {
+                        id: puIn
+                        onPressedAt: (x, y) =>
+                        {
+                            if (!trackEngine) return
+                            if (trackEngine.pumpOff) { trackEngine.pumpOff = false; pumpTile.armed = false }
+                            else { trackEngine.pumpOff = true; pumpTile.armed = true; pumpTile.pressedAt = Date.now() }
+                        }
+                        onReleasedAt: (x, y, inside) =>
+                        {
+                            if (!trackEngine || !pumpTile.armed) return
+                            pumpTile.armed = false
+                            // released ON the button after a hold: momentary, let go; off it: latched.
+                            if (inside && Date.now() - pumpTile.pressedAt >= pumpTile.tapMs) trackEngine.pumpOff = false
+                        }
+                        onCanceled:
+                        {
+                            if (pumpTile.armed && trackEngine) trackEngine.pumpOff = false
+                            pumpTile.armed = false
+                        }
+                        Component.onDestruction: if (pumpTile.armed && trackEngine) trackEngine.pumpOff = false
+                    }
+                }
+                Repeater
+                {
+                    model: [ { b: 1, t: qsTr("HEADS") }, { b: 2, t: qsTr("LASERS") }, { b: 4, t: qsTr("STROBES") } ]
+                    BarChoice
+                    {
+                        objectName: "pumpWho:" + modelData.b
+                        x: liveCard.pumpX(index); y: deck.rowY(2); last: index === 2
+                        width: liveCard.pumpSegW * (last ? 1.2 : 1)
+                        text: modelData.t
+                        picked: (pumpTile.who & modelData.b) !== 0
+                        lit: pumpTile.on
+                        onChosen: if (trackEngine) trackEngine.pumpWho = pumpTile.who ^ modelData.b
+                    }
+                }
+
                 // R420_STUTTER_TILE (Tobias 10-10, mockup A: "der skal vaere mulighed
                 // for at holde knappen nede ligesom blackout, hvor man slider fingeren
                 // vaek og den saa holder sig selv nede"): held = dark on every 1/4,
@@ -3714,7 +3773,7 @@ Rectangle
                     readonly property int tapMs: 250    // shorter than this = a tap, it locks
                     property bool on: trackEngine ? trackEngine.stutter : false
                     readonly property int rate: trackEngine ? trackEngine.stutterRate : 3
-                    x: liveCard.inX; y: deck.rowY(2); width: liveCard.nameW; height: trackViewRoot.rowH
+                    x: liveCard.inX; y: deck.rowY(3); width: liveCard.nameW; height: trackViewRoot.rowH
                     topLeftRadius: trackViewRoot.tileR; bottomLeftRadius: trackViewRoot.tileR
                     readonly property color base: on ? trackViewRoot.cGold : trackViewRoot.cBtn
                     color: stIn.down && !on ? Qt.lighter(base, 1.3) : base
@@ -3755,7 +3814,7 @@ Rectangle
                     BarChoice
                     {
                         objectName: "stutterRate:" + modelData.r
-                        x: liveCard.choiceX(index); y: deck.rowY(2); last: index === 2
+                        x: liveCard.choiceX(index); y: deck.rowY(3); last: index === 2
                         text: modelData.t
                         picked: stutterTile.rate === modelData.r
                         lit: stutterTile.on
@@ -3775,7 +3834,7 @@ Rectangle
                     readonly property int kind: trackEngine ? (trackEngine.hitKind > 0 ? trackEngine.hitKind : trackEngine.hitLast) : 1
                     readonly property string text: armed ? qsTr("HIT ARMED") : qsTr("DROP HIT")
                     readonly property color tone: "#E23B3B"
-                    x: liveCard.inX; y: deck.rowY(3); width: liveCard.hitNameW; height: trackViewRoot.rowH    // TRACK_APP_TIDY_R707: under STUTTER
+                    x: liveCard.inX; y: deck.rowY(4); width: liveCard.hitNameW; height: trackViewRoot.rowH    // TRACK_APP_TIDY_R707: under STUTTER
                     topLeftRadius: trackViewRoot.tileR; bottomLeftRadius: trackViewRoot.tileR
                     readonly property color base: armed ? tone : trackViewRoot.cBtn
                     color: hitIn.down ? Qt.lighter(base, 1.3) : base
@@ -3796,7 +3855,7 @@ Rectangle
                     BarChoice
                     {
                         objectName: "hitKind:" + modelData.k
-                        x: liveCard.hitX(index); y: deck.rowY(3); last: index === 3
+                        x: liveCard.hitX(index); y: deck.rowY(4); last: index === 3
                         width: liveCard.hitSegW * (last ? 1.24 : 1)
                         text: modelData.t
                         picked: hitTile.kind === modelData.k
@@ -4969,18 +5028,19 @@ Rectangle
         // >>> R707 HELP LIVE -------------------------------------------------------------------------------------------
         Repeater
         {
-            // c: 0 left half, 1 right half, 2 the whole width, 3 4 5 the thirds; y: the card's own rows, 4 and 5 the two low ones
+            // c: 0 left half, 1 right half, 2 the whole width, 3 4 5 the thirds; y: the card's own rows, one each
             model: [
                 { k: "undo",   c: 0, y: 0, n: qsTr("UNDO"),         t: qsTr("last look back") },
                 { k: "next",   c: 1, y: 0, n: qsTr("NEXT LOOK"),    t: qsTr("a new look") },
                 { k: "hold",   c: 3, y: 1, n: qsTr("HOLD"),         t: qsTr("keep the look"), s: qsTr("keep it") },
                 { k: "freeze", c: 4, y: 1, n: qsTr("FREEZE"),       t: qsTr("hold: all stands still"), s: qsTr("all still") },
                 { k: "calm",   c: 5, y: 1, n: qsTr("CALM"),         t: qsTr("for 16 bars"), s: qsTr("16 bars") },
-                { k: "stut",   c: 2, y: 2, n: qsTr("STUTTER"),      t: qsTr("hold: the light chops") },
-                { k: "hit",    c: 2, y: 3, n: qsTr("DROP HIT"),     t: qsTr("tap: flash, strobe, dark or thunder on the next drop") },
-                { k: "bo",     c: 2, y: 4, n: qsTr("BLACKOUT"),     t: qsTr("hold: dark  \u00B7  slide off: stays dark") },
-                { k: "fw",     c: 0, y: 5, n: qsTr("FLASH WHITE"),  t: qsTr("while held") },
-                { k: "fc",     c: 1, y: 5, n: qsTr("FLASH COLOUR"), t: qsTr("while held") }
+                { k: "pump",   c: 2, y: 2, n: qsTr("PUMP"),         t: qsTr("hold or tap: these lamps stop pumping") },
+                { k: "stut",   c: 2, y: 3, n: qsTr("STUTTER"),      t: qsTr("hold: the light chops") },
+                { k: "hit",    c: 2, y: 4, n: qsTr("DROP HIT"),     t: qsTr("tap: flash, strobe, dark or thunder on the next drop") },
+                { k: "bo",     c: 2, y: 5, n: qsTr("BLACKOUT"),     t: qsTr("hold: dark  \u00B7  slide off: stays dark") },
+                { k: "fw",     c: 0, y: 6, n: qsTr("FLASH WHITE"),  t: qsTr("while held") },
+                { k: "fc",     c: 1, y: 6, n: qsTr("FLASH COLOUR"), t: qsTr("while held") }
             ]
             HelpOn
             {
@@ -4988,8 +5048,8 @@ Rectangle
                 card: liveCard; row: modelData.y
                 at: liveCard.inX + (modelData.c === 1 ? liveCard.halfW + trackViewRoot.g : modelData.c > 3 ? (modelData.c - 3) * (liveCard.thirdW + trackViewRoot.g) : 0)
                 wide: modelData.c > 2 ? liveCard.thirdW : modelData.c === 2 || (modelData.k === "fw" && !trackViewRoot.trackApp) ? liveCard.inW : liveCard.halfW
-                ay: modelData.y < 4 ? deck.rowY(modelData.y) : liveCard.lowY + (modelData.y === 5 ? liveCard.lowH + trackViewRoot.g : 0)
-                ah: modelData.y < 4 ? trackViewRoot.rowH : liveCard.lowH
+                ay: deck.rowY(modelData.y)
+                ah: trackViewRoot.rowH
                 visible: modelData.k !== "fc" || trackViewRoot.trackApp
                 head: modelData.n; body: modelData.s && !liveCard.thirdIcons ? modelData.s : modelData.t       // (one line beside each other on a small screen)
             }

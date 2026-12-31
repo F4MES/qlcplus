@@ -534,6 +534,8 @@ double TrackEngine::r734Lamp(int index, qreal pump) const
     if (d.shown == TrackDuet::Walk && d.oneWay)
         return r740Lamp() == index ? TrackDuet::fall(t, 0.22, 0.17) : 0.0;
     const double light = TrackDuet::lamp(d.shown, index, n, d.comes.value(index), d.order.at(index), d.run, t, gap);
+    if (d.shown == TrackDuet::Pump)
+        return r730Pump(d.strobes, light);           // TRACK_APP_PUMPOFF_R744: all six on the kick are a pump: LIVE's PUMP (and LIVE TUNING's pump.lamps) have it
     return d.two && d.colours == TrackDuet::Soft && d.shown == TrackDuet::Run ? qMax(TRACK_DUET_SOFT, light) : light;
 }
 

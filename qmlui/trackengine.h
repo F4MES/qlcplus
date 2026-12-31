@@ -833,6 +833,9 @@ class TrackEngine : public QObject
     /** R378_POSITIONS: "" AUTO, "start", "column" (Soejle midt), "down" (lige ned) */
     /** TRACK_APP_BEAMS_R740: every head on its narrowest beam, over everything, until he turns it off */
     Q_PROPERTY(bool beams READ beams WRITE setBeams NOTIFY liveChanged)
+    /** TRACK_APP_PUMPOFF_R744: LIVE's PUMP: true = the lamp types he has chosen do not pump. pumpWho: 1 heads (and Minis), 2 laser bars, 4 strobe lamps */
+    Q_PROPERTY(bool pumpOff READ pumpOff WRITE setPumpOff NOTIFY liveChanged)
+    Q_PROPERTY(int pumpWho READ pumpWho WRITE setPumpWho NOTIFY liveChanged)
     Q_PROPERTY(QString positionMode READ positionMode WRITE setPositionMode NOTIFY liveChanged)
     /** TRACK_APP_BARS_R552: the laser bars by hand (the TRACK app's POSITION row, BARS page) -
      *  aim "" AUTO / "home" / "under" / "down", ON (lit, still), CHASE (all bars to 40 %, then the engine's) */
@@ -1601,6 +1604,10 @@ public:
     void setPositionMode(const QString &mode);
     bool beams() const { return m_beams; }   // TRACK_APP_BEAMS_R740
     void setBeams(bool on);
+    bool pumpOff() const { return m_pumpOff; }     // TRACK_APP_PUMPOFF_R744
+    void setPumpOff(bool off);
+    int pumpWho() const { return m_pumpWho; }
+    void setPumpWho(int who);
     /** Draw the opening picture: the IDLE functions for the aim, every group
      *  lit in one colour, no motion. Follows the colour tiles, MASTER and the
      *  cast faders live. */
@@ -2831,6 +2838,12 @@ private:
     /* R378_POSITIONS: a position chosen on the page holds the moving heads */
     QString m_positionMode;
     bool m_beams = false;                // TRACK_APP_BEAMS_R740
+    bool m_pumpOff = false;              // TRACK_APP_PUMPOFF_R744
+    int m_pumpWho = 7;
+    qreal m_pumpFrom[3] = { 1.0, 1.0, 1.0 };       // how much of the pump each type had when he last touched it ...
+    qint64 m_pumpAt = -1000000;                    // ... and when
+    qreal pumpShare(int type, qint64 now) const;
+    void pumpTouched();
     QHash<QString, quint32> m_holdScenes;  // "group|mode" -> the hold scene
     /* R383_BARS_ALONE: this beat's break has the laser bars alone */
     // C20261022_IDENTITY: a musical motif, not a forced old programme/energy.

@@ -49297,6 +49297,48 @@ void TrackEngine::setBeams(bool on)
     emit liveChanged();
 }
 
+// TRACK_APP_PUMPOFF_R744 (Tobias 12-31): LIVE's PUMP, held or tapped as STUTTER. The pump itself runs on underneath, on the
+// music: only its way down is taken away, and given back over PUMP_EASE_MS - so it comes back where the kick is
+#define PUMP_EASE_MS 120.0
+
+qreal TrackEngine::pumpShare(int type, qint64 now) const
+{
+    const qreal to = m_pumpOff && (m_pumpWho & (1 << type)) != 0 ? 0.0 : 1.0;
+    return m_pumpFrom[type] + (to - m_pumpFrom[type]) * qBound(0.0, qreal(now - m_pumpAt) / PUMP_EASE_MS, 1.0);
+}
+
+void TrackEngine::pumpTouched()
+{
+    const qint64 now = m_clock.elapsed();
+    qreal was[3];
+    for (int i = 0; i < 3; ++i)
+        was[i] = pumpShare(i, now);
+    for (int i = 0; i < 3; ++i)
+        m_pumpFrom[i] = was[i];
+    m_pumpAt = now;
+}
+
+void TrackEngine::setPumpOff(bool off)
+{
+    if (off == m_pumpOff)
+        return;
+    pumpTouched();
+    m_pumpOff = off;
+    logSignal(off ? QStringLiteral("sig:pump-off:") + QString::number(m_pumpWho) : QStringLiteral("sig:pump-on"));
+    emit liveChanged();
+}
+
+void TrackEngine::setPumpWho(int who)
+{
+    who &= 7;
+    if (who == 0 || who == m_pumpWho)
+        return;                          // (one of them always stands)
+    pumpTouched();
+    m_pumpWho = who;
+    logSignal(QStringLiteral("sig:pump-who:") + QString::number(who));
+    emit liveChanged();
+}
+
 void TrackEngine::r712Ensure()
 {
     m_r712Group.clear();

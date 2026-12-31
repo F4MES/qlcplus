@@ -2957,6 +2957,7 @@ QVariantList TrackManager::midiTargets() const
     add(QStringLiteral("hold"), QStringLiteral("HOLD"), MidiButton);
     add(QStringLiteral("freeze"), QStringLiteral("FREEZE"), MidiHold);         // TRACK_APP_FREEZE_R727
     add(QStringLiteral("calm"), QStringLiteral("CALM"), MidiButton);
+    add(QStringLiteral("pump"), QStringLiteral("PUMP OFF"), MidiHold);         // TRACK_APP_PUMPOFF_R744
     add(QStringLiteral("stutter"), QStringLiteral("STUTTER"), MidiHold);
     add(QStringLiteral("blackout"), QStringLiteral("BLACKOUT"), MidiHold);
     add(QStringLiteral("flash"), QStringLiteral("FLASH WHITE"), MidiHold);
@@ -3487,6 +3488,12 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                     m.pressMs = now;
                 }
             }
+            else if (target == QLatin1String("pump"))    // TRACK_APP_PUMPOFF_R744
+            {
+                m.armed = m_engine->pumpOff() == false;
+                m.pressMs = now;
+                m_engine->setPumpOff(m.armed);
+            }
             else if (target.startsWith(QLatin1String("control:")))   // TRACK_APP_CONTROL_R711
             {
                 m.armed = (pc >= 384 && pc <= 511) == false;         // (a Program Change has no release: a tap)
@@ -3509,6 +3516,8 @@ void TrackManager::midiButton(int idx, int raw, qint64 now)
                 m_engine->setBlackout(false);
             else if (target == QLatin1String("stutter") && now - m.pressMs >= TRACK_MIDI_TAP_MS)
                 m_engine->setStutter(false);     // a quick press latches it (R427)
+            else if (target == QLatin1String("pump") && now - m.pressMs >= TRACK_MIDI_TAP_MS)
+                m_engine->setPumpOff(false);     // TRACK_APP_PUMPOFF_R744
             else if (target.startsWith(QLatin1String("control:")))
                 m_engine->controlMidi(target.mid(8), false);         // TRACK_APP_CONTROL_R711
             m_engine->noteMidi(target + QStringLiteral(":0"));
@@ -3605,6 +3614,7 @@ void TrackManager::allAuto()
     m_engine->soloTap(QString());                // TRACK_APP_SOLO_R707
     m_engine->setPositionMode(QString());
     m_engine->setBeams(false);                   // TRACK_APP_BEAMS_R740
+    m_engine->setPumpOff(false);                 // TRACK_APP_PUMPOFF_R744
     m_engine->setColourOverride(QString());
     m_engine->setSpeed(0);                       // TRACK_APP_ANSWERS_R709: SPEED and the lamps he has picked too
     m_engine->lampsBack();
@@ -3873,6 +3883,8 @@ void TrackManager::midiRelease(MidiMap &m)
         }
         else if (m.target == QLatin1String("stutter"))
             m_engine->setStutter(false);
+        else if (m.target == QLatin1String("pump"))
+            m_engine->setPumpOff(false);
         else if (m.target.startsWith(QLatin1String("control:")))
             m_engine->controlMidi(m.target.mid(8), false);           // TRACK_APP_CONTROL_R711
     }
@@ -4505,7 +4517,7 @@ QVariantList TrackManager::midiMappings() const
         }
         else if (m.kind == MidiHold)
             state = m.target == QLatin1String("blackout") ? QStringLiteral("Dark while the pad is down")
-                  : m.target == QLatin1String("stutter") ? QStringLiteral("Held while the pad is down - a quick press latches it")
+                  : m.target == QLatin1String("stutter") || m.target == QLatin1String("pump") ? QStringLiteral("Held while the pad is down - a quick press latches it")
                   : QStringLiteral("Held while the pad is down");
         else
             state = QStringLiteral("Press = tap");
