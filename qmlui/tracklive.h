@@ -167,6 +167,9 @@ inline constexpr TrackLiveRow trackLiveRows[] = {
     TL_NUM("bars.one", 0.00, 4.00, 1.0)          // barerne een ad gangen: for tit / for sjaeldent (0 = fra)
     TL_NUM("bars.pumpfull", 0.31, 1.00, 0.50)    // fra den ENERGY pumper alle barer der staar stille paa hvert kick
     TL_NUM("white.from", 0.60, 1.00, 0.90)       // hvid som farve ved siden af (barer, hoveder): fra hvilken ENERGY motoren selv maa
+    TL_NUM("blinder.white", 0.05, 1.00, 0.80)    // BLINDER i CONTROL: hvor kraftig den er i hvid ...
+    TL_NUM("blinder.colour", 0.05, 1.00, 1.00)   // ... og i rummets farve
+    TL_NUM("blinder.fade", 0.20, 8.00, 1.80)     // ... hvor mange sekunder den er om at gaa ud
     TL_NUM("slowmo.light", 0.05, 1.00, 0.80)     // SLOW MO i CONTROL: hvor kraftigt det hvide er
     TL_NUM("slowmo.flash", 20.0, 100.0, 40.0)    // ... hvor laenge et blink varer (ms)
     TL_STEP("slowmo.steps", 1.0, 8.0, 4.0)       // ... hvor mange blink der er pr. slag

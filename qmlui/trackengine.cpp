@@ -44,6 +44,7 @@
 #include "trackdrama.h"                  // TRACK_APP_DRAMA_R732
 #include "tracksmooth.h"             // TRACK_APP_SMOOTH_R733: a new look comes through the room
 #include "trackslowmo.h"
+#include "trackblinder.h"
 #include "trackheads.h"            // TRACK_APP_ROOMFIGURES_R712: the moving heads drawn in the room
 #include "trackrun.h"              // TRACK_APP_COLOURRUN_R733: a new colour runs through the room
 #include "trackmanager.h"          // the trackmanager/* settings keys
@@ -437,6 +438,7 @@ TrackEngine::~TrackEngine()
     m_r733Through = nullptr;
     delete m_r712Heads;                  // TRACK_APP_ROOMFIGURES_R712
     delete m_r742Slow;
+    delete m_r745Blinder;                // TRACK_APP_BLINDER_R745
     m_r712Heads = nullptr;
     delete m_r730Run;                    // TRACK_APP_COLOURRUN_R733
     m_r730Run = nullptr;
@@ -6856,7 +6858,7 @@ void TrackEngine::r587StrobeCap(const QString &group, bool force)
     const bool engineOn = m_showOnNow && m_startScene == false && m_lastStage == 0 && m_labActive == false
                        && m_slabActive == false && m_clabActive == false && m_testTimer.isActive() == false;
     const bool landFree = (g.strobes || (hitBurstNow(m_curBeat) && hitLights(group))) && landBurstNow();
-    if (engineOn && landFree == false && heldFull(group) == false && controlSlowOn() == false)       // (R742: SLOW MO is held, as FLASH WHITE)
+    if (engineOn && landFree == false && heldFull(group) == false && controlSlowOn() == false && (m_r745Blinder == nullptr || m_r745Blinder->lit() == false))       // (R745, R742: SLOW MO is held, as FLASH WHITE)
     {
         const qreal f = qBound(0.0, m_groupTrim.value(group, 1.0) * masterOut(), 1.0);
         cap = qMin(255, int(255.0 * f + 1.0));   // a step of room for the rounding
@@ -65568,6 +65570,44 @@ void TrackEngine::r626HazeClose(bool showOn)
 #include "trackliveengine.h"            // TRACK_APP_LIVE_R732
 #include "trackstorm.h"                 // TRACK_APP_THUNDER_R733
 #include "trackballengine.h"            // TRACK_APP_BALL_R733
+// TRACK_APP_BLINDER_R745
+bool TrackEngine::controlBlinderOn() const { return m_r745Blinder != nullptr && m_r745Blinder->held(); }
+
+void TrackEngine::controlBlinder(int hand, bool down)
+{
+    if (m_doc == nullptr || m_doc->masterTimer() == nullptr || (m_r745Blinder == nullptr && down == false))
+        return;
+    if (m_r745Blinder == nullptr)
+        m_r745Blinder = new TrackBlinder(m_doc, &m_clock);
+    const bool was = m_r745Blinder->held();
+    if (down)
+    {
+        // the room's colour as each of them has it, or white: CONTROL's WHITE, a white room, or no such colour on them
+        QList<SceneValue> wears;
+        const QString white = QStringLiteral("white");
+        foreach (const QString &key, m_groupOrder)
+        {
+            const TrackGroup &g = m_groups.value(key);
+            if (controlWhite() || m_colour.isEmpty() || m_colour == white || g.strobes == false)
+                continue;
+            const Scene *scene = qobject_cast<Scene *>(m_doc->function(colourFunction(key, m_colour)));
+            for (const SceneValue &sv : scene != nullptr ? scene->values() : QList<SceneValue>())
+                if (g.fixtures.contains(sv.fxi) && TrackBlinder::whiteOf(m_doc->fixture(sv.fxi)) >= 0)
+                    wears << sv;
+        }
+        m_r745Blinder->press(hand, wears, wears.isEmpty());
+        logSignal(QStringLiteral("sig:blinder:") + (wears.isEmpty() ? white : m_colour));
+    }
+    else
+        m_r745Blinder->leave(hand);
+    if (was == m_r745Blinder->held())
+        return;
+    r587StrobeCaps(false);               // full whatever the faders say, as SLOW MO; the ceiling is back when it is out
+    if (down == false)
+        logSignal(QStringLiteral("sig:blinder:off"));
+    emit controlChanged();
+}
+
 // TRACK_APP_SLOWMO_R742
 bool TrackEngine::controlSlowOn() const { return m_r742Slow != nullptr && m_r742Slow->on(); }
 

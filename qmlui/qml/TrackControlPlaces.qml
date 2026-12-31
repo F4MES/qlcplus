@@ -490,6 +490,7 @@ Rectangle
 
     TrackControlDark { host: two.host; x: two.host.atDark.x; y: two.host.atDark.y; width: two.host.atDark.width; height: two.host.atDark.height }
     TrackControlSlow { host: two.host; x: two.host.atSlow.x; y: two.host.atSlow.y; width: two.host.atSlow.width; height: two.host.atSlow.height }     // TRACK_APP_SLOWMO_R742
+    TrackControlBlinder { host: two.host; x: two.host.atBlinder.x; y: two.host.atBlinder.y; width: two.host.atBlinder.width; height: two.host.atBlinder.height }     // TRACK_APP_BLINDER_R745
     TrackControlWhite { host: two.host; visible: two.host.hasWhite; x: two.host.atWhite.x; y: two.host.atWhite.y; width: two.host.atWhite.width; height: two.host.atWhite.height }     // TRACK_APP_WHITE_R718
     TrackControlTop { host: two.host; visible: two.host.hasTop; x: two.host.atTop.x; y: two.host.atTop.y; width: two.host.atTop.width; height: two.host.atTop.height }     // TRACK_APP_ONTOP_R717
 

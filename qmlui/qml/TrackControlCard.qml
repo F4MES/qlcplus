@@ -224,13 +224,15 @@ Item
     // TRACK_APP_CTLROWS_R743 (Tobias 12-31: "svaere at ramme med fingeren"): two and two, each half as wide as the keys over them: DARK and SLOW MO, under them WHITE and ON TOP.
     // (An engine without WHITE: DARK, SLOW MO and ON TOP in the one row)
     readonly property bool darkTwo: hasTop && hasWhite
+    readonly property int upN: hasTop && !darkTwo ? 4 : 3
     readonly property real darkRowH: darkTwo ? Math.round((atDarkRow.height - g) / 2) : atDarkRow.height
     readonly property rect atDarkUp: Qt.rect(atDarkRow.x, atDarkRow.y, atDarkRow.width, darkRowH)
     readonly property rect atDarkLow: Qt.rect(atDarkRow.x, atDarkRow.y + atDarkRow.height - darkRowH, atDarkRow.width, darkRowH)
-    readonly property rect atDark: beside(atDarkUp, 0, darkTwo ? 2 : hasTop ? 3 : 2, cg)
-    readonly property rect atSlow: beside(atDarkUp, 1, darkTwo ? 2 : hasTop ? 3 : 2, cg)
+    readonly property rect atDark: beside(atDarkUp, 0, upN, cg)
+    readonly property rect atSlow: beside(atDarkUp, 1, upN, cg)
+    readonly property rect atBlinder: beside(atDarkUp, 2, upN, cg)       // TRACK_APP_BLINDER_R745: three in the upper row
     readonly property rect atWhite: beside(atDarkLow, 0, 2, cg)
-    readonly property rect atTop: darkTwo ? beside(atDarkLow, 1, 2, cg) : beside(atDarkUp, 2, 3, cg)
+    readonly property rect atTop: darkTwo ? beside(atDarkLow, 1, 2, cg) : beside(atDarkUp, 3, 4, cg)
     readonly property real freeH: atBlock.y - g - pad               // over the block
     readonly property real inkH: Math.max(44, Math.round(0.21 * (freeH - 2 * g - cg)))                 // two rows (page 2's colours stood in them until R727) and one ...
     readonly property real standH: Math.round(0.30 * (freeH - 2 * g - cg))
@@ -758,6 +760,7 @@ Item
         // ------------------------------------------------ DARK TO THE 1
         TrackControlDark { host: control; x: control.atDark.x; y: control.atDark.y; width: control.atDark.width; height: control.atDark.height }
         TrackControlSlow { host: control; x: control.atSlow.x; y: control.atSlow.y; width: control.atSlow.width; height: control.atSlow.height }     // TRACK_APP_SLOWMO_R742
+        TrackControlBlinder { host: control; x: control.atBlinder.x; y: control.atBlinder.y; width: control.atBlinder.width; height: control.atBlinder.height }     // TRACK_APP_BLINDER_R745
         TrackControlWhite { host: control; visible: control.hasWhite; x: control.atWhite.x; y: control.atWhite.y; width: control.atWhite.width; height: control.atWhite.height }     // TRACK_APP_WHITE_R718
         TrackControlTop { host: control; visible: control.hasTop; x: control.atTop.x; y: control.atTop.y; width: control.atTop.width; height: control.atTop.height }     // TRACK_APP_ONTOP_R717
 

@@ -3578,7 +3578,13 @@ void TrackEngine::controlTouch(int phase, qreal x, qreal y) { m_control->touch(p
 void TrackEngine::controlThrow(qreal x, qreal y, qreal dx, qreal dy, bool fast) { m_control->throwLight(x, y, dx, dy, fast); }
 void TrackEngine::controlWind(bool down) { m_control->wind(down); }
 void TrackEngine::controlBall() { m_control->ball(); }
-void TrackEngine::controlMidi(const QString &what, bool down) { m_control->midi(what, down); }
+void TrackEngine::controlMidi(const QString &what, bool down)
+{
+    if (what == QLatin1String("blinder"))        // TRACK_APP_BLINDER_R745
+        controlBlinder(4, down);
+    else
+        m_control->midi(what, down);
+}
 void TrackEngine::controlKnob(bool vertical, qreal v) { m_control->knob(vertical, v); }
 
 /* TRACK_APP_CONTROL_R712: who holds BLACKOUT down right now. The light does not ask - on is on, off is off, whoever says it -
@@ -3629,6 +3635,7 @@ QList<QStringList> TrackEngine::controlMidiTargets()
     for (const QString &type : types)
         add(type, type.toUpper(), 2);
     add(QStringLiteral("dark"), QStringLiteral("DARK TO THE 1"), 2);
+    add(QStringLiteral("blinder"), QStringLiteral("BLINDER"), 2);                   // TRACK_APP_BLINDER_R745
     add(QStringLiteral("again"), QStringLiteral("AGAIN"), 1);
     add(QStringLiteral("wind"), QStringLiteral("WIND UP"), 2);
     add(QStringLiteral("ball"), QStringLiteral("BALL"), 1);

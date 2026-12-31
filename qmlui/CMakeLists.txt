@@ -76,7 +76,7 @@ set(SRC_FILES
     tardis/tardis.cpp tardis/tardis.h
     trackmanager.cpp trackmanager.h
     trackcontrol.cpp trackcontrol.h trackbeam.h trackdrama.h trackcontrol2.cpp trackline.h trackcontrol4.cpp trackcontrol5.cpp trackcontrol6.cpp trackpillar.h tracksnake.h trackfreeze.h trackgold.h tracknext.h trackhands2.h trackball.h trackspin.h trackcontrol3.cpp trackhands.h trackplays.h trackhandset.h trackhandaim.h trackfollow.h trackshows.h trackkickwave.h trackparty.h trackwake.h trackcasambi.h trackthunder.h trackcontrolstorm.h trackstorm.h trackballengine.h trackballrun.h trackpillarrun.h trackpillarrunengine.h trackcolours.h trackcontrolgames.h trackgame.h trackgames.h trackguest.h trackhop.h trackhophand.h trackpong.h trackqr.h trackrun.h tracksmooth.h trackturns.h trackturnsengine.h trackduet.h trackduetengine.h trackbreath.h trackbreathengine.h trackensemble.h trackensembleengine.h trackledger.h trackflow.h trackflowengine.h tracklift.h trackliftengine.h trackcolumns.h
-    tracktaste.h tracktasteengine.h trackslowmo.h
+    tracktaste.h tracktasteengine.h trackslowmo.h trackblinder.h
     trackengine.cpp trackengine.h trackstagepolicy.h barcoverage.h showphrases.h programlottery.h
     treemodel.cpp treemodel.h
     treemodelitem.cpp treemodelitem.h

@@ -95,6 +95,7 @@ struct R711Beat                    // ... inside a beat the engine's own calls a
     TrackControl *control;
 };
 class TrackHeads;                  // TRACK_APP_ROOMFIGURES_R712 (trackheads.h)
+class TrackBlinder;                // TRACK_APP_BLINDER_R745 (trackblinder.h)
 class TrackSlowMo;                 // TRACK_APP_SLOWMO_R742 (trackslowmo.h)
 class TrackBarMirrors;             // TRACK_APP_BARWAYS_R731 (trackbarmirrors.h)
 struct MicTap;                     // R467_MIC_CHECK (track_runtime/miccheck.inc.cpp)
@@ -523,6 +524,7 @@ class TrackEngine : public QObject
     Q_PROPERTY(QStringList controlHeld READ controlHeld NOTIFY controlChanged)
     Q_PROPERTY(bool controlShown READ controlShown WRITE setControlShown NOTIFY controlChanged)
     Q_PROPERTY(bool controlRuns READ controlRuns NOTIFY controlChanged)
+    Q_PROPERTY(bool controlBlinderOn READ controlBlinderOn NOTIFY controlChanged)    // TRACK_APP_BLINDER_R745
     Q_PROPERTY(bool controlSlowOn READ controlSlowOn NOTIFY controlChanged)          // TRACK_APP_SLOWMO_R742
     Q_PROPERTY(int controlDarkBeats READ controlDarkBeats NOTIFY controlChanged)
     Q_PROPERTY(bool controlDarkDrop READ controlDarkDrop NOTIFY controlChanged)      // TRACK_APP_LANDDROP_R726
@@ -3532,6 +3534,8 @@ public:
     bool controlWaitOnOne() const;
     Q_INVOKABLE void controlPad(const QString &type, bool down, bool quiet = false);         // quiet (R713): held from now, no hit at once
     Q_INVOKABLE void controlDark(bool down);
+    bool controlBlinderOn() const;       // TRACK_APP_BLINDER_R745: a finger is on it
+    Q_INVOKABLE void controlBlinder(int hand, bool down);    // 1 the desk's finger, 4 a MIDI pad
     bool controlSlowOn() const;          // TRACK_APP_SLOWMO_R742 (trackslowmo.h)
     Q_INVOKABLE void controlSlow(int hand, bool down);       // 1 the desk's finger, 2 the phone's
     Q_INVOKABLE void controlAgain();
@@ -4071,6 +4075,7 @@ public:
     void r493EaseTick();
     // TRACK_APP_ROOMFIGURES_R712: the wash heads the room knows are aimed in the room (trackheads.h)
     TrackHeads *m_r712Heads = nullptr;
+    TrackBlinder *m_r745Blinder = nullptr;       // TRACK_APP_BLINDER_R745
     TrackSlowMo *m_r742Slow = nullptr;   // TRACK_APP_SLOWMO_R742
     QString m_r712Group;                  // their group, empty: this show has none whose every head the room knows
     quint32 m_r712Prog = 0xFFFFFFFFu;     // the aim programme that runs, its step now (x) and the one before (y)
